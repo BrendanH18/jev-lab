@@ -1,5 +1,7 @@
 import sys
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -45,6 +47,54 @@ class FindTests(unittest.TestCase):
 
 
 class PlayTests(unittest.TestCase):
+    def test_same_turn_retry_and_reveal_serialize_per_game(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def picker(state, _questions):
+            if state["player_question"] == "Is it alive?":
+                entered.set()
+                self.assertTrue(release.wait(5))
+            return {}
+
+        client = FakeClient(picker)
+        games = play.Games(client)
+        first, second = games.new()["id"], games.new()["id"]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            ask = pool.submit(games.ask, first, "Is it alive?", 1)
+            try:
+                self.assertTrue(entered.wait(5))
+                replay = pool.submit(games.ask, first, "Is it alive?", 1)
+                reveal = pool.submit(games.give_up, first)
+                other = pool.submit(games.ask, second, "An object?", 1)
+                self.assertEqual(other.result(timeout=3)["turns_left"], 19)
+                self.assertFalse(reveal.done())
+            finally:
+                release.set()
+            self.assertFalse(ask.result()["over"])
+            self.assertEqual(len(replay.result()["turns"]), 1)
+            self.assertEqual(len(reveal.result()["traces"]), 1)
+        self.assertEqual(len(client.calls), 2)
+
+    def test_question_and_turn_validation_precedes_model_call(self):
+        client = FakeClient()
+        games = play.Games(client)
+        game_id = games.new()["id"]
+        for turn in (0, -1, 1.0, True, "1", 21, 2):
+            with self.subTest(turn=turn), self.assertRaises(ValueError):
+                games.ask(game_id, "Ready?", turn)
+        for text in (42, None, "☕" * 201, " \x85\x1c "):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                games.ask(game_id, text, 1)
+        first = games.ask(game_id, "\x1eIs\x85it\u00a0red?\x1f", 1)
+        self.assertEqual(first["turns"][0]["text"], "Is it red?")
+        self.assertEqual(games.ask(game_id, "Is it red?", 1), first)
+        with self.assertRaisesRegex(ValueError, "out of date"):
+            games.ask(game_id, "Different?", 1)
+        self.assertEqual(len(client.calls), 1)
+        second = games.ask(game_id, "\ufeff" + "🌱" * 199, 2)
+        self.assertEqual(len(second["turns"][1]["text"]), 200)
+        self.assertEqual(len(first["turns"]), 1)
+
     def test_reply_thresholds(self):
         self.assertEqual(
             [play.reply_for(p) for p in (0.99, 0.7, 0.5, 0.3, 0.05)],

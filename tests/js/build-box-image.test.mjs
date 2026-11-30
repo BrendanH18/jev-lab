@@ -28,6 +28,7 @@ test("state paths, literal dotted keys, and repeated mentions can identify one p
 
 test("ambiguous and unidentified targets stay unplaced across all reference forms", () => {
   assert.equal(place("Compare `before` and `after`"), null);
+  assert.equal(place("Inspect `photo12.missing`"), null);
   assert.equal(place("Inspect photo123 against `before`"), null);
   assert.equal(place({ left: ["photo123"], right: "photo12" }), null);
   assert.equal(place("Find a cup"), null);

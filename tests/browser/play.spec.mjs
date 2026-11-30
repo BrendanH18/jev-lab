@@ -25,7 +25,7 @@ for (const width of [390, 1280]) {
     await input.fill("a".repeat(201));
     await ask.click();
     await expect(input).toHaveJSProperty("validationMessage", "Use 200 characters or fewer.");
-    await input.fill("Where is this thing?");
+    await input.fill("Where\u0085is\u001cthis thing?");
     let release;
     const resume = new Promise((resolve) => {
       release = resolve;
@@ -33,8 +33,10 @@ for (const width of [390, 1280]) {
     await page.route(
       "**/api/play/ask",
       async (route) => {
+        const committed = await route.fetch();
+        await expect(committed).toBeOK();
         await resume;
-        await route.fulfill({ status: 503, json: { error: "Turn unavailable" } });
+        await route.fulfill({ status: 503, json: { error: "Response lost" } });
       },
       { times: 1 },
     );
@@ -45,10 +47,11 @@ for (const width of [390, 1280]) {
     await expect(page.getByRole("button", { name: "Is it alive?" })).toBeDisabled();
     release();
     await expect(input).toBeEnabled();
-    await expect(input).toHaveValue("Where is this thing?");
+    await expect(input).toHaveValue("Where\u0085is\u001cthis thing?");
     await input.press("Enter");
     const reply = "Ask a yes/no question, or name your guess.";
     await expect(page.locator("#turns .r")).toHaveText(reply);
+    await expect(page.locator("#turns .q")).toHaveText("Where is this thing?");
     await expect(page.locator("#game-status")).toContainText(reply);
     await expect(input).toHaveValue("");
     expect(await page.locator("#board").evaluate((board) => board.scrollWidth <= board.clientWidth)).toBe(true);

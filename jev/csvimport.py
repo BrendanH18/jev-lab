@@ -66,14 +66,16 @@ def _delimiter(text: str) -> str:
             records = (row for row in reader if any(cell.strip() for cell in row))
             try:
                 width = len(next(records, []))
-                matches = total = 0
+                split_rows = total = 0
                 for row in records:
                     total += 1
-                    matches += len(row) == width
+                    split_rows += len(row) > 1
             except csv.Error:
                 continue
-            if width > 1 and matches:
-                scores[delimiter] = (matches / total, counts[delimiter], delimiter == ",")
+            if width > 1 and split_rows:
+                # A short row still supplies evidence of its delimiter. Use the header
+                # preference when both candidates split the same share of records.
+                scores[delimiter] = (split_rows / total, counts[delimiter], delimiter == ",")
         if scores:
             return max(scores, key=scores.get)
     best = max(counts, key=lambda d: (counts[d], d == ","))

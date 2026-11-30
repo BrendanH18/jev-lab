@@ -526,7 +526,7 @@ def api_play_new(body):
 
 def api_play_ask(body):
     try:
-        return games.ask(str(body.get("id", "")), str(body.get("text", "")))
+        return games.ask(str(body.get("id", "")), body.get("text", ""), body.get("expected_turn"))
     except KeyError:
         raise BadRequest("Unknown game; start a new one.")
     except ValueError as err:

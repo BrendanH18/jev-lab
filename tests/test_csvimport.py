@@ -47,6 +47,17 @@ class ParseTests(unittest.TestCase):
         expected = (";", ["id", "size, width, depth"], [["1", "small, red, blue"], ["2", "medium"]])
         self.assertEqual(csvimport.parse(text), expected)
 
+    def test_delimiter_keeps_trailing_blank_columns_with_punctuation_in_short_rows(self):
+        text = "text,note;detail,department\nhello,nothing;here\nbye,other;there"
+        self.assertEqual(
+            csvimport.parse(text),
+            (",", ["text", "note;detail", "department"], [["hello", "nothing;here", ""], ["bye", "other;there", ""]]),
+        )
+
+    def test_semicolon_rows_allow_a_missing_field_and_embedded_commas(self):
+        expected = (";", ["a", "b", "c,notes"], [["1", "2", "3,4"], ["5", "6,7", ""]])
+        self.assertEqual(csvimport.parse("a;b;c,notes\n1;2;3,4\n5;6,7"), expected)
+
     def test_a_blank_first_line_does_not_hide_the_delimiter(self):
         self.assertEqual(csvimport.parse("\n  \na;b\n1;2")[1:], (["a", "b"], [["1", "2"]]))
 

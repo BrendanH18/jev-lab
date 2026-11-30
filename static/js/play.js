@@ -22,9 +22,18 @@ function newGame() {
   return updateGame("new", {});
 }
 
+// Python str.split() treats Unicode White_Space and the four information separators as whitespace.
+function normalizedQuestion(text) {
+  return text
+    .split(/[\p{White_Space}\u001c-\u001f]+/u)
+    .filter(Boolean)
+    .join(" ");
+}
+
 function ask(text) {
-  if (!text.trim() || !S.game || S.game.over) return;
-  return updateGame("ask", { id: S.game.id, text: text.trim() });
+  const question = normalizedQuestion(text);
+  if (!question || !S.game || S.game.over) return;
+  return updateGame("ask", { id: S.game.id, text: question, expected_turn: S.game.turns.length + 1 });
 }
 
 function giveUp() {
@@ -37,7 +46,7 @@ async function updateGame(action, payload) {
   render();
   try {
     S.game = await api(`/api/play/${action}`, payload);
-    if (action !== "ask" || S.game.over || S.draft.trim() === payload.text) S.draft = "";
+    if (action !== "ask" || S.game.over || normalizedQuestion(S.draft) === payload.text) S.draft = "";
     const turn = S.game.turns.at(-1);
     $("#game-status").textContent = S.game.over
       ? `Game over. The secret was ${S.game.secret}.`
@@ -112,20 +121,20 @@ function render() {
     value: S.draft,
   });
   const submit = () => {
-    const tooLong = [...input.value.trim().replace(/\s+/g, " ")].length > 200;
+    const tooLong = [...normalizedQuestion(input.value)].length > 200;
     input.setCustomValidity(tooLong ? "Use 200 characters or fewer." : "");
     if (input.reportValidity()) ask(input.value);
   };
   const send = h(
     "button",
-    { class: "btn primary", disabled: Boolean(S.pending) || !S.draft.trim(), onclick: submit },
+    { class: "btn primary", disabled: Boolean(S.pending) || !normalizedQuestion(S.draft), onclick: submit },
     S.pending === "ask" ? h("span", { class: "spin" }) : icon("send"),
     S.pending === "ask" ? "Asking…" : "Ask",
   );
   input.addEventListener("input", () => {
     S.draft = input.value;
     input.setCustomValidity("");
-    send.disabled = !S.draft.trim();
+    send.disabled = !normalizedQuestion(S.draft);
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.isComposing) submit();

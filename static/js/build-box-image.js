@@ -24,9 +24,9 @@ export function imageFor(question, state, images) {
   const matched = new Set();
   function scan(value) {
     if (typeof value === "string") {
-      const literal = value.replace(/`([^`]+)`/g, (match, path) => {
+      const literal = value.replace(/`([^`]+)`/g, (_match, path) => {
         const ref = lookup(state, path.trim());
-        if (!byRef.has(ref)) return match;
+        if (!byRef.has(ref)) return " ";
         matched.add(ref);
         return " ";
       });
