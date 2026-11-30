@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from .workbench import LABEL_KEY, MAX_BULK_ROWS, MAX_DATASET_CHARS, WorkbenchError, validate_questions
@@ -39,14 +40,42 @@ NO = {"no", "false", "n", "0"}
 
 def _delimiter(text: str) -> str:
     """Comma, tab, or semicolon: the one the header line holds most of, outside quotes. Comma on a tie."""
-    head = next((line for line in text.split("\n") if line.strip()), "")  # parse() skips blank lines too
     counts = {",": 0, "\t": 0, ";": 0}
     quoted = False
-    for ch in head:
-        if ch == '"':
-            quoted = not quoted
-        elif not quoted and ch in counts:
-            counts[ch] += 1
+    field_start = True
+    for line in io.StringIO(text, newline=""):
+        if not quoted and not line.strip():
+            continue
+        for ch in line:
+            if ch == '"' and (quoted or field_start):
+                quoted = not quoted
+                field_start = not quoted  # a second quote escapes the first
+            elif not quoted and ch in counts:
+                counts[ch] += 1
+                field_start = True
+            else:
+                field_start = False
+        if not quoted:
+            break
+    candidates = [d for d in counts if counts[d]]
+    if len(candidates) > 1:
+        # Punctuation in an unquoted heading can outnumber the true separators.
+        scores = {}
+        for delimiter in candidates:
+            reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
+            records = (row for row in reader if any(cell.strip() for cell in row))
+            try:
+                width = len(next(records, []))
+                matches = total = 0
+                for row in records:
+                    total += 1
+                    matches += len(row) == width
+            except csv.Error:
+                continue
+            if width > 1 and matches:
+                scores[delimiter] = (matches / total, counts[delimiter], delimiter == ",")
+        if scores:
+            return max(scores, key=scores.get)
     best = max(counts, key=lambda d: (counts[d], d == ","))
     return best if counts[best] else ","
 
@@ -75,10 +104,11 @@ def parse(text: Any) -> Tuple[str, List[str], List[List[str]]]:
     if not text.strip():
         raise WorkbenchError("The CSV is empty")
     delimiter = _delimiter(text)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
     try:
-        lines = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter) if any(c.strip() for c in r)]
+        lines = [r for r in reader if any(c.strip() for c in r)]
     except csv.Error as e:
-        raise WorkbenchError("Could not read the CSV: %s" % e)
+        raise WorkbenchError("Could not read the CSV at line %d: %s" % (reader.line_num, e)) from e
     if not lines:
         raise WorkbenchError("The CSV is empty")
     if len(lines[0]) > MAX_COLUMNS:
@@ -101,7 +131,7 @@ def _question(name: Optional[str], questions: Dict[str, dict]) -> Optional[str]:
     """The question a column name names: exactly, or ignoring case and spaces when only one question matches."""
     if name is None or name in questions:
         return name
-    folded = [q for q in questions if q.lower() == name.strip().lower()]
+    folded = [q for q in questions if q.casefold() == name.strip().casefold()]
     return folded[0] if len(folded) == 1 else None
 
 
@@ -139,6 +169,7 @@ def _roles(names: List[str], questions: Dict[str, dict], chosen: Any) -> Dict[st
     if not isinstance(chosen, dict):
         raise WorkbenchError("columns must map column names to a use")
     roles = suggest(names, questions)
+    selected = {}
     for name, role in chosen.items():
         if name not in roles:
             continue  # a column from an earlier file; the new one does not have it
@@ -147,10 +178,11 @@ def _roles(names: List[str], questions: Dict[str, dict], chosen: Any) -> Dict[st
                 continue  # a label for a question no longer being run: keep the suggestion
         elif role not in ("state", "skip"):
             raise WorkbenchError("Column %r: use must be state, skip, or label:<question id>" % name)
-        roles[name] = role
+        selected[name] = role
+    roles.update(selected)
     for name, role in list(roles.items()):
         # A column chosen as a question's label takes it over from a column only suggested for it.
-        if name not in chosen and role.startswith("label:") and role in [chosen.get(n) for n in roles]:
+        if name not in selected and role.startswith("label:") and role in selected.values():
             roles[name] = "skip"
     targets = [r for r in roles.values() if r.startswith("label:")]
     for target in targets:
@@ -170,16 +202,22 @@ def label_value(question: dict, cell: str) -> Tuple[bool, Any]:
         return (True, True) if low in YES else (True, False) if low in NO else (False, None)
     if qtype == "score":
         try:
-            level = float(value)
-        except ValueError:
+            if "_" in value:
+                float(value)  # Decimal discards underscores even in syntactically invalid positions.
+            level = Decimal(value)
+        except (InvalidOperation, ValueError):
             return False, None
-        ok = 0 <= level < len(question.get("criteria") or []) and level == int(level)  # NaN fails the range
+        ok = (
+            level.is_finite()
+            and 0 <= level < len(question.get("criteria") or [])
+            and level == level.to_integral_value()
+        )
         return (True, int(level)) if ok else (False, None)
     if qtype == "choice":
         options = list(question.get("criteria") or {})
         if value in options:
             return True, value
-        folded = [o for o in options if o.strip().lower() == value.lower()]
+        folded = [o for o in options if o.strip().casefold() == value.casefold()]
         return (True, folded[0]) if len(folded) == 1 else (False, None)
     return False, None  # Box answers are edges, which a CSV cell does not label
 

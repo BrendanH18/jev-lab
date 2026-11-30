@@ -14,7 +14,7 @@
     .turns { display: grid; gap: 8px; }
     .turn { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); }
     .turn .n { font: 600 12px var(--mono); color: var(--faint); padding-top: 2px; }
-    .turn .q { font-weight: 500; }
+    .turn .q { font-weight: 500; overflow-wrap: anywhere; }
     .turn .r { font-weight: 700; white-space: nowrap; }
     .turn .r.yes { color: var(--good-text); } .turn .r.no { color: var(--critical-text); } .turn .r.maybe { color: var(--warning-text); } .turn .r.win { color: var(--accent-text); }
     .turn .probs { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11.5px var(--mono); color: var(--faint); }
@@ -23,6 +23,12 @@
     .ends { display: grid; gap: 10px; padding: 16px; border-radius: 12px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); }
     .ends .secret { font: 700 28px/1.1 var(--mono); }
     @media (max-width: 900px) { .play-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 600px) {
+      .turn { grid-template-columns: auto minmax(0, 1fr); }
+      .turn .r { grid-column: 2; white-space: normal; }
+      .ask { grid-template-columns: minmax(0, 1fr) auto; }
+    }
+    #game-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   </style>
 </head>
 <body>
@@ -35,7 +41,7 @@
       </div>
     </div>
     <div class="grid play-grid">
-      <section class="panel"><div class="panel-body board" id="board"></div></section>
+      <section class="panel"><div role="status" id="game-status"></div><div class="panel-body board" id="board"></div></section>
       <aside class="grid" style="gap:16px">
         <div class="panel">
           <div class="panel-head"><h2>What happens each turn</h2></div>

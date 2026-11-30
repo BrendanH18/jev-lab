@@ -1,7 +1,8 @@
 // Build answers, question check and export output, and saving a test.
 import { answerCard, api, copyText, h, handleError, icon, pct, photoView, statusBadge, toast } from "./common.js";
 import { buildRawText } from "./workbench-build-editor.js";
-import { imageFor, imagesPayload } from "./workbench-build-inputs.js";
+import { imageFor } from "./build-box-image.js";
+import { imagesPayload } from "./workbench-build-inputs.js";
 import {
   buildContext,
   buildResultStale,
@@ -71,7 +72,7 @@ export function renderBoxes() {
       ? h(
           "p",
           { class: "faint", style: { fontSize: "12px" } },
-          `Not drawn: ${unplaced.join(", ")}. Name the picture in the instructions by reference or by its backticked state field to see the box.`,
+          `Not drawn: ${unplaced.join(", ")}. To place each box, identify a single picture in its instructions by reference or by its backticked state field.`,
         )
       : null,
   );
