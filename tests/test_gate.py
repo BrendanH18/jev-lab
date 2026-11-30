@@ -369,6 +369,36 @@ for (const probabilities of [null, {0: 0.2, 1: NaN, 2: 0.8}, {0: true, 1: 0, 2: 
                 )
                 self.assertEqual(json.loads(out.stdout), decisions)
 
+    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
+    def test_calibrate_snippet_matches_workbench_for_score_ties_and_missing_confidence(self):
+        script = r"""
+import { readFileSync } from "node:fs";
+const source = readFileSync("static/js/workbench-calibrate-report.js", "utf8");
+const { 0: calCode } = source.match(/^export function calCode\([\s\S]*?^}/m);
+const generate = new Function(calCode.replace("export ", "") + "\nreturn calCode;")();
+console.log(JSON.stringify(["choice", "score"].flatMap(type =>
+  ["confidence", "top_probability"].flatMap(signal =>
+    [0.30, 0.35].map(t => [type, signal, t, generate({ type }, "q", signal, t)])
+  )
+)));
+"""
+        output = subprocess.check_output(
+            ["node", "--input-type=module", "-e", script], text=True, cwd=Path(__file__).resolve().parent.parent
+        )
+        for qtype, signal, threshold, snippet in json.loads(output):
+            probabilities = {"2": 0.45, "1": 0.45, "3": 0.05, "4": 0.03, "5": 0.02}
+            answer = {"probabilities": probabilities}
+            if qtype == "choice":
+                answer["choice"] = "2"
+            result = SimpleNamespace(scores={"q": SimpleNamespace(**answer)}, choices={"q": SimpleNamespace(**answer)})
+            decisions = []
+            exec(
+                snippet,
+                {"result": result, "act_on": decisions.append, "send_to_review": lambda: decisions.append(None)},
+            )
+            predicted, confidence, _ = calibrate._read(qtype, answer, signal)
+            self.assertEqual(decisions, [predicted if confidence >= threshold else None], (qtype, signal, threshold))
+
     def test_python_picture_gate_sends_the_asset_and_returns_box_and_candidates(self):
         photo = self.tmp / "pictures"
         photo.mkdir()

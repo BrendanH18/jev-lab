@@ -341,17 +341,17 @@ export function calCode(rep, qid, signal, t) {
     const hi = Math.max(0.5, signal === "confidence" ? (1 + t) / 2 : t);
     return `p = result.nouls[${key}].noul\nif p >= ${hi.toFixed(3)}:\n    act_on_yes()\nelif p <= ${(1 - hi).toFixed(3)}:\n    act_on_no()\nelse:\n    send_to_review()\n`;
   }
-  const field = rep.type === "choice" ? "choices" : "scores";
+  const choice = rep.type === "choice";
+  const field = choice ? "choices" : "scores";
+  const prediction = choice
+    ? "prediction = answer.choice"
+    : "prediction = int(min(probs, key=lambda k: (-probs[k], int(k))))";
+  const top = choice ? "probs[prediction]" : "max(probs.values())";
   const gate =
     signal === "confidence"
-      ? "answer.confidence"
-      : rep.type === "choice"
-        ? "answer.probabilities[answer.choice]"
-        : "max(answer.probabilities.values())";
-  if (rep.type === "choice")
-    return `answer = result.${field}[${key}]\nif ${gate} >= ${t.toFixed(2)}:\n    act_on(answer.choice)\nelse:\n    send_to_review()\n`;
-  // Calibrate scored the most likely level, so the gate acts on that level, not the weighted .score.
-  return `answer = result.${field}[${key}]\nlevel = int(max(answer.probabilities, key=answer.probabilities.get))\nif ${gate} >= ${t.toFixed(2)}:\n    act_on(level)\nelse:\n    send_to_review()\n`;
+      ? `gate = getattr(answer, "confidence", None)\nif gate is None:\n    n = len(probs)\n    gate = max(0.0, (max(probs.values()) - 1 / n) / (1 - 1 / n)) if n > 1 else 1.0`
+      : `gate = ${top}`;
+  return `answer = result.${field}[${key}]\nprobs = answer.probabilities\n${prediction}\n${gate}\nif gate >= ${t.toFixed(2)}:\n    act_on(prediction)\nelse:\n    send_to_review()\n`;
 }
 
 export function calChart(rep, t, signal, setThreshold) {
