@@ -16,7 +16,7 @@ test.beforeAll(async () => {
       200,
       {
         model: "jev-1.14.0",
-        answers: { wants_refund: { type: "noul", noul: state.text === answered ? 0.9 : 0.7 } },
+        answers: { __row: { type: "noul", noul: state.text === answered ? 0.9 : 0.7 } },
         usage: { input_tokens: 100, output_tokens: 1 },
       },
     ];
@@ -43,13 +43,13 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Questions as JSON" })
-    .fill(JSON.stringify({ wants_refund: { type: "noul", instructions: "Does `text` ask for money back?" } }));
+    .fill(JSON.stringify({ __row: { type: "noul", instructions: "Does `text` ask for money back?" } })); // valid user id
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await page.getByRole("tab", { name: "Bulk", exact: true }).click();
 
   const input = [
-    { text: answered, _expect: { wants_refund: true } },
-    { text: toRetry, _expect: { wants_refund: false } },
+    { text: answered, _expect: { __row: true } },
+    { text: toRetry, _expect: { __row: false } },
     { text: stillPending },
   ]
     .map((row) => JSON.stringify(row))
@@ -57,7 +57,7 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   const rows = page.locator("#bulk-rows").getByRole("textbox");
   await rows.fill(input);
   await page.getByRole("button", { name: "Label missing rows" }).click();
-  const draft = page.getByRole("combobox", { name: "Label wants_refund for row 3" });
+  const draft = page.getByRole("combobox", { name: "Label __row for row 3" });
   await draft.selectOption("no");
 
   await page.locator("#bulk-run").click();
@@ -96,6 +96,18 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   await expect(table.getByRole("checkbox", { name: "Retry row 3" })).not.toBeChecked();
   await expect(table.getByRole("combobox", { name: "Label for row 1" })).toHaveValue("yes");
   await expect(table.getByRole("combobox", { name: "Label for row 2" })).toHaveValue("no");
+  const sort = table.getByRole("button", { name: "Sort by __row", exact: true });
+  const header = table.getByRole("columnheader", { name: "Sort by __row", exact: true });
+  const numbers = table.locator("tbody tr td:first-child");
+  await sort.press("Enter");
+  await expect(sort).toBeFocused();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  await expect(numbers).toHaveText(["1", "2", "3"]);
+  await sort.press("Space");
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await expect(numbers).toHaveText(["2", "1", "3"]);
+  await table.getByRole("button", { name: "Sort by row number" }).press("Enter");
+  await expect(numbers).toHaveText(["3", "2", "1"]);
   await expect(rows).toHaveValue(input);
   await expect(draft).toHaveValue("no");
   expect(calls.slice(3)).toEqual([{ text: toRetry }]);

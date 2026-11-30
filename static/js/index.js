@@ -45,7 +45,14 @@ async function boot() {
       ),
     ),
   );
-  input.addEventListener("input", debounce(ask, 450));
+  const askAfterEdit = debounce((revision) => {
+    if (revision === seq) ask();
+  }, 450);
+  input.addEventListener("input", () => {
+    const revision = ++seq;
+    clearAnswers(input.value.trim() ? "Waiting for you to finish typing…" : "Enter a customer message.");
+    if (input.value.trim()) askAfterEdit(revision);
+  });
   window.addEventListener("jev:key", ask);
   window.addEventListener("jev:status", (e) => renderOnboarding(e.detail));
   renderOnboarding(status);
@@ -103,26 +110,27 @@ function setText(text) {
   return ask();
 }
 
+function clearAnswers(message) {
+  mount("#play-status");
+  mount("#play-stats");
+  mount("#play-answers", h("div", { class: "empty", style: { gridColumn: "1 / -1" } }, message));
+}
+
 async function ask() {
   const text = $("#play-text").value.trim();
-  if (!text) return;
   const mine = ++seq;
-  mount("#play-status", h("span", { class: "spin" }));
+  if (!text) return clearAnswers("Enter a customer message.");
+  if (!currentStatus().configured) return clearAnswers("Connect an API key to run the playground.");
+  clearAnswers("Waiting for answers…");
+  mount("#play-status", h("span", { class: "spin" }), " Asking Jev…");
   try {
     const res = await api("/api/hello", { text });
     if (mine !== seq) return;
     render(res);
   } catch (e) {
-    if (mine === seq && !currentStatus().configured) {
-      mount(
-        "#play-answers",
-        h(
-          "div",
-          { class: "empty", style: { gridColumn: "1 / -1" } },
-          "Connect an API key to run the playground. Every answer here comes from a live Jev call.",
-        ),
-      );
-    } else handleError(e);
+    if (mine !== seq) return;
+    clearAnswers(e.message || "The request failed. Edit the message to try again.");
+    handleError(e);
   } finally {
     if (mine === seq) mount("#play-status");
   }

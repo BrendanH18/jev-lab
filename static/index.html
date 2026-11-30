@@ -59,8 +59,9 @@
         </div>
       </div>
       <div class="panel play">
-        <div class="panel-head"><h2>Try it · 4 questions, 1 call</h2><div class="spacer"></div><span id="play-status"></span></div>
+        <div class="panel-head"><h2>Try it · 4 questions, 1 call</h2><div class="spacer"></div><span id="play-status" role="status"></span></div>
         <div class="panel-body grid" style="gap:12px">
+          <label for="play-text">Customer message</label>
           <textarea id="play-text" class="input">Hi, my espresso machine arrived with a cracked water tank and I have a cafe opening tomorrow morning. I need a replacement or my money back ASAP.</textarea>
           <div class="chips" id="play-examples"></div>
           <div class="answers" id="play-answers"><div class="empty" style="grid-column:1/-1">Answers appear here.</div></div>
@@ -128,11 +129,6 @@
         </ul>
         <span class="go">Open Claims →</span>
       </a>
-      <a class="panel app" href="/counter">
-        <div class="eyebrow">App 8</div><h3>Counter</h3>
-        <p>A support chat, turn by turn. Code chooses fixed replies and hands off when a customer asks, stays frustrated, or the bot keeps missing the point.</p>
-        <span class="go">Open Counter →</span>
-      </a>
       <a class="panel app" href="/reviews">
         <div class="num">APP 5</div>
         <h3>⭐ Reviews</h3>
@@ -166,8 +162,13 @@
         </ul>
         <span class="go">Open Play →</span>
       </a>
+      <a class="panel app" href="/counter">
+        <div class="num">APP 8</div><h3>Counter</h3>
+        <p>A support chat, turn by turn. Code chooses fixed replies and hands off when a customer asks, stays frustrated, or the bot keeps missing the point.</p>
+        <span class="go">Open Counter →</span>
+      </a>
       <a class="panel app" href="/workbench">
-        <div class="num">APP 8 · BUILD YOUR OWN</div>
+        <div class="num">BUILD YOUR OWN</div>
         <h3>🧰 Workbench</h3>
         <p class="muted">Your state, your questions. Run, save as tests, run over hundreds of rows, export SDK code.</p>
         <ul>

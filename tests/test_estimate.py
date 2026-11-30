@@ -260,7 +260,7 @@ class EstimateTests(unittest.TestCase):
         self.assertIn("tickets  check: 9 calls, at most $", text)
         self.assertIn("(3 test rows left out)", text)
         self.assertIn("an upper bound, not a measured cost; fits the $2.00 budget", text)
-        code, text = main("tickets", "--estimate", "--drift", str(new), "--model", "jev-1.13.0")
+        code, text = main("tickets", "tickets", "--estimate", "--drift", str(new), "--model", "jev-1.13.0")
         self.assertEqual(code, 0, text)
         self.assertIn("drift: 11 calls", text)
         self.assertIn("new rows             2 calls to jev-1.13.0", text)
@@ -271,6 +271,8 @@ class EstimateTests(unittest.TestCase):
         code, text = main("--estimate", "--upgrade-to", "jev-1.14.0")
         self.assertEqual(code, 2, text)
         self.assertIn("tuned on jev-1.14.0 already", text)
+        self.assertIn("The full estimate is unavailable", text)
+        self.assertNotIn("fits", text)
         client.guard.budget_usd = 1e-9
         code, text = main("tickets", "--estimate")
         self.assertIn("is MORE than the $0.00 budget", text)
@@ -279,6 +281,7 @@ class EstimateTests(unittest.TestCase):
     def test_usd_up_rounds_up(self):
         self.assertEqual(check_script.usd_up(0.000186522), "$0.00019")
         self.assertEqual(check_script.usd_up(0.00019), "$0.00019")
+        self.assertEqual(check_script.usd_up(0.000190000000001), "$0.00020")
         self.assertEqual(check_script.usd_up(0.0123), "$0.013")
         self.assertEqual(check_script.usd_up(1.231), "$1.24")
         self.assertEqual(check_script.usd_up(0), "$0")

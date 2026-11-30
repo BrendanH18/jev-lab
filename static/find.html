@@ -14,18 +14,21 @@
     .doc .ln.head { color: var(--text); font-weight: 600; }
     .doc .ln.hit { background: var(--accent-soft); border-left-color: var(--accent); }
     .doc .ln.hit2 { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); border-left-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-    .doc textarea { min-height: 70vh; font: 12.5px/1.55 var(--mono); }
+    #doc textarea { min-height: 50vh; font: 12.5px/1.55 var(--mono); }
     .queries { display: grid; gap: 6px; }
     .query { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
-    .result { display: grid; gap: 10px; }
+    .result { display: grid; gap: 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
+    .result.selected { background: var(--panel-2); }
+    .result button { background: transparent; border: 0; text-align: left; cursor: pointer; }
+    .result .q { padding: 0; }
     .result .q { font-size: 15px; font-weight: 600; }
     .hit { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; font-size: 13px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
     .hit:hover { background: var(--panel-3); }
-    .hit .p { font: 600 12px var(--mono); color: var(--accent-text); text-align: right; }
+    .hit .p { display: block; font: 600 12px var(--mono); color: var(--accent-text); text-align: right; }
     .hit.top .p { color: var(--text); }
     .hit .txt { color: var(--muted); }
     .hit.top .txt { color: var(--text); }
-    .hit .mini { height: 4px; border-radius: 2px; background: var(--track); margin-top: 5px; overflow: hidden; }
+    .hit .mini { display: block; height: 4px; border-radius: 2px; background: var(--track); margin-top: 5px; overflow: hidden; }
     .hit .mini i { display: block; height: 100%; background: var(--series); }
     @media (max-width: 1000px) { .find-grid { grid-template-columns: 1fr; } .doc { max-height: 40vh; } }
   </style>

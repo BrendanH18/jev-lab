@@ -692,13 +692,13 @@ async function retryBulk() {
 
 function cellValue(answers, qid) {
   const a = answers?.[qid];
-  if (!a) return { sort: -1, text: "" };
+  if (!a) return { sort: null, text: "" };
   if (a.type === "choice") return { sort: a.choice, text: a.choice, sub: pct(a.probabilities[a.choice]) };
   if (a.type === "score")
     return { sort: a.score, text: a.score.toFixed(2), heat: a.score / Math.max(1, Object.keys(a.legend).length - 1) };
   if (a.type === "box")
     return {
-      sort: a.confidence ?? -1,
+      sort: a.confidence ?? null,
       text: ["left", "top", "right", "bottom"].map((k) => a.box[k].toFixed(2)).join(" "),
       sub: a.confidence === undefined ? "" : pct(a.confidence),
     };
@@ -716,10 +716,11 @@ const bulkVisibleAnswers = (r) => (isTest(r) ? null : r.answers);
 function bulkTableOrder() {
   const b = W.bulk;
   const rows = b.result.results.slice();
-  if (b.sortKey) {
+  if (b.sortKey !== null) {
     rows.sort((x, y) => {
-      const vx = b.sortKey === "__row" ? x.index : cellValue(bulkVisibleAnswers(x), b.sortKey).sort;
-      const vy = b.sortKey === "__row" ? y.index : cellValue(bulkVisibleAnswers(y), b.sortKey).sort;
+      const vx = b.sortKey === 0 ? x.index : cellValue(bulkVisibleAnswers(x), b.sortKey).sort;
+      const vy = b.sortKey === 0 ? y.index : cellValue(bulkVisibleAnswers(y), b.sortKey).sort;
+      if (vx === null || vy === null) return Number(vx === null) - Number(vy === null);
       return (vx > vy ? 1 : vx < vy ? -1 : 0) * b.sortDir;
     });
   }
@@ -813,20 +814,22 @@ function bulkTableBody() {
   const calQ = b.cal.qid;
   const scored = new Map((b.cal.report?.rows || []).map((r) => [r.index, r]));
   const rows = bulkTableOrder();
-  const th = (key, label) =>
-    h(
-      "th",
-      {
-        class: b.sortKey === key ? "sorted" : "",
-        onclick: () => {
-          b.sortDir = b.sortKey === key ? -b.sortDir : -1;
-          b.sortKey = key;
-          render();
-        },
-      },
-      label,
-      b.sortKey === key ? (b.sortDir < 0 ? " ↓" : " ↑") : "",
-    );
+  const th = (key, label) => {
+    const header = h("th", { scope: "col", class: "sortable" });
+    const button = h("button", { type: "button", "aria-label": `Sort by ${key === 0 ? "row number" : label}` }, label);
+    header.append(button);
+    if (b.sortKey === key) header.setAttribute("aria-sort", b.sortDir < 0 ? "descending" : "ascending");
+    button.addEventListener("click", () => {
+      b.sortDir = b.sortKey === key ? -b.sortDir : -1;
+      b.sortKey = key;
+      header.parentElement.querySelector("[aria-sort]")?.removeAttribute("aria-sort");
+      header.setAttribute("aria-sort", b.sortDir < 0 ? "descending" : "ascending");
+      const tbody = header.closest("table").tBodies[0];
+      const byIndex = new Map(Array.from(tbody.rows, (tr) => [Number(tr.dataset.index), tr]));
+      tbody.append(...bulkTableOrder().map((row) => byIndex.get(row.index)));
+    });
+    return header;
+  };
   return h(
     "div",
     { class: "scroll" },
@@ -839,7 +842,7 @@ function bulkTableBody() {
         h(
           "tr",
           {},
-          th("__row", "#"),
+          th(0, "#"),
           h("th", {}, "row"),
           qids.map((q) => th(q, q)),
           calQ

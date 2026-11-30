@@ -58,8 +58,12 @@
     .csv-columns select { min-width: 200px; }
     .slices tr.slice-below td { background: var(--warning-soft); }
     .slices tr.slice-all td { border-top: 2px solid var(--line); }
-    .bulk-table th { cursor: pointer; user-select: none; white-space: nowrap; }
-    .bulk-table th.sorted { color: var(--accent-text); }
+    .bulk-table th { white-space: nowrap; }
+    .bulk-table th.sortable { padding: 0; }
+    .bulk-table th button { width: 100%; padding: 8px 10px; cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; color: inherit; border: 0; background: none; }
+    .bulk-table th[aria-sort] { color: var(--accent-text); }
+    .bulk-table th[aria-sort="ascending"] button::after { content: " ↑"; }
+    .bulk-table th[aria-sort="descending"] button::after { content: " ↓"; }
     .bulk-table td.row { max-width: 380px; }
     .cell-choice { font-weight: 600; }
     .cell-num { font-family: var(--mono); }

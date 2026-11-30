@@ -507,6 +507,17 @@ class ScriptTests(Temp):
         self.assertIn("FAIL", out)
         self.assertIn("wrong but automated, row 4: Love the beans", out)
 
+    def test_repeated_ids_run_once_and_banner_counts_only_tuning_rows(self):
+        self.save()
+        dataset = workbench.load_dataset("refunds")
+        dataset["rows"][0]["_test"] = True
+        workbench.write_dataset(dataset)
+        client = self.configured()
+        code, out = self.main("refunds", "refunds", client=client)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(client.calls), 5)
+        self.assertIn("1 check, 5 rows, one call per row", out)
+
     def test_errors_exit_2(self):
         code, out = self.main(client=None)
         self.assertEqual(code, 2)
