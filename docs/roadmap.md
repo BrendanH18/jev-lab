@@ -204,7 +204,13 @@ bug #91 and Dependabot PR #86.
 | Browser-tested flows | 0 | 7 specs | 4 |
 | `AGENTS.md` | 524 lines | 248 lines | ≤250 lines, invariants intact |
 | Improvement docs | 16 shards | 1 changelog | 1 changelog |
-| Newcomer path | Undefined | Reviews walkthrough and Basic view; walkthrough not yet run | One path, most testers finish it unaided |
+| Newcomer path | Undefined | Reviews walkthrough and Basic view; one offline agent walkthrough on desktop and narrow screens | One path, most testers finish it unaided |
+
+On 2026-11-30, a fresh agent followed the public Reviews guide in Chromium on Boat at 1280 × 850
+and 390 × 850. Both runs downloaded `gate.py` and reran the saved check using a loopback model stub.
+The agent had to locate **Datasets** within **Bulk** for the last step. The guide now names that
+section and the button to use. The newcomer timing target still needs timed walkthroughs with
+three or four participants.
 
 The 2026-11-27 startup measurement uses Chromium's Resource Timing through the point where the
 Build request editor becomes editable in a fresh browser context on Boat. Deferring Tests, Compare

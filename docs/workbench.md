@@ -27,8 +27,9 @@ four Bulk rows, and rerunning the saved check take nine model calls in total.
    `review` using your Policy threshold. Return to **Save as a check** in Policy, choose minimum
    accuracy and automation targets, and select **Save check to review-topics**. This stores the
    configuration with the dataset so you can rerun it.
-5. In **Datasets**, find **Review topics**, review its spend estimate, and choose **Run check**.
-   The check makes fresh model calls and reports accuracy and automation against your saved targets.
+5. Scroll back to the **Datasets** section in **Bulk**. Find **Review topics**, review its spend
+   estimate, and select **Run check · 4 calls**. The check makes fresh model calls and reports
+   accuracy and automation against your saved targets.
 
 You can also rerun the saved check from the repository root with `scripts/check.py`. Save the key
 to `.env` from the app or set `TYPESAFE_API_KEY` in the shell that runs the check.
