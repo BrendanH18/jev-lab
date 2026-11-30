@@ -17,3 +17,40 @@ test("Bulk Run reports a current Build duplicate-key error before requesting any
   assert.deepEqual(messages, ["Question id q is repeated"]);
   assert.equal(W.bulk.running, false);
 });
+
+const bulkRowHelpers = new Function(
+  ["rowsPayload", "rowLineFor", "rowsText", "countRows", "rowsWithBulkLabels"]
+    .map((name) => workbenchSource.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0])
+    .join("\n") + "; return { rowsText, countRows, rowsWithBulkLabels };",
+)();
+
+test("keeping a label changes only its line and retains data past the paid run cap", () => {
+  const rows = Array.from({ length: 205 }, (_, i) => ({ text: `Ticket ${i}`, source: i }));
+  const lines = rows.map((row) => JSON.stringify(row));
+  lines.splice(2, 0, "");
+  const results = rows.slice(0, 200).map((row, index) => ({ row, index }));
+  const text = bulkRowHelpers.rowsWithBulkLabels(lines.join("\n"), results, { 3: { urgent: false } });
+  const expected = [...lines];
+  expected[4] = JSON.stringify({ ...rows[3], _expect: { urgent: false } });
+  assert.equal(text, expected.join("\n"));
+});
+
+test("array label edits keep nonempty row indices, typed scalar states and unchanged literal precision", () => {
+  const original = '[null, "", false, ["comma,bracket]"], {"_test":true,"number":99999999999999999}]';
+  const results = [
+    { index: 0, row: false },
+    { index: 1, row: ["comma,bracket]"] },
+  ];
+  assert.equal(bulkRowHelpers.countRows(original), 3);
+  assert.equal(bulkRowHelpers.rowsWithBulkLabels(original, results, {}), original);
+  assert.equal(
+    bulkRowHelpers.rowsWithBulkLabels(original, results, { 0: { urgent: false } }),
+    '[null, "",{"text":false,"_expect":{"urgent":false}}, ["comma,bracket]"], {"_test":true,"number":99999999999999999}]',
+  );
+  assert.throws(() => bulkRowHelpers.rowsWithBulkLabels(original, results, { 1: { urgent: true } }), /array row/);
+});
+
+test("the rows editor round-trips numeric and boolean dataset inputs without changing them into text", () => {
+  const rows = [false, 0, "0", true];
+  assert.deepEqual(JSON.parse(bulkRowHelpers.rowsText(rows)), rows);
+});

@@ -30,7 +30,7 @@ import {
   bulkUnsaved,
   countRows,
   loadPictureUrls,
-  rowLineFor,
+  rowsWithBulkLabels,
   rowsPayload,
   rowsText,
   rowText,
@@ -251,7 +251,14 @@ function currentBulkRetryPlan() {
 let bulkRetryListening = false;
 function updateBulkRetry() {
   const host = $("#bulk-retry");
-  if (host) mount(host, ...bulkRetryControls());
+  if (!host) return;
+  const active = document.activeElement;
+  const focusedId = host.contains(active) ? active.id : null;
+  const scrollTop = $("#bulk-retry-list")?.scrollTop || 0;
+  mount(host, ...bulkRetryControls());
+  const list = $("#bulk-retry-list");
+  if (list) list.scrollTop = scrollTop;
+  if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
 }
 
 function bulkRetryControls() {
@@ -285,10 +292,10 @@ function bulkRetryControls() {
             open: selection.open,
             style: { flexBasis: "100%" },
             ontoggle: (e) => {
-              selection.open = e.target.open;
+              if (e.target.isConnected) selection.open = e.target.open;
             },
           },
-          h("summary", {}, `Choose retry rows · ${plan.indices.length} selected`),
+          h("summary", { id: "bulk-retry-summary" }, `Choose retry rows · ${plan.indices.length} selected`),
           h(
             "div",
             { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
@@ -303,6 +310,7 @@ function bulkRetryControls() {
                   "select",
                   {
                     class: "input",
+                    id: "bulk-retry-filter",
                     "aria-label": "Retry row filter",
                     disabled: W.bulk.running,
                     onchange: (e) => {
@@ -321,6 +329,7 @@ function bulkRetryControls() {
                 "button",
                 {
                   class: "btn sm ghost",
+                  id: "bulk-retry-select-shown",
                   disabled: W.bulk.running || !visible.length,
                   onclick: () => changeShown(true),
                 },
@@ -330,6 +339,7 @@ function bulkRetryControls() {
                 "button",
                 {
                   class: "btn sm ghost",
+                  id: "bulk-retry-clear-shown",
                   disabled: W.bulk.running || !visible.length,
                   onclick: () => changeShown(false),
                 },
@@ -343,7 +353,7 @@ function bulkRetryControls() {
             ),
             h(
               "div",
-              { class: "grid", style: { gap: "6px", maxHeight: "260px", overflow: "auto" } },
+              { class: "grid", id: "bulk-retry-list", style: { gap: "6px", maxHeight: "260px", overflow: "auto" } },
               visible.length
                 ? visible.map((row) =>
                     h(
@@ -351,6 +361,7 @@ function bulkRetryControls() {
                       { style: { display: "flex", gap: "8px", alignItems: "start", fontSize: "12px" } },
                       h("input", {
                         type: "checkbox",
+                        id: `bulk-retry-row-${row.index}`,
                         checked: selection.selected.has(row.index),
                         disabled: W.bulk.running,
                         "aria-label": `Retry row ${row.index + 1}`,
@@ -394,6 +405,12 @@ export function renderBulk() {
   rows.addEventListener("input", () => {
     b.rowsText = rows.value;
     markUnsaved();
+    const count = countRows(b.rowsText);
+    $("#bulk-row-count").textContent = `Rows · ${count}`;
+    if (!b.running) {
+      runBtn.disabled = !count;
+      mount(runBtn, icon("layers"), `Run ${Math.min(count, 200)} rows`);
+    }
   });
   const nRows = countRows(b.rowsText);
   const current = toQuestions(W.questions);
@@ -408,7 +425,7 @@ export function renderBulk() {
   };
   const runBtn = h(
     "button",
-    { class: "btn primary", id: "bulk-run", disabled: !!b.running, onclick: runBulk },
+    { class: "btn primary", id: "bulk-run", disabled: !!b.running || !nRows, onclick: runBulk },
     icon("layers"),
     `Run ${Math.min(nRows, 200)} rows`,
   );
@@ -424,7 +441,7 @@ export function renderBulk() {
         h(
           "div",
           { class: "panel-head" },
-          h("h2", {}, `Rows · ${nRows}`),
+          h("h2", { id: "bulk-row-count" }, `Rows · ${nRows}`),
           h("div", { class: "spacer" }),
           h(
             "button",
@@ -633,7 +650,7 @@ async function runBulk() {
     W.bulk.running = false;
     const runButton = $("#bulk-run");
     if (runButton) {
-      runButton.disabled = false;
+      runButton.disabled = !countRows(W.bulk.rowsText);
       mount(runButton, icon("layers"), `Run ${Math.min(countRows(W.bulk.rowsText), 200)} rows`);
     }
     updateBulkRetry();
@@ -685,7 +702,7 @@ async function retryBulk() {
   } finally {
     b.running = false;
     const button = $("#bulk-run");
-    if (button) button.disabled = false;
+    if (button) button.disabled = !countRows(b.rowsText);
     updateBulkRetry();
   }
 }
@@ -930,11 +947,6 @@ export function bulkQuestionsForResult(res) {
 
 function keepLabels(quiet = false) {
   const b = W.bulk;
-  // One JSON line per row. Array states cannot hold "_expect" and would come back as text, so refuse.
-  if (b.result.results.some((r) => Array.isArray(r.row))) {
-    toast("Rows that are JSON arrays cannot carry labels. Wrap each one in an object first.", "error");
-    return false;
-  }
   if (
     !quiet &&
     b.rowsText !== b.runText &&
@@ -943,14 +955,19 @@ function keepLabels(quiet = false) {
     return false;
   syncAttachedSets();
   const fit = b.sets.fitted;
-  b.rowsText = b.runText = b.result.results.map((r) => rowLineFor(r.row, b.labels[r.index])).join("\n");
+  try {
+    b.rowsText = b.runText = rowsWithBulkLabels(b.runRequest.rowsText, b.result.results, b.labels);
+  } catch (error) {
+    toast(error.message, "error");
+    return false;
+  }
   // Serializing the same rows and labels changes their text, not the data used to fit the cuts.
   b.sets.context = setFitContext();
   if (fit !== null) b.sets.fitted = b.sets.context;
   b.labelsDirty = false;
   if (!quiet) {
     render();
-    toast("Rows now carry their labels as JSON lines");
+    toast("Kept labels in the rows editor.");
   }
   return true;
 }

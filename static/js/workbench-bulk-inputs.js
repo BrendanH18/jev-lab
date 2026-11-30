@@ -16,10 +16,12 @@ export function rowLineFor(row, labels = null) {
   return JSON.stringify(has ? { ...row, _expect: labels } : row);
 }
 
-// Rows as the rows box shows them: one per line, or a JSON array when a row is itself an array, since
-// an array line would come back as text.
+// One row per line when that format preserves its type. Use JSON for typed scalars and array states.
 export function rowsText(rows) {
-  if (rows.some(Array.isArray)) return `[\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]`;
+  const needsArray = rows.some(
+    (row) => Array.isArray(row) || row === null || row === "" || ["boolean", "number"].includes(typeof row),
+  );
+  if (needsArray) return `[\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]`;
   return rows.map((r) => rowLineFor(r)).join("\n");
 }
 
@@ -32,7 +34,7 @@ export function countRows(text) {
   if (t.startsWith("[")) {
     try {
       const v = JSON.parse(t);
-      if (Array.isArray(v)) return v.length;
+      if (Array.isArray(v)) return v.filter((row) => row !== null && row !== "").length;
     } catch {
       /* count lines */
     }
@@ -50,6 +52,52 @@ export function rowsPayload(rows = W.bulk.rowsText) {
     }
   }
   return rows;
+}
+
+// Result indices count nonempty rows, and a run may cover only the first 200.
+// Patch the original editor input so empty positions and the unrun suffix survive.
+export function rowsWithBulkLabels(original, results, labels) {
+  const replacements = new Map();
+  for (const result of results) {
+    const next = labels[result.index] || {};
+    if (JSON.stringify(next) === JSON.stringify(result.expect || {})) continue;
+    const row = result.row;
+    if (Array.isArray(row)) throw new Error("An array row cannot carry labels. Wrap it in an object first.");
+    const input = row !== null && typeof row === "object" ? row : { text: row };
+    replacements.set(result.index, Object.keys(next).length ? { ...input, _expect: next } : input);
+  }
+  if (!replacements.size) return original;
+  const source = rowsPayload(original);
+  let index = 0;
+  if (Array.isArray(source)) {
+    // JSON.parse established the structure. Splice only changed top-level
+    // elements so untouched numeric literals and formatting stay byte-for-byte.
+    const chunks = [];
+    let depth = 0;
+    let start = 0;
+    let copied = 0;
+    let element = 0;
+    for (const token of original.matchAll(/"(?:\\.|[^"\\])*"|[[\]{},]/gs)) {
+      const char = token[0];
+      if (depth === 1 && (char === "," || char === "]")) {
+        const row = source[element++];
+        const next = row === null || row === "" ? undefined : replacements.get(index++);
+        if (next) {
+          chunks.push(original.slice(copied, start), JSON.stringify(next));
+          copied = token.index;
+        }
+        start = token.index + 1;
+      }
+      if (char === "[" || char === "{") {
+        if (depth++ === 0) start = token.index + 1;
+      } else if (char === "]" || char === "}") depth--;
+    }
+    return chunks.join("") + original.slice(copied);
+  }
+  return original
+    .split("\n")
+    .map((line) => (line.trim() ? (JSON.stringify(replacements.get(index++)) ?? line) : line))
+    .join("\n");
 }
 
 export function bulkQuestions() {
