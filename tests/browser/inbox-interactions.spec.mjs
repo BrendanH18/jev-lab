@@ -93,7 +93,11 @@ test("Shield batch applies the current policy and a keyboard user can open a res
   const response = await completed;
   const batch = await response.json();
   expect(batch.results.map((row) => row.verdict.policy.quarantine_at)).toEqual([0, 0]);
-  await page.locator("#batch-panel .batch-sender").first().press("Enter");
+  const sender = page.locator("#batch-panel .batch-sender").first();
+  const senderName = await sender.textContent();
+  const subject = await page.locator("#batch-panel .batch-sender + .faint").first().textContent();
+  await expect(sender).toHaveAccessibleName(`${senderName}: ${subject}`);
+  await sender.press("Enter");
   await expect(page.locator("#message")).toBeFocused();
   await expect(page.locator("#inbox button").first()).toHaveAttribute("aria-pressed", "true");
 });

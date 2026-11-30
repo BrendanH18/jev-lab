@@ -632,7 +632,7 @@ function renderBatch(res) {
       select(r.id);
       $("#message").focus();
     };
-    const sender = h("button", { class: "batch-sender", "aria-label": `Open ${m.subject}` }, m.from_name);
+    const sender = h("button", { class: "batch-sender", "aria-label": `${m.from_name}: ${m.subject}` }, m.from_name);
     if (!current?.verdict || current.policyRev !== S.policyRev) {
       return h(
         "tr",

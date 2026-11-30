@@ -293,6 +293,7 @@ class DatasetTests(unittest.TestCase):
             ({"name": "x", "rows": "\n\n"}, "No rows"),
             ({"name": "x", "rows": {"text": "x"}}, "text or a list"),
             ({"name": "x", "rows": [float("inf")]}, "Row 1 must be"),
+            ({"name": "x", "rows": [{"values": [float("nan")]}]}, "Row 1 must be"),
             ({"name": "x", "rows": ["ok", {"_expect": {"a": 1}}]}, "Row 2 has labels but no state"),
             ({"name": "x", "rows": [{"text": "x", "_expect": "billing"}]}, "must be an object"),
             ({"name": "x", "rows": ["r"] * (workbench.MAX_BULK_ROWS + 1)}, "up to 200 rows"),

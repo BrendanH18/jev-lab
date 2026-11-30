@@ -245,6 +245,9 @@ def api_shield(body):
     message = body.get("message") or {}
     if not (message.get("body") or message.get("subject")):
         raise BadRequest("message.body is required")
+    policy = body.get("policy")
+    if policy is not None and not isinstance(policy, dict):
+        raise BadRequest("policy must be an object")
     vendors = dispatch_world.state["vendors"]
     result = client.system_one(shield.state_for(message), shield.questions(vendors))
     fact = shield.facts(message, result.answers, vendors)
@@ -253,7 +256,7 @@ def api_shield(body):
         "trace": result.trace(),
         "answers": result.answers,
         "fact": fact,
-        "verdict": shield.verdict(result.answers, fact, body.get("weights"), body.get("policy")),
+        "verdict": shield.verdict(result.answers, fact, body.get("weights"), policy),
     }
 
 
