@@ -99,11 +99,41 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   await urgentLabel(auditRow(page)).selectOption("yes");
   await expect(refundLabel(auditRow(page))).toHaveValue("");
 
+  // A declined source replacement must leave the edited queue downloadable.
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose file", exact: true }).click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await (await choosing).setFiles({ name: "other.jsonl", mimeType: "text/plain", buffer: Buffer.from("other") });
+  await expect(page.getByRole("textbox", { name: `Gate decisions for ${id}` })).toHaveValue(decisions);
+
+  const invalid = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose file", exact: true }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await (await invalid).setFiles({ name: "invalid.jsonl", mimeType: "text/plain", buffer: Buffer.from("other") });
+  await expect(page.getByText(/Kept the current queue\. Line 1/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: `Gate decisions for ${id}` })).toHaveValue(decisions);
+  await expect(urgentLabel(reviewRow(page))).toHaveValue("no");
+
+  // The spreadsheet reviewer independently enters the same refund label as the gate.
+  const labeling = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download labeling CSV", exact: true }).click();
+  const [header, firstRow] = (await readFile(await (await labeling).path(), "utf8")).trimEnd().split("\n");
+  expect(firstRow).toMatch(/,,$/);
+  const upload = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import labeling CSV", exact: true }).click();
+  await (await upload).setFiles({
+    name: "labels.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`${header}\n${firstRow.slice(0, -2)},no,no\n`),
+  });
+  await page.getByRole("button", { name: "Apply imported labels" }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download Review session", exact: true }).click(),
   ]);
   const buffer = await readFile(await download.path());
+  const session = JSON.parse(buffer.toString());
+  expect(session.edits.find((item) => item.line === 1).labels).toEqual({ urgent: false, refund: false });
   await page.close();
 
   const restored = await context.newPage();
@@ -115,7 +145,7 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   await chooser.setFiles({ name: download.suggestedFilename(), mimeType: "application/json", buffer });
   await expect(
     restored.getByText(
-      /^Restore preview: 2 queued rows, including 1 in the original audit sample; 2 human label edits\./,
+      /^Restore preview: 2 queued rows, including 1 in the original audit sample; 3 human label edits\./,
     ),
   ).toBeVisible();
   await expect(restored.locator(".queue-item")).toHaveCount(0);

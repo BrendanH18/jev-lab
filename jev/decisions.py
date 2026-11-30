@@ -382,7 +382,8 @@ def import_labels(dataset_id: str, items: Any, text: Any) -> dict:
         raise WorkbenchError("Keep exactly the row_id, input, and label columns from Download labels CSV")
     if len(rows) < 2 or len(rows) > workbench.MAX_BULK_ROWS + 1:
         raise WorkbenchError("Import between 1 and %d queued rows" % workbench.MAX_BULK_ROWS)
-    index = {_handoff_id(item["row"], expected): item for item in checked}
+    index = {_handoff_id(item["row"], expected): i for i, item in enumerate(checked)}
+    matched_indices = []
     seen, changed, labeled = set(), 0, 0
     for number, cells in enumerate(rows[1:], 2):
         if len(cells) != len(header):
@@ -392,7 +393,8 @@ def import_labels(dataset_id: str, items: Any, text: Any) -> dict:
         if rid not in index or rid in seen:
             raise WorkbenchError("Line %d has an unknown or repeated row_id; use the current queue's CSV" % number)
         seen.add(rid)
-        item = index[rid]
+        matched_indices.append(index[rid])
+        item = checked[index[rid]]
         try:
             state = json.loads(values["input"])
             same = isinstance(state, dict) and json.dumps(state, sort_keys=True, ensure_ascii=False) == _key(
@@ -414,6 +416,7 @@ def import_labels(dataset_id: str, items: Any, text: Any) -> dict:
         item["labels"] = labels
     return {
         "items": checked,
+        "matched_indices": matched_indices,
         "counts": {"rows": len(checked), "matched": len(seen), "changed": changed, "labels": labeled},
     }
 
