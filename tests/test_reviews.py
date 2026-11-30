@@ -158,6 +158,11 @@ class PolicyTests(unittest.TestCase):
     def test_bad_policy_values_fall_back_to_defaults(self):
         out = reviews.redecide(answers(), REVIEW, {"p2_at": "lots", "safety_at": None})
         self.assertEqual(out["policy"], reviews.DEFAULT_POLICY)
+        for value in (10**400, "nan", "inf", "-inf"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    reviews.redecide(answers(), REVIEW, {"safety_at": value})["policy"], reviews.DEFAULT_POLICY
+                )
 
     def test_check_sends_one_request_without_the_stars(self):
         client = FakeClient()
@@ -242,7 +247,9 @@ class RouteTests(unittest.TestCase):
             dict(REVIEW, stars=2.5),
             dict(REVIEW, stars="5"),
             dict(REVIEW, stars=True),
+            dict(REVIEW, stars=float("inf")),
             dict(REVIEW, channel="fax"),
+            dict(REVIEW, channel=[]),
             dict(REVIEW, text="  "),
             dict(REVIEW, text=None),
             dict(REVIEW, text="x" * (reviews.MAX_TEXT + 1)),
@@ -264,6 +271,11 @@ class RouteTests(unittest.TestCase):
             [],
             missing,
             dict(good, topic={"choice": "weather"}),
+            dict(good, topic={"choice": []}),
+            dict(good, topic={"choice": "freshness", "confidence": None}),
+            dict(good, topic={"choice": "freshness", "probabilities": {"freshness": False}}),
+            dict(good, topic={"choice": "freshness", "probabilities": {"equipment": 1.5}}),
+            dict(good, topic={"choice": "freshness", "probabilities": {"unknown": 0.2}}),
             dict(good, severity={"score": 7}),
             dict(good, safety={"noul": "yes"}),
             dict(good, about_us={"noul": 1.5}),

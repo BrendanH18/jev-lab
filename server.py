@@ -100,7 +100,8 @@ dispatch_world = World()
 autopilot = Autopilot(client)
 games = Games(client)
 SESSION_TOKEN = security.new_token()
-_approved_lock = threading.Lock()
+_approved_lock = threading.RLock()
+_dispatch_generation = 0
 _approved_plans: dict = {}
 
 
@@ -349,36 +350,55 @@ def _dispatch_plan(text, answers, override=None):
     return cands, dispatch.plan(answers, cands, dispatch_world, "command", text, override=override)
 
 
+def _require_current_dispatch(generation: int | None) -> None:
+    if generation is not None and generation != _dispatch_generation:
+        raise BadRequest("The world was reset. Run the command again.")
+
+
 def api_dispatch(body):
     text = (body.get("text") or "").strip()[:1000]
     if not text:
         raise BadRequest("text is required")
     cands = dispatch.candidates(text)
-    result = client.system_one(
-        dispatch.state_for_command(text), dispatch.questions(dispatch_world.state, cands, source="command")
-    )
-    _, plan = _dispatch_plan(text, result.answers)
-    _remember_plan(plan)
-    out = {"meta": result.meta(), "trace": result.trace(), "answers": result.answers, "candidates": cands, "plan": plan}
-    if body.get("execute") and plan["decision"] == "execute":
-        out["executed"] = _run_approved(plan["tool"], plan["exec_args"])
-        out["world"] = dispatch_world.snapshot()
-    return out
+    with _approved_lock:
+        generation = _dispatch_generation
+        questions = dispatch.questions(dispatch_world.state, cands, source="command")
+    result = client.system_one(dispatch.state_for_command(text), questions)
+    with _approved_lock:
+        _require_current_dispatch(generation)
+        _, plan = _dispatch_plan(text, result.answers)
+        _remember_plan(plan)
+        out = {
+            "meta": result.meta(),
+            "trace": result.trace(),
+            "answers": result.answers,
+            "candidates": cands,
+            "plan": plan,
+            "generation": generation,
+        }
+        if body.get("execute") and plan["decision"] == "execute":
+            out["executed"] = _run_approved(plan["tool"], plan["exec_args"])
+            out["world"] = dispatch_world.snapshot()
+        return out
 
 
 def api_dispatch_replan(body):
     """Re-plan from answers Jev already gave (e.g. after the user picks a clarification). No Jev call."""
-    _, plan = _dispatch_plan(body["text"], body["answers"], body.get("override"))
-    _remember_plan(plan)
-    return {"plan": plan}
+    with _approved_lock:
+        _require_current_dispatch(body.get("generation"))
+        _, plan = _dispatch_plan(body["text"], body["answers"], body.get("override"))
+        _remember_plan(plan)
+        return {"plan": plan}
 
 
 def api_dispatch_execute(body):
-    try:
-        entry = _run_approved(body.get("tool"), body.get("exec_args"))
-    except (KeyError, ValueError) as err:
-        raise BadRequest(str(err))
-    return {"executed": entry, "world": dispatch_world.snapshot()}
+    with _approved_lock:
+        _require_current_dispatch(body.get("generation"))
+        try:
+            entry = _run_approved(body.get("tool"), body.get("exec_args"))
+        except (KeyError, ValueError) as err:
+            raise BadRequest(str(err))
+        return {"executed": entry, "world": dispatch_world.snapshot()}
 
 
 def api_dispatch_world(_body):
@@ -386,10 +406,12 @@ def api_dispatch_world(_body):
 
 
 def api_dispatch_reset(_body):
-    dispatch_world.reset()
+    global _dispatch_generation
     with _approved_lock:
+        _dispatch_generation += 1
+        dispatch_world.reset()
         _approved_plans.clear()
-    return dispatch_world.snapshot()
+        return dispatch_world.snapshot()
 
 
 def _autopilot_worlds():
@@ -511,22 +533,32 @@ def api_find(body):
     text = body.get("text")
     if text in (None, ""):
         text = find.load_sample()
-    queries = body.get("queries") or []
+    elif not isinstance(text, str):
+        raise BadRequest("Document text must be a string.")
+    queries = body.get("queries", [])
     if isinstance(queries, str):
         queries = [queries]
+    if not isinstance(queries, list) or not all(isinstance(q, str) for q in queries):
+        raise BadRequest("Queries must be a string or a list of strings.")
     try:
-        return find.search(client, str(text), [str(q) for q in queries])
+        return find.search(client, text, queries)
     except ValueError as err:
         raise BadRequest(str(err))
 
 
 def api_play_new(body):
-    return games.new(body.get("seed"))
+    seed = body.get("seed")
+    if seed is not None and not isinstance(seed, (int, float, str)):
+        raise BadRequest("Game seed must be a number or text.")
+    return games.new(seed)
 
 
 def api_play_ask(body):
+    text = body.get("text", "")
+    if not isinstance(text, str):
+        raise BadRequest("The question must be text.")
     try:
-        return games.ask(str(body.get("id", "")), body.get("text", ""), body.get("expected_turn"))
+        return games.ask(str(body.get("id", "")), text, body.get("expected_turn"))
     except KeyError:
         raise BadRequest("Unknown game; start a new one.")
     except ValueError as err:

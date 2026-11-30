@@ -192,6 +192,15 @@ test("visible status selections add to hidden selection and undo restores previo
   }
 });
 
+test("repeating a selection action keeps the preceding membership change available to undo", () => {
+  const ui = harness();
+  ui.testView.selected = ["ticket-a"];
+  button(ui.renderTests(), "Select visible errors").props.onclick();
+  button(ui.renderTests(), "Select visible errors").props.onclick();
+  button(ui.renderTests(), "Undo selection change").props.onclick();
+  assert.deepEqual(ui.testView.selected, ["ticket-a"]);
+});
+
 test("explicit replacement drops hidden selection; undo ignores deleted tests; clipboard is metadata only", () => {
   const ui = harness();
   ui.testView.selected = ["order-b", "empty-b"];

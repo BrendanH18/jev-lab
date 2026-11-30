@@ -85,6 +85,40 @@ class HttpTests(unittest.TestCase):
     def post_headers(self, **extra):
         return {"X-Jev-Token": server.SESSION_TOKEN, "Content-Type": "application/json", **extra}
 
+    def test_find_accepts_a_single_text_query_and_rejects_malformed_inputs_without_calls(self):
+        client = FakeClient()
+        with patch.object(server, "client", client):
+            for payload in (
+                {"text": ["Hours: 8–5"], "queries": "Hours?"},
+                {"queries": 42},
+                {"queries": {"Hours?": True}},
+                {"queries": ["Hours?", None]},
+            ):
+                with self.subTest(payload=payload):
+                    status, _, raw = self.request("POST", "/api/find", json.dumps(payload), self.post_headers())
+                    self.assertEqual(status, 400, raw)
+            self.assertEqual(client.calls, [])
+            status, _, raw = self.request("POST", "/api/find", '{"queries":"Hours?"}', self.post_headers())
+            self.assertEqual(status, 200, raw)
+            self.assertEqual(json.loads(raw)["results"][0]["query"], "Hours?")
+            self.assertEqual(len(client.calls), 1)
+
+    def test_play_rejects_composite_seeds_and_nontext_turns_without_spending(self):
+        client = FakeClient()
+        games = server.Games(client, words=[{"word": "owl", "category": "animal"}])
+        with patch.object(server, "games", games):
+            status, _, raw = self.request("POST", "/api/play/new", '{"seed":[]}', self.post_headers())
+            self.assertEqual(status, 400, raw)
+            game_id = games.new()["id"]
+            for text in (None, 123, {}, []):
+                with self.subTest(text=text):
+                    status, _, raw = self.request(
+                        "POST", "/api/play/ask", json.dumps({"id": game_id, "text": text}), self.post_headers()
+                    )
+                    self.assertEqual(status, 400, raw)
+            self.assertEqual(games.get(game_id)["turns"], [])
+            self.assertEqual(client.calls, [])
+
     def test_pages_receive_session_token_and_security_headers(self):
         for path in server.PAGES:
             with self.subTest(path=path):
@@ -524,6 +558,18 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(out["completed"], 1)
         self.assertIsNone(out["stopped"])
         self.assertAlmostEqual(out["total_cost_usd"], 0.01)
+
+    def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
+        def reset_world(state, questions):
+            server.api_dispatch_reset({})
+            return {"tool": "create_task"}
+
+        with (
+            patch.object(server, "client", FakeClient(reset_world)),
+            self.assertRaisesRegex(server.BadRequest, "reset"),
+        ):
+            server.api_dispatch({"text": "Create a task to restock", "execute": True})
+        self.assertFalse(server._approved_plans)
 
     def test_dispatch_execute_requires_a_plan_from_this_server(self):
         server.dispatch_world.reset()

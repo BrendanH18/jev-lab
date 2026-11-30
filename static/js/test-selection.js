@@ -63,6 +63,11 @@ export function visibleTests(
 ) {
   const byId = new Map((results?.runs || []).map((run) => [run.id, run]));
   const selectedSet = new Set(selected);
+  const shape = (state) => {
+    if (typeof state === "string") return "text";
+    if (Array.isArray(state)) return "array";
+    return typeof state === "object" && state !== null ? "object" : "scalar";
+  };
   const presenceMatches = (value, mode) => mode === "all" || (mode === "with" ? value : !value);
   const countMatches = (count, value, minimum) => {
     if (String(value).trim() === "") return true;
@@ -133,8 +138,7 @@ export function visibleTests(
       (coverage === "all" || testExpectationCoverage(item) === coverage) &&
       (typeMix === "all" ||
         (new Set(Object.values(item.questions || {}).map((q) => q.type)).size > 1 ? "mixed" : "single") === typeMix) &&
-      (stateType === "all" ||
-        (typeof item.state === "string" ? "text" : Array.isArray(item.state) ? "array" : "object") === stateType) &&
+      (stateType === "all" || shape(item.state) === stateType) &&
       countMatches(Object.keys(item.questions || {}).length, minQuestions, true) &&
       countMatches(Object.keys(item.questions || {}).length, maxQuestions, false) &&
       (selection === "all" || selectedSet.has(item.id) === (selection === "selected")),

@@ -149,11 +149,26 @@ export function refreshTestVisibility() {
 }
 
 export async function openItem(it) {
+  // An Open intent survives selection/filter renders. Leaving Tests or opening
+  // another item cancels it, including when the user returns before pictures load.
+  const request = Symbol();
+  W.openingTest = request;
+  const current = () => W.openingTest === request && W.items.includes(it);
   try {
     const images = it.images ? (await api("/api/workbench/items/images", { id: it.id })).images : {};
-    loadInto(it.state, it.questions, { expect: it.expect, name: it.name, notes: it.notes, id: it.id, images });
+    if (!current()) return;
+    const opened = loadInto(it.state, it.questions, {
+      expect: structuredClone(it.expect),
+      name: it.name,
+      notes: it.notes,
+      id: it.id,
+      images,
+    });
+    if (opened && location.hash !== "#build") history.pushState(null, "", "#build");
   } catch (e) {
-    handleError(e);
+    if (current()) handleError(e);
+  } finally {
+    if (W.openingTest === request) W.openingTest = null;
   }
 }
 
