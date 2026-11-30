@@ -75,8 +75,11 @@ state. Never list it as a dataset, bundle it, or accept it as an id. Listings an
 show counts and configuration changes only, never label values. Restore validates the revision
 with `prepare_dataset`, reports the `dataset_changes` summary, and requires the preview's file token.
 A changed file needs another preview. Restore uses the revision's own check and labeling guidelines
-where they fit and reports any drops. It preserves every test look recorded since and snapshots the
-current file so the restore can be undone.
+where they fit and reports any drops. Restore recovers the latest retained window of up to 100 looks
+for the selected split, preserving repeated looks and their order. New local splits carry a random
+split id across writes and restores. Bundles omit that local id. For older records, match the lock
+date and held-out inputs only through uninterrupted revisions. Warn when a damaged revision makes
+recovery uncertain. Restore snapshots the current file so the restore can be undone.
 
 ## Held-out evaluation
 

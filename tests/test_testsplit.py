@@ -257,7 +257,7 @@ class ModelTests(Temp):
 
 class ScoreTests(Temp):
     def test_score_records_the_look_never_the_answers(self):
-        testsplit.lock("tickets", 0.25, seed=1)
+        locked = testsplit.lock("tickets", 0.25, seed=1)
         rows = self.held_out()
         rep = testsplit.score("tickets", self.answered(rows), {"refund": 0.5}, model="jev-1.14.0")
         self.assertEqual(
@@ -275,7 +275,9 @@ class ScoreTests(Temp):
             ],
         )
         self.assertNotIn("rows", rep["questions"][0])
-        look = workbench.load_dataset("tickets")["test"]["looks"][0]
+        scored = workbench.load_dataset("tickets")["test"]
+        self.assertEqual(scored["split_id"], locked["test"]["split_id"])
+        look = scored["looks"][0]
         self.assertEqual(set(look), {"at", "gates", "signal", "model"})
         again = testsplit.score("tickets", self.answered(rows), {"refund": 0.9})
         self.assertEqual((again["look"], len(again["earlier"])), (2, 1))

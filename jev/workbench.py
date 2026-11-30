@@ -537,6 +537,12 @@ def _prior(dataset_id: str, key: str) -> Any:
     return value if isinstance(value, dict) else None
 
 
+def test_split_id(record: dict) -> Optional[str]:
+    """The local identity of a held-out split, absent from legacy and portable records."""
+    value = record.get("split_id")
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value) else None
+
+
 def _prior_check(dataset_id: str) -> Any:
     """The check saved in the dataset file this save replaces, or None."""
     return _prior(dataset_id, "check")
@@ -597,6 +603,10 @@ def prepare_dataset(spec: dict) -> dict:
             "locked_at": prior.get("locked_at") or dataset["saved_at"],
             "looks": prior.get("looks") if isinstance(prior.get("looks"), list) else [],
         }
+        if not prior:
+            dataset["test"]["split_id"] = secrets.token_hex(16)
+        elif split_id := test_split_id(prior):
+            dataset["test"]["split_id"] = split_id
     if dataset.get("questions"):  # a dataset reruns its questions, so a Box question needs a picture on every row
         _need_pictures([split_labels(r, i + 1) for i, r in enumerate(dataset["rows"])], dataset["questions"])
     if len(_dataset_text(dataset)) > MAX_DATASET_CHARS:

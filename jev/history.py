@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any, List, Optional
 
-from . import checks, dataset_changes, guidelines, testsplit, workbench
+from . import checks, dataset_changes, decisions, guidelines, testsplit, workbench
 from .workbench import WorkbenchError
 
 HISTORY_DIR = ".history"
@@ -97,6 +97,8 @@ def _read(dataset_id: str, revision: Any) -> dict:
         raise WorkbenchError("Revision %s of %r is no longer kept. Refresh the history." % (revision, dataset_id))
     except ValueError:
         raise WorkbenchError("Revision %s of %r is not valid JSON" % (revision, dataset_id))
+    except OSError as err:
+        raise WorkbenchError("Revision %s of %r could not be read" % (revision, dataset_id)) from err
     if not isinstance(dataset, dict) or not isinstance(dataset.get("rows"), list):
         raise WorkbenchError("Revision %s of %r has no rows list" % (revision, dataset_id))
     return dataset
@@ -162,39 +164,64 @@ def deleted() -> List[dict]:
     return out
 
 
-NOTES = ("check_dropped", "guidelines_dropped")  # reported by a restore, never written to the file
+NOTES = ("check_dropped", "guidelines_dropped", "history_warning")  # returned, never written to the file
 
 
-def _looks(*tests: Any) -> list:
-    """Test-split looks from several records, in order: a restore never forgets that test rows were scored.
+def _split_members(dataset: dict) -> list:
+    return sorted(decisions._key(row) for row in dataset["rows"] if workbench.row_test(row))
 
-    Records are snapshots of one growing history, so a look appears in several of them. Each distinct look is kept as
-    many times as the record holding the most copies of it: two identical looks scored in the same second both stay,
-    and the same look seen in two snapshots is not doubled."""
-    out, kept = [], {}
-    for test in tests:
-        looks = test.get("looks") if isinstance(test, dict) else None
-        if not isinstance(looks, list):
+
+def _recover_test(dataset_id: str, revision: str, raw: dict, prior: dict, candidate: dict) -> None:
+    """Recover the latest retained look window from the same split. Each score writes the complete window."""
+    original = raw.get("test") if isinstance(raw.get("test"), dict) else {}
+    split_id = workbench.test_split_id(original)
+    locked_at = original.get("locked_at")
+    legacy = split_id is None
+    members = _split_members(raw) if legacy else []
+    # Restoring a legacy revision also gives its subsequent local scoring a verifiable identity.
+    if legacy:
+        split_id = hashlib.sha256((dataset_id + "/" + revision).encode()).hexdigest()[:32]
+    latest = []
+    unreadable = not isinstance(raw.get("test"), dict)
+
+    def consider(dataset: dict) -> None:
+        nonlocal latest, unreadable, legacy
+        record = dataset.get("test")
+        if not isinstance(record, dict):
+            legacy = False
+            return
+        if workbench.test_split_id(record) == split_id:
+            legacy = False
+        elif not legacy:
+            return
+        elif record.get("split_id") or record.get("locked_at") != locked_at or _split_members(dataset) != members:
+            legacy = False
+            return
+        looks = record.get("looks")
+        if not isinstance(looks, list) or not all(isinstance(look, dict) for look in looks):
+            unreadable = True
+        elif len(looks) >= len(latest):
+            # At the cap, even an identical look appended to the end is a new observation.
+            latest = looks[-testsplit.MAX_LOOKS_KEPT :]
+
+    consider(raw)
+    for path in _revisions(dataset_id):
+        if path.stem <= revision:
             continue
-        here = {}
-        for look in looks:
-            if not isinstance(look, dict):
-                continue
-            key = json.dumps(look, sort_keys=True)
-            here[key] = here.get(key, 0) + 1
-            if here[key] > kept.get(key, 0):
-                kept[key] = here[key]
-                out.append(look)
-    return out[-testsplit.MAX_LOOKS_KEPT :]
-
-
-def _kept_test(dataset_id: str, revision: str) -> dict:
-    """A kept revision's test record, or {} when it has none or cannot be read."""
-    try:
-        test = _read(dataset_id, revision).get("test")
-    except WorkbenchError:
-        return {}
-    return test if isinstance(test, dict) else {}
+        try:
+            later = _read(dataset_id, path.stem)
+        except WorkbenchError:
+            unreadable = True
+            legacy = False  # a missing legacy snapshot could hide a removal and a new lock
+            continue
+        consider(later)
+    if prior:
+        consider(prior)
+    candidate["test"] = {"split_id": split_id, "locked_at": locked_at or raw.get("saved_at"), "looks": latest}
+    if unreadable:
+        candidate["history_warning"] = (
+            "Some scoring history could not be verified because a saved record was unreadable."
+        )
 
 
 def _candidate(dataset_id: str, revision: Any) -> tuple:
@@ -229,20 +256,7 @@ def _candidate(dataset_id: str, revision: Any) -> tuple:
     if guides_dropped:
         candidate["guidelines_dropped"] = guides_dropped
     if "test" in candidate:
-        # Test looks only accumulate: keep those recorded in the revision and since, so restoring an older
-        # revision never hides how often the held-out rows were scored.
-        old = raw.get("test") if isinstance(raw.get("test"), dict) else {}
-        now = prior.get("test") if isinstance(prior.get("test"), dict) else {}
-        # A split may have been removed or replaced in the current file. Its intervening
-        # revisions still record the looks taken since this snapshot.
-        records = [old] if prior else []
-        for path in _revisions(dataset_id):
-            if not prior or path.stem > revision:
-                records.append(_kept_test(dataset_id, path.stem))
-        candidate["test"] = {
-            "locked_at": old.get("locked_at") or now.get("locked_at") or candidate["test"]["locked_at"],
-            "looks": _looks(*records, now),
-        }
+        _recover_test(dataset_id, revision, raw, prior, candidate)
     if (
         len(workbench._dataset_text({k: v for k, v in candidate.items() if k not in NOTES}))
         > workbench.MAX_DATASET_CHARS
@@ -257,7 +271,10 @@ def _candidate(dataset_id: str, revision: Any) -> tuple:
 def preview(dataset_id: str, revision: Any) -> dict:
     """What restoring `revision` would change, as a replacement preview reports it. Makes no writes."""
     prior, token, candidate = _candidate(dataset_id, revision)
-    return dict(dataset_changes.summarize(prior, candidate, token), restoring=revision)
+    report = dict(dataset_changes.summarize(prior, candidate, token), restoring=revision)
+    if "history_warning" in candidate:
+        report["history_warning"] = candidate["history_warning"]
+    return report
 
 
 @workbench.dataset_update()

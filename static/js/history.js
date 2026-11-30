@@ -44,7 +44,7 @@ export function restoreMessage(report, entry) {
     `Name/notes: ${report.metadata_changed ? "changed" : "unchanged"}. Input order: ${rows.order_changed ? "changed" : "unchanged"}.\n` +
     `Saved check: ${checkChange(report)}\n` +
     guidelineChangeText(report.guidelines) +
-    `Held-out rows: ${test.before} → ${test.after}. Test history: ${test.history}; looks recorded since the revision are kept.\n\n` +
+    `Held-out rows: ${test.before} → ${test.after}. Test history: ${test.history}. ${report.history_warning || "Recorded looks for this split are kept."}\n\n` +
     (report.exists ? "The current file is kept as a revision first, so this restore can be undone. " : "") +
     "The editor then reloads the dataset (you are asked first if it has unsaved rows). No model calls."
   );
@@ -115,6 +115,7 @@ export function createHistory(deps) {
       deps.toast(
         `Restored “${id}” to the revision from ${revisionTime(entry.at)}. The replaced file is kept as a revision.`,
       );
+      if (out.history_warning) deps.toast(out.history_warning, "error");
       if (out.check_dropped) deps.toast(`The revision's check no longer fits: ${out.check_dropped}`, "error");
       if (out.guidelines_dropped?.length) deps.toast(out.guidelines_dropped.join(". "), "error");
       state.busy = false;

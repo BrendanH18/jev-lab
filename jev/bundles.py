@@ -6,6 +6,7 @@ import base64
 import binascii
 import io
 import json
+import secrets
 import time
 import zipfile
 import zlib
@@ -256,6 +257,8 @@ def import_bundle(data: Any, name: Any = None, replace: Any = False) -> dict:
         raise WorkbenchError(
             "A dataset named %r already exists. Confirm replacement or choose another name." % dataset["name"]
         )
+    if "test" in dataset:
+        dataset["test"]["split_id"] = secrets.token_hex(16)
     dataset["saved_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if len(workbench._dataset_text(dataset)) > workbench.MAX_DATASET_CHARS:
         raise WorkbenchError("The bundle dataset is too large to save")
