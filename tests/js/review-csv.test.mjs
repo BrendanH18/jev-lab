@@ -53,9 +53,10 @@ function setup(apiOverride) {
 test("CSV preview changes no labels until apply and preserves queue membership", async () => {
   const s = setup((_path, payload) => ({
     items: payload.items.map((i) => ({ ...i, labels: { urgent: false } })),
+    matched_indices: [0],
     counts: { matched: 1, changed: 1 },
   }));
-  await s.previewQueueLabels("tickets", "filled CSV");
+  await s.previewQueueLabels("tickets", { text: async () => "filled CSV" });
   assert.deepEqual(s.item.labels, { urgent: null });
   assert.equal(s.q.report.items[0], s.item);
   assert.equal(s.calls[0].path, "/api/workbench/checks/decisions/import");
@@ -72,7 +73,7 @@ test("a rejected CSV clears prior preview and keeps current labels", async () =>
     throw Error("Input changed");
   });
   s.q.csvPreview = { stale: true };
-  await s.previewQueueLabels("tickets", "bad CSV");
+  await s.previewQueueLabels("tickets", { text: async () => "bad CSV" });
   assert.equal(s.q.csvPreview, null);
   assert.deepEqual(s.q.report.items, [s.item]);
   assert.equal(s.errors[0].message, "Input changed");
@@ -99,5 +100,19 @@ test("busy queue rejects competing imports, exports and apply", async () => {
   await s.exportQueueLabels("tickets");
   s.applyQueueLabels("tickets");
   assert.deepEqual(s.calls, []);
+  assert.deepEqual(s.q.report.items, [s.item]);
+});
+
+test("a failed spreadsheet read invalidates an older pending import", async () => {
+  const s = setup(() => assert.fail("the unreadable file must not be posted"));
+  s.q.csvPreview = { items: [] };
+  await s.previewQueueLabels("tickets", {
+    text: async () => {
+      throw new Error("File unavailable");
+    },
+  });
+  assert.equal(s.q.csvPreview, null);
+  assert.equal(s.q.busy, false);
+  assert.equal(s.errors[0].message, "File unavailable");
   assert.deepEqual(s.q.report.items, [s.item]);
 });

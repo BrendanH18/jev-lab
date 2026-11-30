@@ -113,6 +113,15 @@ class SessionTests(Temp):
                 reviewsession.import_session("tickets", self.text, bad)
         self.assertEqual(workbench._dataset_path("tickets").read_bytes(), self.before)
 
+    def test_reordered_json_member_fields_restore_the_same_blind_sample(self):
+        session = json.loads(json.dumps(self.export(), sort_keys=True))
+        restored = reviewsession.import_session("tickets", self.text, session)
+        self.assertEqual(restored["edits"], self.edits)
+        self.assertEqual(
+            [(item["line"], item["kind"]) for item in restored["report"]["items"]],
+            [(item["line"], item["kind"]) for item in self.report["items"]],
+        )
+
     def test_legacy_auto_rows_cannot_enter_restored_audit(self):
         lines = [json.loads(line) for line in self.text.splitlines()]
         for item in lines:

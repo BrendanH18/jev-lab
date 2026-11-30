@@ -146,9 +146,8 @@ export function queueForm(x, q) {
   file.addEventListener("change", async () => {
     const f = file.files[0];
     if (!f) return;
-    q.text = await f.text();
-    render();
-    readQueue(x.id);
+    file.value = ""; // A declined replacement can be retried with the same file.
+    await readQueue(x.id, f);
   });
   const audit = h("input", {
     class: "input sm",
@@ -197,20 +196,27 @@ export function queueForm(x, q) {
   );
 }
 
-async function readQueue(id) {
+async function readQueue(id, file) {
   const q = W.bulk.checkRuns[id].queue;
   if (q.busy) return;
-  if (!q.text.trim()) return toast("Paste the gate's decisions, one JSON line per row", "error");
+  if (!file && !q.text.trim()) return toast("Paste the gate's decisions, one JSON line per row", "error");
   const audit = Number(q.audit || 0);
   if (!Number.isInteger(audit) || audit < 0 || audit > 200)
     return toast("Audit a whole number of rows, from 0 to 200", "error");
-  if (!replaceQueue(q)) return;
-  const text = q.text;
+  const original = q.text;
   q.busy = true;
   render();
   try {
+    const text = file ? await file.text() : original;
+    if (W.bulk.checkRuns[id]?.queue !== q || q.text !== original) return;
+    if (!text.trim()) return toast("The decisions file is empty. Choose a file with one decision per line.", "error");
+    if (!replaceQueue(q)) return;
     const report = await api("/api/workbench/checks/decisions", { id, text, audit });
-    if (W.bulk.checkRuns[id]?.queue !== q || q.text !== text) return;
+    if (W.bulk.checkRuns[id]?.queue !== q || q.text !== original) return;
+    if (q.report && report.counts.decisions === 0 && report.problems_total > 0) {
+      return toast(`Kept the current queue. ${report.problems[0].message}`, "error");
+    }
+    q.text = text;
     q.report = report;
     q.readText = text;
     q.edits = {};
@@ -602,11 +608,7 @@ function queueSession(id, q) {
   file.addEventListener("change", async () => {
     const f = file.files[0];
     if (!f) return;
-    try {
-      await previewQueueSession(id, JSON.parse(await f.text()));
-    } catch (e) {
-      handleError(e);
-    }
+    await previewQueueSession(id, f);
   });
   const preview = q.sessionPreview;
   return h(
@@ -706,7 +708,7 @@ async function downloadQueueSession(id) {
   }
 }
 
-async function previewQueueSession(id, session) {
+async function previewQueueSession(id, file) {
   const q = W.bulk.checkRuns[id].queue;
   if (q.busy || !q.text.trim()) return;
   const text = q.text;
@@ -714,6 +716,7 @@ async function previewQueueSession(id, session) {
   q.sessionPreview = null;
   render();
   try {
+    const session = JSON.parse(await file.text());
     const result = await api("/api/workbench/checks/decisions/session/import", { id, text, session });
     if (W.bulk.checkRuns[id]?.queue === q && q.text === text) q.sessionPreview = { text, session, result };
   } catch (e) {
@@ -759,13 +762,7 @@ function queueCsv(id, q) {
   const file = h("input", { type: "file", accept: ".csv,text/csv", class: "hidden", disabled: q.busy });
   file.addEventListener("change", async () => {
     const f = file.files[0];
-    if (f) {
-      try {
-        await previewQueueLabels(id, await f.text());
-      } catch (e) {
-        handleError(e);
-      }
-    }
+    if (f) await previewQueueLabels(id, f);
   });
   const preview = q.csvPreview;
   const changes =
@@ -861,7 +858,7 @@ async function exportQueueLabels(id) {
   }
 }
 
-async function previewQueueLabels(id, text) {
+async function previewQueueLabels(id, file) {
   const q = W.bulk.checkRuns[id].queue;
   if (q.busy) return;
   q.busy = true;
@@ -869,6 +866,7 @@ async function previewQueueLabels(id, text) {
   render();
   try {
     const report = q.report;
+    const text = await file.text();
     const result = await api("/api/workbench/checks/decisions/import", { id, items: report.items, text });
     if (W.bulk.checkRuns[id]?.queue === q && q.report === report) q.csvPreview = result;
   } catch (e) {
@@ -882,10 +880,14 @@ async function previewQueueLabels(id, text) {
 function applyQueueLabels(id) {
   const q = W.bulk.checkRuns[id].queue;
   if (q.busy || !q.csvPreview) return;
-  for (const item of q.csvPreview.items) {
-    const old = q.report.items.find((i) => i.line === item.line);
+  for (const index of q.csvPreview.matched_indices) {
+    const item = q.csvPreview.items[index];
+    const old = q.report.items[index];
     for (const [qid, value] of Object.entries(item.labels)) {
-      if (value !== old.labels[qid]) ((q.edits ||= {})[item.line] ||= Object.create(null))[qid] = value;
+      // A spreadsheet label is a human edit even if it matches a gate suggestion.
+      if (value !== null || value !== old.labels[qid]) {
+        ((q.edits ||= {})[item.line] ||= Object.create(null))[qid] = value;
+      }
     }
   }
   q.sessionPreview = null;

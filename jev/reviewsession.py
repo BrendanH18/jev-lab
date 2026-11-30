@@ -87,7 +87,7 @@ def import_session(dataset_id: str, text: Any, session: Any) -> dict:
     if session["context"] != report["session_context"]:
         raise WorkbenchError("Review session needs the original decisions file and unchanged saved dataset/check")
     # Strict JSON comparison rejects bool line numbers and extra member metadata too.
-    if json.dumps(session["members"]) != json.dumps(_members(report)):
+    if json.dumps(session["members"], sort_keys=True) != json.dumps(_members(report), sort_keys=True):
         raise WorkbenchError("Review session queue or audit membership changed")
     edits = _edits(session["edits"], report)
     index = {item["line"]: item for item in report["items"]}

@@ -109,7 +109,7 @@ test("restore preview does not replace labels or membership, accept revalidates 
   const preview = make("previewQueueSession", deps);
   const accept = make("acceptQueueSession", deps);
   const session = { version: 1 };
-  await preview("coffee", session);
+  await preview("coffee", { text: async () => JSON.stringify(session) });
   assert.equal(q.report, old);
   assert.deepEqual(q.edits, {});
   assert.equal(calls.length, 1);
@@ -135,7 +135,8 @@ test("late restore previews cannot apply to a changed decisions file or replaced
           finish = resolve;
         }),
     });
-    const pending = preview("coffee", {});
+    const pending = preview("coffee", { text: async () => "{}" });
+    await Promise.resolve();
     if (replace) W.bulk.checkRuns.coffee.queue = { text: "decisions" };
     else q.text = "different decisions";
     finish({ report: {}, edits: [] });
@@ -298,4 +299,20 @@ test("traffic draft cancellation stops the shared configuration guard", () => {
   });
   assert.equal(guard("coffee"), false);
   assert.equal(agreementAsked, false);
+});
+
+test("a malformed second restore file clears the first preview without changing human edits", async () => {
+  const q = { text: "decisions", report: { items: [] }, edits: { 1: { urgent: false } }, sessionPreview: {} };
+  const errors = [];
+  const preview = make("previewQueueSession", {
+    W: state(q),
+    render: nothing,
+    handleError: (error) => errors.push(error),
+    api: () => assert.fail("invalid JSON should not reach the server"),
+  });
+  await preview("coffee", { text: async () => "}" });
+  assert.equal(q.sessionPreview, null);
+  assert.equal(q.busy, false);
+  assert.deepEqual(q.edits, { 1: { urgent: false } });
+  assert.equal(errors.length, 1);
 });
