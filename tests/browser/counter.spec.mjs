@@ -108,3 +108,68 @@ test("Counter preserves the draft selection through policy replay", async ({ pag
   await expect(input).toHaveJSProperty("selectionEnd", 10);
   await expect(input).toHaveValue("This order needs tracking.");
 });
+
+test("a typed Counter turn keeps the next sample and a draft written while the model runs", async ({ page }) => {
+  await page.goto(`${app.base}/counter`);
+  await page.getByRole("slider", { name: "Ask for a person" }).press("End");
+  const sample = page.getByRole("button", { name: /Next sample turn:/ });
+  const original = await sample.textContent();
+  const draft = page.getByRole("textbox", { name: "Customer message" });
+  const send = page.getByRole("button", { name: "Send customer turn" });
+  await draft.fill("🌱".repeat(2001));
+  await send.click();
+  await expect(draft).toHaveJSProperty("validationMessage", "Use 2,000 characters or fewer for this turn.");
+  await draft.fill("🌱".repeat(2000));
+  let release;
+  const resume = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/counter/turn", async (route) => {
+    await resume;
+    await route.continue();
+  });
+  await send.click();
+  await expect(page.getByRole("button", { name: "Reading…" })).toBeDisabled();
+  await draft.fill("Follow up about tracking.");
+  await draft.evaluate((el) => el.setSelectionRange(7, 9));
+  release();
+  await expect(page.locator("#chat .chat-turn")).toHaveCount(1);
+  await expect(draft).toHaveValue("Follow up about tracking.");
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveJSProperty("selectionStart", 7);
+  await expect(draft).toHaveJSProperty("selectionEnd", 9);
+  await expect(sample).toHaveText(original);
+  await sample.click();
+  await expect(page.locator("#chat .chat-turn")).toHaveCount(2);
+  await expect(sample).not.toHaveText(original);
+});
+
+test("Counter checks the current policy before permitting the next paid turn", async ({ page }) => {
+  await page.goto(`${app.base}/counter`);
+  const person = page.getByRole("slider", { name: "Ask for a person" });
+  await person.press("End");
+  let calls = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/counter/turn")) calls++;
+  });
+  await page.getByRole("button", { name: /Next sample turn:/ }).click();
+  await expect(page.locator("#chat .chat-turn")).toHaveCount(1);
+  const draft = page.getByRole("textbox", { name: "Customer message" });
+  await draft.fill("I have a new question.");
+  await page.route(
+    "**/api/counter/decide",
+    (route) => route.fulfill({ status: 503, json: { error: "Policy unavailable" } }),
+    { times: 1 },
+  );
+  await person.press("Home");
+  const send = page.getByRole("button", { name: "Send customer turn" });
+  await expect(send).toBeDisabled();
+  await expect(page.locator("#chat")).not.toContainText("Current policy: reply");
+  const retry = page.getByRole("button", { name: "Retry policy without a Jev call" });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page.locator("#compose-hint")).toContainText("current policy hands this chat to a person");
+  await expect(send).toBeDisabled();
+  await expect(draft).toHaveValue("I have a new question.");
+  expect(calls).toBe(1);
+});
