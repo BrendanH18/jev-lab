@@ -543,6 +543,13 @@ def test_split_id(record: dict) -> Optional[str]:
     return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value) else None
 
 
+def test_split_members(rows: list) -> list[str]:
+    """The held-out input occurrences, ignoring order, human labels and test markers."""
+    from . import decisions
+
+    return sorted(decisions._key(row) for row in rows if row_test(row))
+
+
 def _prior_check(dataset_id: str) -> Any:
     """The check saved in the dataset file this save replaces, or None."""
     return _prior(dataset_id, "check")
@@ -596,9 +603,14 @@ def prepare_dataset(spec: dict) -> dict:
     if guides:
         dataset["guidelines"] = guides
     dataset["rows"] = validate_rows(spec.get("rows"))
-    if any(row_test(split_labels(r, i + 1)[0]) for i, r in enumerate(dataset["rows"])):
-        # Keep the record of how often the test rows were scored; a dataset saved with test rows and no record starts one.
-        prior = _prior(dataset["id"], "test") or {}
+    if members := test_split_members(dataset["rows"]):
+        try:
+            previous = load_dataset(dataset["id"])
+            prior = previous.get("test") if test_split_members(previous["rows"]) == members else None
+        except (WorkbenchError, OSError):
+            prior = None
+        if not isinstance(prior, dict):
+            prior = {}
         dataset["test"] = {
             "locked_at": prior.get("locked_at") or dataset["saved_at"],
             "looks": prior.get("looks") if isinstance(prior.get("looks"), list) else [],

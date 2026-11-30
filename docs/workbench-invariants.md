@@ -90,6 +90,8 @@ New test splits keep exact-input groups together, including unlabeled copies, us
 dataset health and Review (labels and test markers ignored, picture names retained). Select the closest
 feasible labeled-row count to the requested share, with at least two labeled rows on each side, and show
 the actual share. Keep existing groups intact. Impossible splits must leave files unchanged.
+Replacing a dataset starts a fresh scoring history when its held-out input occurrences change.
+Reordering those rows or changing only their labels preserves the existing history.
 
 Cross-validation keeps exact-input groups together across threshold/cost tuning, answer sets,
 recalibration, and model upgrades. Use the dataset-health/Review identity (labels and test markers

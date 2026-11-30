@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any, List, Optional
 
-from . import checks, dataset_changes, decisions, guidelines, testsplit, workbench
+from . import checks, dataset_changes, guidelines, testsplit, workbench
 from .workbench import WorkbenchError
 
 HISTORY_DIR = ".history"
@@ -167,36 +167,73 @@ def deleted() -> List[dict]:
 NOTES = ("check_dropped", "guidelines_dropped", "history_warning")  # returned, never written to the file
 
 
-def _split_members(dataset: dict) -> list:
-    return sorted(decisions._key(row) for row in dataset["rows"] if workbench.row_test(row))
-
-
 def _recover_test(dataset_id: str, revision: str, raw: dict, prior: dict, candidate: dict) -> None:
     """Recover the latest retained look window from the same split. Each score writes the complete window."""
     original = raw.get("test") if isinstance(raw.get("test"), dict) else {}
     split_id = workbench.test_split_id(original)
     locked_at = original.get("locked_at")
     legacy = split_id is None
-    members = _split_members(raw) if legacy else []
-    # Restoring a legacy revision also gives its subsequent local scoring a verifiable identity.
-    if legacy:
-        split_id = hashlib.sha256((dataset_id + "/" + revision).encode()).hexdigest()[:32]
+    members = workbench.test_split_members(raw["rows"]) if legacy else []
+    revisions = _revisions(dataset_id)
     latest = []
     unreadable = not isinstance(raw.get("test"), dict)
 
-    def consider(dataset: dict) -> None:
-        nonlocal latest, unreadable, legacy
+    def read(path: Path) -> dict:
+        nonlocal unreadable
+        try:
+            return _read(dataset_id, path.stem)
+        except WorkbenchError:
+            if path.stem > revision:
+                unreadable = True
+            return {}
+
+    def matching_legacy(dataset: dict) -> bool:
+        nonlocal unreadable
+        record = dataset.get("test")
+        if not isinstance(record, dict) or record.get("split_id") or record.get("locked_at") != locked_at:
+            return False
+        try:
+            return workbench.test_split_members(dataset["rows"]) == members
+        except WorkbenchError:
+            unreadable = True
+            return False
+
+    def restored_id(name: str) -> str:
+        return hashlib.sha256((dataset_id + "/" + name).encode()).hexdigest()[:32]
+
+    identities = {split_id}
+    if legacy:
+        # Every revision in the uninterrupted legacy split can have been the
+        # source of an earlier restore. Accept only IDs derived from that group.
+        split_id = restored_id(revision)
+        identities = {split_id}
+        for path in reversed(revisions):
+            if path.stem >= revision:
+                continue
+            if not matching_legacy(read(path)):
+                break
+            identities.add(restored_id(path.stem))
+
+    def consider(dataset: dict, name: str | None = None) -> None:
+        nonlocal latest, unreadable, legacy, split_id
         record = dataset.get("test")
         if not isinstance(record, dict):
             legacy = False
             return
-        if workbench.test_split_id(record) == split_id:
+        record_id = workbench.test_split_id(record)
+        if record_id in identities:
+            split_id = record_id
             legacy = False
         elif not legacy:
             return
-        elif record.get("split_id") or record.get("locked_at") != locked_at or _split_members(dataset) != members:
+        elif not matching_legacy(dataset):
             legacy = False
             return
+        elif name is not None:
+            # Anchor a new identity to the newest revision, so retention
+            # cannot remove its anchor before removing an older target.
+            split_id = restored_id(name)
+            identities.add(split_id)
         looks = record.get("looks")
         if not isinstance(looks, list) or not all(isinstance(look, dict) for look in looks):
             unreadable = True
@@ -205,16 +242,9 @@ def _recover_test(dataset_id: str, revision: str, raw: dict, prior: dict, candid
             latest = looks[-testsplit.MAX_LOOKS_KEPT :]
 
     consider(raw)
-    for path in _revisions(dataset_id):
-        if path.stem <= revision:
-            continue
-        try:
-            later = _read(dataset_id, path.stem)
-        except WorkbenchError:
-            unreadable = True
-            legacy = False  # a missing legacy snapshot could hide a removal and a new lock
-            continue
-        consider(later)
+    for path in revisions:
+        if path.stem > revision:
+            consider(read(path), path.stem)
     if prior:
         consider(prior)
     candidate["test"] = {"split_id": split_id, "locked_at": locked_at or raw.get("saved_at"), "looks": latest}
