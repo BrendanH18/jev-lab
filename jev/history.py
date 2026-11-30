@@ -183,8 +183,7 @@ def _recover_test(dataset_id: str, revision: str, raw: dict, prior: dict, candid
         try:
             return _read(dataset_id, path.stem)
         except WorkbenchError:
-            if path.stem > revision:
-                unreadable = True
+            unreadable = True
             return {}
 
     def matching_legacy(dataset: dict) -> bool:

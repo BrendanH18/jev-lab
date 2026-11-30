@@ -405,6 +405,29 @@ class HistoryTests(unittest.TestCase):
         restored = history.restore("tickets", target, report["revision"])
         self.assertEqual(restored["test"], original["test"])
 
+    def test_unreadable_older_revision_warns_when_it_breaks_a_legacy_chain(self):
+        workbench.save_dataset(self.spec())
+        legacy = testsplit.lock("tickets", 0.3, seed=1)
+        del legacy["test"]["split_id"]
+        workbench.write_dataset(legacy)
+        first = history.snapshot("tickets")
+        workbench.write_dataset(dict(legacy, notes="intervening revision"))
+        damaged = history.snapshot("tickets")
+        workbench.write_dataset(dict(legacy, notes="later revision"))
+        second = history.snapshot("tickets")
+        history._revision_path("tickets", damaged).write_bytes(b"\xff")
+
+        earlier = history.preview("tickets", first)
+        restored = history.restore("tickets", first, earlier["revision"])
+        restored["test"]["looks"].append({"at": "after restore"})
+        workbench.write_dataset(restored)
+
+        later = history.preview("tickets", second)
+        self.assertIn("unreadable", later["history_warning"])
+        restored = history.restore("tickets", second, later["revision"])
+        self.assertEqual(restored["history_warning"], later["history_warning"])
+        self.assertEqual(restored["test"]["looks"], [])
+
     def test_latest_capped_window_keeps_a_repeated_final_look(self):
         workbench.save_dataset(self.spec())
         dataset = testsplit.lock("tickets", 0.3, seed=1)
