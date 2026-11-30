@@ -617,7 +617,7 @@ async function scanAll() {
     S.scanning = false;
     syncControls();
     mount("#scan-icon", icon("layers"));
-    if (S.keyRetry && S.selected !== COMPOSE_ID) screen(currentMessage());
+    if ((S.keyRetry || keyRev !== S.keyRev) && S.selected !== COMPOSE_ID) screen(currentMessage());
   }
 }
 

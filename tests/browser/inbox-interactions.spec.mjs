@@ -331,9 +331,13 @@ test("Shield discards a successful inbox scan that finished under a superseded k
   await expect(verdict).toBeVisible();
   const unscreened = page.locator("#inbox button").first();
   await expect(unscreened.locator(".badge")).toHaveCount(0);
+  await page.getByRole("button", { name: /Write your own/ }).click();
+  await page.getByRole("textbox", { name: "Subject" }).fill("");
+  await page.getByRole("textbox", { name: "Body" }).fill("");
   await page.getByRole("button", { name: /Scan whole inbox/ }).click();
   await batchStarted.promise;
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("jev:key")));
+  await page.locator("#inbox button").nth(1).click();
   const retry = page.waitForResponse("**/api/shield");
   batch.resolve();
   expect((await retry).ok()).toBe(true);
