@@ -1,10 +1,10 @@
 import {
+  $,
   answerCard,
   api,
   barRow,
   callStats,
   choiceBars,
-  debounce,
   h,
   handleError,
   icon,
@@ -23,7 +23,10 @@ const S = {
   result: null,
   policy: {},
   policyRev: 0,
+  decisionTimer: null,
+  pendingDecision: null,
   running: false,
+  inputRev: 0,
   note2: "",
 };
 
@@ -50,21 +53,25 @@ async function boot() {
   installLab(LAB);
   S.setup = await api("/api/reviews/setup");
   S.policy = { ...S.setup.policy };
-  useExample(S.setup.examples[0]);
+  useExample(S.setup.examples[0], false);
   renderPolicy();
 }
 
-function useExample(ex) {
+function useExample(ex, focus = true) {
+  S.inputRev++;
   S.review = { stars: ex.stars, channel: ex.channel, about: ex.about || "", text: ex.text };
   S.result = null;
   renderForm();
   renderResult();
+  if (focus) $("#review-form textarea").focus();
 }
 
 // The answers belong to the words they were asked about, so editing the text, channel, or subject clears them.
 // The stars never reach Jev, so changing them re-decides from the same answers.
 function edited(key, value) {
+  S.inputRev++;
   S.review[key] = value;
+  $("#run").disabled = S.running || !S.review.text.trim();
   if (S.result) {
     S.result = null;
     renderResult();
@@ -73,9 +80,9 @@ function edited(key, value) {
 
 function setStars(n) {
   S.review.stars = n;
+  S.policyRev++;
   if (S.result) {
     S.result.review.stars = n;
-    S.policyRev++;
     decideAgain();
   }
 }
@@ -85,13 +92,15 @@ function renderForm() {
   const r = S.review;
   const starSelect = h(
     "select",
-    { class: "input", "aria-label": "Stars", disabled: S.running },
-    [5, 4, 3, 2, 1].map((n) => h("option", { value: n, selected: n === r.stars }, `${stars(n)} ${n}`)),
+    { class: "input", "aria-label": "Stars" },
+    [5, 4, 3, 2, 1].map((n) =>
+      h("option", { value: n, selected: n === r.stars, "aria-label": `${n} of 5 stars` }, `${stars(n)} ${n}`),
+    ),
   );
   starSelect.addEventListener("change", () => setStars(Number(starSelect.value)));
   const channel = h(
     "select",
-    { class: "input", "aria-label": "Channel", disabled: S.running },
+    { class: "input", "aria-label": "Channel" },
     Object.entries(S.setup.channels).map(([k, label]) => h("option", { value: k, selected: k === r.channel }, label)),
   );
   channel.addEventListener("change", () => edited("channel", channel.value));
@@ -100,21 +109,12 @@ function renderForm() {
     value: r.about,
     placeholder: "A product or café (optional)",
     maxlength: 200,
-    disabled: S.running,
   });
   about.addEventListener("input", () => edited("about", about.value));
-  const text = h(
-    "textarea",
-    { class: "input", placeholder: "What the reviewer wrote", maxlength: 2000, disabled: S.running },
-    r.text,
-  );
+  const text = h("textarea", { class: "input", placeholder: "What the reviewer wrote", maxlength: 2000 }, r.text);
   text.addEventListener("input", () => edited("text", text.value));
 
-  const run = h(
-    "button",
-    { class: "btn primary", id: "run", disabled: S.running },
-    S.running ? [h("span", { class: "spin" }), " Reading…"] : [icon("eye"), "Triage review"],
-  );
+  const run = h("button", { class: "btn primary", id: "run" });
   run.addEventListener("click", check);
 
   mount(
@@ -122,9 +122,7 @@ function renderForm() {
     h(
       "div",
       { class: "chips" },
-      S.setup.examples.map((ex) =>
-        h("button", { class: "chip", disabled: S.running, onclick: () => useExample(ex) }, ex.label),
-      ),
+      S.setup.examples.map((ex) => h("button", { class: "chip", onclick: () => useExample(ex) }, ex.label)),
     ),
     h(
       "div",
@@ -136,16 +134,27 @@ function renderForm() {
     h("label", { class: "field" }, h("span", {}, "Review"), text),
     run,
   );
+  syncRun();
+}
+
+function syncRun() {
+  const run = $("#run");
+  run.disabled = S.running || !S.review.text.trim();
+  mount(run, S.running ? [h("span", { class: "spin" }), " Reading…"] : [icon("eye"), "Triage review"]);
 }
 
 // ---------- the call ----------
 async function check() {
+  if (S.running) return;
   if (!S.review.text.trim()) return toast("Write or pick a review first.");
   const rev = S.policyRev;
+  const inputRev = S.inputRev;
   S.running = true;
-  renderForm();
+  syncRun();
   try {
-    S.result = await api("/api/reviews/check", { review: { ...S.review }, policy: S.policy });
+    const result = await api("/api/reviews/check", { review: { ...S.review }, policy: S.policy });
+    if (S.inputRev !== inputRev) return;
+    S.result = result;
     S.note2 = "";
     // A slider or the stars moved while the call ran: decide again with the current settings before showing anything.
     if (S.policyRev !== rev) {
@@ -153,10 +162,11 @@ async function check() {
       await decideAgain();
     } else renderResult();
   } catch (e) {
-    handleError(e);
+    if (S.inputRev === inputRev) handleError(e);
   } finally {
     S.running = false;
-    renderForm();
+    syncRun();
+    if (S.inputRev === inputRev && document.activeElement === document.body) $("#run").focus();
   }
 }
 
@@ -186,6 +196,23 @@ function checkRow(c) {
   );
 }
 
+function answerDisclosure(result) {
+  return h(
+    "details",
+    { open: $("#result details")?.open },
+    h(
+      "summary",
+      { class: "muted", style: { cursor: "pointer", fontSize: "12.5px" } },
+      `All ${Object.keys(result.answers).length} answers from the one call`,
+    ),
+    h(
+      "div",
+      { class: "answers", style: { marginTop: "10px" } },
+      Object.entries(result.answers).map(([qid, value]) => answerCard(qid, value, result.trace.request.questions[qid])),
+    ),
+  );
+}
+
 function renderResult() {
   const r = S.result;
   if (!r)
@@ -196,6 +223,7 @@ function renderResult() {
   const t = r.triage;
   const ev = t.evidence;
   const p = r.policy;
+  const focusDisclosure = document.activeElement?.matches("#result summary, #retry-decision");
   const legend = (qid, value) => (r.answers[qid]?.legend || {})[String(Math.round(value))] || "";
 
   mount(
@@ -280,22 +308,10 @@ function renderResult() {
           ),
         ),
       ),
-      h(
-        "details",
-        {},
-        h(
-          "summary",
-          { class: "muted", style: { cursor: "pointer", fontSize: "12.5px" } },
-          `All ${Object.keys(r.answers).length} answers from the one call`,
-        ),
-        h(
-          "div",
-          { class: "answers", style: { marginTop: "10px" } },
-          Object.entries(r.answers).map(([qid, a]) => answerCard(qid, a, r.trace.request.questions[qid])),
-        ),
-      ),
+      answerDisclosure(r),
     ),
   );
+  if (focusDisclosure) $("#result summary").focus();
 }
 
 // ---------- policy: re-decide without a call ----------
@@ -310,6 +326,7 @@ function renderPolicy() {
   const slider = (key, label, min, max, step, fmt = (v) => v.toFixed(2)) => {
     const out = h("output", {}, fmt(S.policy[key]));
     const input = h("input", {
+      id: `policy-${key}`,
       type: "range",
       min,
       max,
@@ -324,9 +341,9 @@ function renderPolicy() {
       if (key === "p1_at" && S.policy.p1_at < S.policy.p2_at) set("p2_at", S.policy.p1_at);
       if (key === "p2_at" && S.policy.p2_at > S.policy.p1_at) set("p1_at", S.policy.p2_at);
       S.policyRev++;
-      redecide();
+      if (S.result) redecide(S.result, S.policyRev);
     });
-    return h("div", { class: "slider" }, h("span", { class: "name" }, label), input, out);
+    return h("div", { class: "slider" }, h("label", { class: "name", for: input.id }, label), input, out);
   };
   mount(
     "#policy",
@@ -354,15 +371,19 @@ function applyPolicy(next) {
   S.policy = { ...next };
   S.policyRev++;
   renderPolicy();
-  redecide();
+  $("#policy button").focus();
+  if (S.result) redecide(S.result, S.policyRev);
 }
 
 // Apply the current policy and stars to the current answers. A response is dropped when the policy or the
 // result changed while it was in flight; the newer change has its own request.
 async function decideAgain() {
+  clearTimeout(S.decisionTimer);
   const r = S.result;
   const rev = S.policyRev;
-  if (!r) return;
+  if (!r || (S.pendingDecision?.result === r && S.pendingDecision.revision === rev)) return;
+  const pending = { result: r, revision: rev };
+  S.pendingDecision = pending;
   try {
     const out = await api("/api/reviews/decide", { answers: r.answers, review: r.review, policy: S.policy });
     if (S.result !== r || S.policyRev !== rev) return;
@@ -370,9 +391,32 @@ async function decideAgain() {
     S.note2 = `Re-decided in ${out.compute_ms} ms · no Jev call`;
     renderResult();
   } catch (e) {
+    if (S.result !== r || S.policyRev !== rev) return;
     handleError(e);
+    const focusSummary = document.activeElement?.matches("#result summary");
+    const focusRetry = document.activeElement?.matches("#retry-decision");
+    mount(
+      "#result",
+      h(
+        "div",
+        { class: "panel-body grid" },
+        h("p", { role: "status" }, "The current decision could not be calculated. Your review answers are available."),
+        h("button", { class: "btn", id: "retry-decision", onclick: decideAgain }, "Retry decision without a Jev call"),
+        callStats(r.meta, () => inspect(r.trace, "Reviews · one Jev request")),
+        answerDisclosure(r),
+      ),
+    );
+    if (focusSummary) $("#result summary").focus();
+    else if (focusRetry) $("#retry-decision").focus();
+  } finally {
+    if (S.pendingDecision === pending) S.pendingDecision = null;
   }
 }
-const redecide = debounce(decideAgain, 120);
+function redecide(result, revision) {
+  clearTimeout(S.decisionTimer);
+  S.decisionTimer = setTimeout(() => {
+    if (result === S.result && revision === S.policyRev) decideAgain();
+  }, 120);
+}
 
 boot().catch(handleError);

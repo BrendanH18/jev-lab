@@ -83,7 +83,7 @@ def _dataset(raw: Any, name: Any = None) -> dict:
         out["guidelines"] = guidelines.validate(raw["guidelines"], out.get("questions"))
     if "check" in raw:
         out["check"] = checks.validate_check(raw["check"], out.get("questions"))
-        if "saved_at" in raw["check"]:
+        if raw["check"].get("saved_at") is not None:
             out["check"]["saved_at"] = _text(raw["check"]["saved_at"], "check saved date", 100)
     if "test" in raw:
         out["test"] = _test_history(raw["test"])
@@ -98,6 +98,18 @@ def _names(dataset: dict) -> list:
     return sorted({name for row in dataset["rows"] if (name := workbench.row_picture(row)) is not None})
 
 
+def _check_image_slices(dataset: dict, renamed: dict) -> None:
+    for target in dataset.get("check", {}).get("slice_targets", []):
+        if target["field"] == workbench.IMAGE_KEY:
+            original = target["value"]
+            destination = renamed.get(original, original)
+            if any(image != original and stored == destination for image, stored in renamed.items()):
+                raise WorkbenchError(
+                    "The required image slice %r would match additional rows after import. "
+                    "Use a distinct input field for this slice in the source check." % original
+                )
+
+
 def export_bundle(dataset_id: str) -> dict:
     """Return {filename, data}, with base64 ZIP bytes for a saved dataset and every referenced picture."""
     with workbench.dataset_update():
@@ -110,12 +122,18 @@ def export_bundle(dataset_id: str) -> dict:
     total = sum(map(len, files.values()))
     if total > MAX_BUNDLE_BYTES:
         raise WorkbenchError("Dataset bundle exceeds the 8 MiB limit; split the dataset")
+    renamed = {}
     for name in _names(dataset):
-        picture = workbench.picture_asset(name)["data"]
+        asset = workbench.picture_asset(name)
+        if name not in images.SAMPLES and name != "%s.%s" % (asset["sha"], asset["format"]):
+            raise WorkbenchError("Saved picture filename does not match its content: %s" % name)
+        renamed[name] = "%s.%s" % (asset["sha"], asset["format"])
+        picture = asset["data"]
         total += len(picture)
         if total > MAX_BUNDLE_BYTES:
             raise WorkbenchError("Dataset bundle exceeds the 8 MiB limit; split the dataset")
         files["images/" + name] = picture
+    _check_image_slices(dataset, renamed)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in files.items():
@@ -166,12 +184,16 @@ def _read(data: Any, name: Any = None) -> Tuple[dict, Dict[str, bytes]]:
             pictures = {}
             renamed = {}
             for image in names:
-                entry = images.asset(archive.read("images/" + image))
+                try:
+                    entry = images.asset(archive.read("images/" + image))
+                except images.ImageError as err:
+                    raise WorkbenchError("Invalid bundle picture %s: %s" % (image, err)) from err
                 stored = "%s.%s" % (entry["sha"], entry["format"])
                 if image not in images.SAMPLES and image != stored:
                     raise WorkbenchError("Bundle image filename does not match its content: %s" % image)
                 pictures[stored] = entry["data"]
                 renamed[image] = stored
+            _check_image_slices(dataset, renamed)
             dataset["rows"] = [
                 dict(row, **{workbench.IMAGE_KEY: renamed[row[workbench.IMAGE_KEY]]})
                 if isinstance(row, dict) and workbench.IMAGE_KEY in row
@@ -180,7 +202,9 @@ def _read(data: Any, name: Any = None) -> Tuple[dict, Dict[str, bytes]]:
             ]
             for target in dataset.get("check", {}).get("slice_targets", []):
                 if target["field"] == workbench.IMAGE_KEY:
-                    target["value"] = renamed.get(target["value"], target["value"])
+                    original = target["value"]
+                    destination = renamed.get(original, original)
+                    target["value"] = destination
             if len(workbench._dataset_text(dataset)) > workbench.MAX_DATASET_CHARS:
                 raise WorkbenchError("The bundle dataset is too large to save")
             return dataset, pictures
@@ -199,9 +223,21 @@ def _read(data: Any, name: Any = None) -> Tuple[dict, Dict[str, bytes]]:
         raise WorkbenchError("Invalid dataset bundle: %s" % err) from err
 
 
+def _check_picture_collisions(pictures: Dict[str, bytes]) -> None:
+    for filename, image in pictures.items():
+        path = workbench.images_dir() / filename
+        try:
+            different = path.exists() and (not path.is_file() or path.read_bytes() != image)
+        except OSError as err:
+            raise WorkbenchError("Could not read existing picture: %s" % filename) from err
+        if different:
+            raise WorkbenchError("An existing picture has different bytes: %s" % filename)
+
+
 def preview_bundle(data: Any, name: Any = None) -> dict:
     """Validate without writing; return the dataset, list summary, picture count, and destination conflict."""
     dataset, pictures = _read(data, name)
+    _check_picture_collisions(pictures)
     return {
         "dataset": dataset,
         "summary": workbench.dataset_summary(dataset),
@@ -224,10 +260,7 @@ def import_bundle(data: Any, name: Any = None, replace: Any = False) -> dict:
     if len(workbench._dataset_text(dataset)) > workbench.MAX_DATASET_CHARS:
         raise WorkbenchError("The bundle dataset is too large to save")
     # Check all collisions before writing. Never replace an existing picture, even during dataset replacement.
-    for filename, image in pictures.items():
-        path = workbench.images_dir() / filename
-        if path.exists() and path.read_bytes() != image:
-            raise WorkbenchError("An existing picture has different bytes: %s" % filename)
+    _check_picture_collisions(pictures)
     if pictures:
         workbench.images_dir().mkdir(parents=True, exist_ok=True)
     for filename, image in pictures.items():

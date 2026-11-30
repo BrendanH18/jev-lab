@@ -145,7 +145,10 @@ test("example browsing preserves editing until explicit Open, resets one root, a
   try {
     const { h } = await import("../../static/js/common.js");
     const opened = [];
-    const root = renderExamplesBrowser(h, examples, (example) => opened.push(example.id));
+    const root = renderExamplesBrowser(h, examples, (example) => {
+      opened.push(example.id);
+      example.expect.route.choice = "edited in Build";
+    });
     assert.equal(opened.length, 0);
     assert.equal(elements(root, (el) => el.attrs["data-example-id"] !== undefined).length, 3);
     const preview = elements(root, (el) => el.tag === "pre")[0].textContent;
@@ -167,6 +170,7 @@ test("example browsing preserves editing until explicit Open, resets one root, a
     assert.equal(elements(replacement, (el) => el.tag === "details" && "open" in el.attrs).length, 0);
     button(replacement, "Open in Build").events.click();
     assert.deepEqual(opened, ["router"]);
+    assert.equal(examples[0].expect.route.choice, "private-label");
   } finally {
     Object.assign(globalThis, previous);
   }
