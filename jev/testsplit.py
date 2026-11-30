@@ -17,6 +17,7 @@ and changes the gate has tuned on the test rows too, so the report says how many
 from __future__ import annotations
 
 import random
+import secrets
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -92,7 +93,11 @@ def lock(dataset_id: str, share: Any = DEFAULT_SHARE, seed: Optional[int] = None
             row = dataset["rows"][i]
             state = row if isinstance(row, dict) else {"text": row}
             dataset["rows"][i] = dict(state, **{TEST_KEY: True})
-    dataset["test"] = {"locked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "looks": []}
+    dataset["test"] = {
+        "split_id": secrets.token_hex(16),
+        "locked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "looks": [],
+    }
     workbench.write_dataset(dataset)
     return dataset
 
@@ -142,6 +147,8 @@ def score(
     if model:
         look["model"] = str(model)[:100]
     dataset["test"] = {"locked_at": test.get("locked_at"), "looks": (earlier + [look])[-MAX_LOOKS_KEPT:]}
+    if split_id := workbench.test_split_id(test):
+        dataset["test"]["split_id"] = split_id
     workbench.write_dataset(dataset)
     keys = (
         "labeled",

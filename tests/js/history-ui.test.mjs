@@ -77,6 +77,8 @@ test("restore confirmation says it can be undone, or that it recreates a deleted
     ),
     /Labeling guidelines: 1 → 1 questions; changed: urgent\./,
   );
+  const warning = "Some scoring history could not be verified because a saved record was unreadable.";
+  assert.ok(restoreMessage({ ...REPORT, history_warning: warning }, ENTRY).includes(warning));
   const deleted = restoreMessage({ ...REPORT, exists: false, revision: "missing" }, ENTRY);
   assert.match(deleted, /deleted; restoring recreates it/);
   assert.doesNotMatch(deleted, /can be undone/);

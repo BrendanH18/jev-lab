@@ -221,6 +221,27 @@ class HistoryTests(unittest.TestCase):
             history.restore("tickets", target, None)
         self.assertEqual((self.current(), self.kept()), (before, kept))
 
+    def test_restore_reports_a_malformed_revision_check_before_removing_it(self):
+        dataset = workbench.save_dataset(self.spec())
+        workbench.write_dataset(dict(dataset, check="unreadable check"))
+        workbench.write_dataset(dataset)
+        target = self.kept()[-1]
+        preview = history.preview("tickets", target)
+        self.assertEqual(preview["check"], "removed")
+        self.assertIn("must be an object", preview["check_dropped"])
+        restored = history.restore("tickets", target, preview["revision"])
+        self.assertEqual(restored["check_dropped"], preview["check_dropped"])
+        self.assertNotIn("check_dropped", workbench.load_dataset("tickets"))
+
+    def test_restore_preserves_a_legacy_check_without_a_timestamp(self):
+        dataset = workbench.save_dataset(self.spec())
+        workbench.write_dataset(dict(dataset, check=CHECK))
+        workbench.write_dataset(dataset)
+        target = self.kept()[-1]
+        preview = history.preview("tickets", target)
+        restored = history.restore("tickets", target, preview["revision"])
+        self.assertNotIn("saved_at", restored["check"])
+
     def test_restore_keeps_test_looks_recorded_since_the_revision(self):
         workbench.save_dataset(self.spec())
         testsplit.lock("tickets", 0.3, seed=1)
@@ -249,6 +270,22 @@ class HistoryTests(unittest.TestCase):
         report = history.preview("tickets", target)
         history.restore("tickets", target, report["revision"])
         self.assertEqual(len(workbench.load_dataset("tickets")["test"]["looks"]), 1)
+
+    def test_restore_recovers_looks_after_a_split_was_removed(self):
+        workbench.save_dataset(self.spec())
+        testsplit.lock("tickets", 0.3, seed=1)
+        target = history.snapshot("tickets")
+        dataset = workbench.load_dataset("tickets")
+        look = {"at": "2026-11-01T00:00:00Z", "gates": {"urgent": 0.5}, "signal": "confidence"}
+        dataset["test"]["looks"].append(look)
+        workbench.write_dataset(dataset)
+        workbench.write_dataset(dict(dataset, test={"looks": 1}))
+        workbench.write_dataset(dataset)
+        testsplit.remove("tickets")
+        self.assertNotIn("test", workbench.load_dataset("tickets"))
+        report = history.preview("tickets", target)
+        restored = history.restore("tickets", target, report["revision"])
+        self.assertEqual(restored["test"]["looks"], [look])
 
     def test_deleted_restore_keeps_the_newest_looks_in_order_at_the_cap(self):
         workbench.save_dataset(self.spec())
@@ -286,6 +323,141 @@ class HistoryTests(unittest.TestCase):
         report = history.preview("tickets", target)
         history.restore("tickets", target, report["revision"])
         self.assertEqual(len(workbench.load_dataset("tickets")["test"]["looks"]), 2)
+
+    def test_two_locks_with_identical_members_and_dates_keep_independent_windows(self):
+        workbench.save_dataset(self.spec())
+        for count in (1, 2):
+            dataset = testsplit.lock("tickets", 0.3, seed=1)
+            dataset["test"]["locked_at"] = "2026-11-01T00:00:00Z"
+            workbench.write_dataset(dataset)
+            target = history.snapshot("tickets")
+            dataset["test"]["looks"] = [{"at": "same"}] * count
+            workbench.write_dataset(dataset)
+            testsplit.remove("tickets")
+            if count == 1:
+                first = target
+        for revision, expected in [(target, 2), (first, 1), (target, 2)]:
+            report = history.preview("tickets", revision)
+            restored = history.restore("tickets", revision, report["revision"])
+            self.assertEqual(restored["test"]["looks"], [{"at": "same"}] * expected)
+
+    def test_legacy_window_does_not_cross_an_unlocked_revision(self):
+        workbench.save_dataset(self.spec())
+        dataset = testsplit.lock("tickets", 0.3, seed=1)
+        del dataset["test"]["split_id"]
+        workbench.write_dataset(dataset)
+        target = history.snapshot("tickets")
+        dataset["test"]["looks"] = [{"at": "first split"}]
+        workbench.write_dataset(dataset)
+        testsplit.remove("tickets")
+        dataset["test"]["looks"] = [{"at": "other split"}]
+        workbench.write_dataset(dataset)
+        report = history.preview("tickets", target)
+        restored = history.restore("tickets", target, report["revision"])
+        self.assertEqual(restored["test"]["looks"], [{"at": "first split"}])
+        restored["test"]["looks"].append({"at": "after restore"})
+        workbench.write_dataset(restored)
+        report = history.preview("tickets", target)
+        again = history.restore("tickets", target, report["revision"])
+        self.assertEqual(again["test"], restored["test"])
+
+    def test_two_legacy_revisions_recover_looks_from_the_same_restored_split(self):
+        workbench.save_dataset(self.spec())
+        legacy = testsplit.lock("tickets", 0.3, seed=1)
+        del legacy["test"]["split_id"]
+        workbench.write_dataset(legacy)
+        first = history.snapshot("tickets")
+        workbench.write_dataset(dict(legacy, notes="second revision"))
+        second = history.snapshot("tickets")
+        testsplit.remove("tickets")
+
+        def restore(revision):
+            report = history.preview("tickets", revision)
+            return history.restore("tickets", revision, report["revision"])
+
+        initial = restore(second)
+        initial["test"]["looks"].append({"at": "after restore"})
+        workbench.write_dataset(initial)
+        self.assertEqual(restore(first)["test"], initial["test"])
+        self.assertEqual(restore(second)["test"], initial["test"])
+
+    def test_replacing_test_inputs_starts_an_independent_split(self):
+        workbench.save_dataset(self.spec())
+        original = testsplit.lock("tickets", 0.3, seed=1)
+        original["test"]["looks"].append({"at": "scored"})
+        workbench.write_dataset(original)
+        target = history.snapshot("tickets")
+
+        same = copy.deepcopy(original)
+        same["rows"].reverse()
+        for row in same["rows"]:
+            if row.get("_test"):
+                row["_expect"] = {"urgent": False}
+        saved = workbench.save_dataset(same)
+        self.assertEqual(saved["test"], original["test"])
+
+        edited = next(row for row in saved["rows"] if row.get("_test"))
+        edited["text"] += " edited"
+        replacement = workbench.save_dataset(saved)
+        self.assertNotEqual(replacement["test"]["split_id"], original["test"]["split_id"])
+        self.assertEqual(replacement["test"]["looks"], [])
+        report = history.preview("tickets", target)
+        restored = history.restore("tickets", target, report["revision"])
+        self.assertEqual(restored["test"], original["test"])
+
+    def test_unreadable_older_revision_warns_when_it_breaks_a_legacy_chain(self):
+        workbench.save_dataset(self.spec())
+        legacy = testsplit.lock("tickets", 0.3, seed=1)
+        del legacy["test"]["split_id"]
+        workbench.write_dataset(legacy)
+        first = history.snapshot("tickets")
+        workbench.write_dataset(dict(legacy, notes="intervening revision"))
+        damaged = history.snapshot("tickets")
+        workbench.write_dataset(dict(legacy, notes="later revision"))
+        second = history.snapshot("tickets")
+        history._revision_path("tickets", damaged).write_bytes(b"\xff")
+
+        earlier = history.preview("tickets", first)
+        restored = history.restore("tickets", first, earlier["revision"])
+        restored["test"]["looks"].append({"at": "after restore"})
+        workbench.write_dataset(restored)
+
+        later = history.preview("tickets", second)
+        self.assertIn("unreadable", later["history_warning"])
+        restored = history.restore("tickets", second, later["revision"])
+        self.assertEqual(restored["history_warning"], later["history_warning"])
+        self.assertEqual(restored["test"]["looks"], [])
+
+    def test_latest_capped_window_keeps_a_repeated_final_look(self):
+        workbench.save_dataset(self.spec())
+        dataset = testsplit.lock("tickets", 0.3, seed=1)
+        a, b = {"at": "same"}, {"at": "other"}
+        dataset["test"]["looks"] = [a] * testsplit.MAX_LOOKS_KEPT
+        workbench.write_dataset(dataset)
+        target = history.snapshot("tickets")
+        for new in (b, a):
+            dataset["test"]["looks"] = dataset["test"]["looks"][1:] + [new]
+            workbench.write_dataset(dataset)
+        testsplit.remove("tickets")
+        report = history.preview("tickets", target)
+        restored = history.restore("tickets", target, report["revision"])
+        self.assertEqual(restored["test"]["looks"], [a] * (testsplit.MAX_LOOKS_KEPT - 2) + [b, a])
+
+    def test_damaged_intervening_revision_warns_in_preview_and_restore(self):
+        workbench.save_dataset(self.spec())
+        dataset = testsplit.lock("tickets", 0.3, seed=1)
+        target = history.snapshot("tickets")
+        dataset["test"]["looks"] = [{"at": "lost"}]
+        workbench.write_dataset(dataset)
+        testsplit.remove("tickets")
+        damaged = history._revision_path("tickets", self.kept()[-1])
+        damaged.write_bytes(b"\xff")
+        report = history.preview("tickets", target)
+        self.assertIn("unreadable", report["history_warning"])
+        restored = history.restore("tickets", target, report["revision"])
+        self.assertEqual(report["history_warning"], restored["history_warning"])
+        self.assertNotIn("history_warning", workbench.load_dataset("tickets"))
+        self.assertEqual(restored["test"]["looks"], [])
 
     def test_ids_and_revisions_are_validated_against_traversal(self):
         workbench.save_dataset(self.spec())

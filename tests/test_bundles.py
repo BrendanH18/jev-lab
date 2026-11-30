@@ -82,7 +82,8 @@ class BundleTests(unittest.TestCase):
             self.assertFalse(workbench.WORKBENCH_DIR.exists())
             imported = bundles.import_bundle(exported["data"])
             self.assertEqual(imported["check"], original["check"])
-            self.assertEqual(imported["test"], original["test"])
+            self.assertIsNotNone(workbench.test_split_id(imported["test"]))
+            self.assertEqual({k: v for k, v in imported["test"].items() if k != "split_id"}, original["test"])
             self.assertEqual(imported["questions"], Q)
             for row, prior in zip(imported["rows"], original["rows"]):
                 self.assertEqual(row["_expect"], prior["_expect"])
@@ -92,7 +93,11 @@ class BundleTests(unittest.TestCase):
             self.assertTrue(bundles.preview_bundle(exported["data"])["exists"])
             # The imported photos can travel again without access to the original sample names.
             again = bundles.export_bundle(imported["id"])
-            self.assertEqual(bundles.preview_bundle(again["data"])["dataset"]["rows"], imported["rows"])
+            portable = bundles.preview_bundle(again["data"])["dataset"]
+            self.assertEqual(portable["rows"], imported["rows"])
+            self.assertNotIn("split_id", portable["test"])
+            replacement = bundles.import_bundle(again["data"], replace=True)
+            self.assertNotEqual(replacement["test"]["split_id"], imported["test"]["split_id"])
 
     def test_collision_requires_explicit_replace_and_can_rename(self):
         dataset = self.saved()

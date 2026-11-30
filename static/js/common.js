@@ -984,6 +984,18 @@ export async function initChrome(active) {
     },
     "Skip to content",
   );
+  const keyPill = h(
+    "button",
+    {
+      id: "key-pill",
+      class: "key-pill",
+      disabled: true,
+      onclick: () => openSettings(),
+      title: "API key and spend settings",
+    },
+    h("span", { class: "dot" }),
+    "Checking…",
+  );
   const bar = h(
     "header",
     { class: "topbar" },
@@ -1006,16 +1018,13 @@ export async function initChrome(active) {
       ),
     ),
     h("div", { class: "spacer" }),
-    h(
-      "button",
-      { id: "key-pill", class: "key-pill", onclick: () => openSettings(), title: "API key and spend settings" },
-      h("span", { class: "dot" }),
-      "Checking…",
-    ),
+    keyPill,
   );
   document.body.prepend(skip, bar);
   toastHost();
-  return refreshStatus();
+  const initial = await refreshStatus();
+  keyPill.disabled = false;
+  return initial;
 }
 
 export function handleError(e) {
