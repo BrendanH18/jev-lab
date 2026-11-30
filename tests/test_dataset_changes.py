@@ -139,3 +139,21 @@ class DatasetChangeTests(unittest.TestCase):
         with self.assertRaises(workbench.WorkbenchError):
             dataset_changes.preview(spec)
         self.assertEqual(workbench._dataset_path("tickets").read_bytes(), before)
+
+    def test_input_order_compares_only_shared_occurrences(self):
+        workbench.save_dataset(self.spec(["A", "B", "A", "C"]))
+        for rows, expected in (
+            (["new", "A", "B", "C"], False),
+            (["new", "A", "B", "A", "A", "C"], False),
+            (["A", "A", "B", "C"], True),
+            (["new"], False),
+        ):
+            with self.subTest(rows=rows):
+                self.assertEqual(dataset_changes.preview(self.spec(rows))["rows"]["order_changed"], expected)
+
+    def test_empty_labels_are_not_counted_as_human_answers(self):
+        labels = (("a", None), ("b", None), ("c", False))
+        before = [{"text": key, "_expect": {"urgent": value}} for key, value in labels]
+        workbench.save_dataset(self.spec(before))
+        after = [{"text": "a"}, {"text": "b", "_expect": {"urgent": False}}, {"text": "c", "_expect": {"urgent": None}}]
+        self.assertEqual(dataset_changes.preview(self.spec(after))["labels"], {"added": 1, "removed": 1, "changed": 0})

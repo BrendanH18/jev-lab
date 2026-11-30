@@ -221,6 +221,27 @@ class HistoryTests(unittest.TestCase):
             history.restore("tickets", target, None)
         self.assertEqual((self.current(), self.kept()), (before, kept))
 
+    def test_restore_reports_a_malformed_revision_check_before_removing_it(self):
+        dataset = workbench.save_dataset(self.spec())
+        workbench.write_dataset(dict(dataset, check="unreadable check"))
+        workbench.write_dataset(dataset)
+        target = self.kept()[-1]
+        preview = history.preview("tickets", target)
+        self.assertEqual(preview["check"], "removed")
+        self.assertIn("must be an object", preview["check_dropped"])
+        restored = history.restore("tickets", target, preview["revision"])
+        self.assertEqual(restored["check_dropped"], preview["check_dropped"])
+        self.assertNotIn("check_dropped", workbench.load_dataset("tickets"))
+
+    def test_restore_preserves_a_legacy_check_without_a_timestamp(self):
+        dataset = workbench.save_dataset(self.spec())
+        workbench.write_dataset(dict(dataset, check=CHECK))
+        workbench.write_dataset(dataset)
+        target = self.kept()[-1]
+        preview = history.preview("tickets", target)
+        restored = history.restore("tickets", target, preview["revision"])
+        self.assertNotIn("saved_at", restored["check"])
+
     def test_restore_keeps_test_looks_recorded_since_the_revision(self):
         workbench.save_dataset(self.spec())
         testsplit.lock("tickets", 0.3, seed=1)
@@ -249,6 +270,22 @@ class HistoryTests(unittest.TestCase):
         report = history.preview("tickets", target)
         history.restore("tickets", target, report["revision"])
         self.assertEqual(len(workbench.load_dataset("tickets")["test"]["looks"]), 1)
+
+    def test_restore_recovers_looks_after_a_split_was_removed(self):
+        workbench.save_dataset(self.spec())
+        testsplit.lock("tickets", 0.3, seed=1)
+        target = history.snapshot("tickets")
+        dataset = workbench.load_dataset("tickets")
+        look = {"at": "2026-11-01T00:00:00Z", "gates": {"urgent": 0.5}, "signal": "confidence"}
+        dataset["test"]["looks"].append(look)
+        workbench.write_dataset(dataset)
+        workbench.write_dataset(dict(dataset, test={"looks": 1}))
+        workbench.write_dataset(dataset)
+        testsplit.remove("tickets")
+        self.assertNotIn("test", workbench.load_dataset("tickets"))
+        report = history.preview("tickets", target)
+        restored = history.restore("tickets", target, report["revision"])
+        self.assertEqual(restored["test"]["looks"], [look])
 
     def test_deleted_restore_keeps_the_newest_looks_in_order_at_the_cap(self):
         workbench.save_dataset(self.spec())

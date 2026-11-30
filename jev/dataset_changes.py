@@ -21,15 +21,15 @@ def _revision(dataset_id: str) -> str:
 
 def _labels(row: Any) -> dict:
     value = row.get(workbench.LABEL_KEY) if isinstance(row, dict) else None
-    return value if isinstance(value, dict) else {}
+    return {k: v for k, v in value.items() if v is not None} if isinstance(value, dict) else {}
 
 
 def _groups(rows: list) -> dict:
     groups = defaultdict(list)
-    for row in rows:
+    for index, row in enumerate(rows):
         # Split changes are reported separately, so a label edit and a split move
         # still refer to the same input. Pair duplicate occurrences in row order.
-        groups[decisions._key(row)].append(row)
+        groups[decisions._key(row)].append(index)
     return groups
 
 
@@ -44,15 +44,17 @@ def preview(spec: dict) -> dict:
 def summarize(prior: dict, candidate: dict, revision: str) -> dict:
     """Counts and configuration changes from the saved file `prior` ({} when missing) to `candidate`, without label
     values. `revision` is the saved file's token that a save or restore must still match (jev/history.py uses this too)."""
-    before, after = _groups(prior.get("rows", [])), _groups(candidate["rows"])
+    old_rows, new_rows = prior.get("rows", []), candidate["rows"]
+    before, after = _groups(old_rows), _groups(new_rows)
+    retained_positions = {}
     added = removed = labels_added = labels_removed = labels_changed = split_changed = 0
     for key in before.keys() | after.keys():
         old, new = before.get(key, []), after.get(key, [])
         added += max(0, len(new) - len(old))
         removed += max(0, len(old) - len(new))
         for index in range(max(len(old), len(new))):
-            left = _labels(old[index]) if index < len(old) else {}
-            right = _labels(new[index]) if index < len(new) else {}
+            left = _labels(old_rows[old[index]]) if index < len(old) else {}
+            right = _labels(new_rows[new[index]]) if index < len(new) else {}
             labels_added += len(right.keys() - left.keys())
             labels_removed += len(left.keys() - right.keys())
             labels_changed += sum(
@@ -60,7 +62,9 @@ def summarize(prior: dict, candidate: dict, revision: str) -> dict:
                 for q in left.keys() & right.keys()
             )
             if index < min(len(old), len(new)):
-                split_changed += workbench.row_test(old[index]) != workbench.row_test(new[index])
+                retained_positions[new[index]] = old[index]
+                split_changed += workbench.row_test(old_rows[old[index]]) != workbench.row_test(new_rows[new[index]])
+    original_order = [retained_positions[i] for i in sorted(retained_positions)]
     test_before = sum(workbench.row_test(row) for row in prior.get("rows", []))
     test_after = sum(workbench.row_test(row) for row in candidate["rows"])
     return {
@@ -72,8 +76,7 @@ def summarize(prior: dict, candidate: dict, revision: str) -> dict:
             "after": len(candidate["rows"]),
             "added": added,
             "removed": removed,
-            "order_changed": [decisions._key(r) for r in prior.get("rows", [])]
-            != [decisions._key(r) for r in candidate["rows"]],
+            "order_changed": original_order != sorted(original_order),
         },
         "labels": {"added": labels_added, "removed": labels_removed, "changed": labels_changed},
         # Preserve Choice option order when comparing schemas.

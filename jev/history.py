@@ -173,8 +173,11 @@ def _looks(*tests: Any) -> list:
     and the same look seen in two snapshots is not doubled."""
     out, kept = [], {}
     for test in tests:
+        looks = test.get("looks") if isinstance(test, dict) else None
+        if not isinstance(looks, list):
+            continue
         here = {}
-        for look in (test.get("looks") or []) if isinstance(test, dict) else []:
+        for look in looks:
             if not isinstance(look, dict):
                 continue
             key = json.dumps(look, sort_keys=True)
@@ -210,11 +213,11 @@ def _candidate(dataset_id: str, revision: Any) -> tuple:
     # The revision's own check comes back, not the current file's, when it still fits the revision's questions.
     candidate.pop("check", None)
     candidate.pop("check_dropped", None)
-    if isinstance(raw.get("check"), dict):
+    if raw.get("check") is not None:
         try:
-            candidate["check"] = dict(
-                checks.validate_check(raw["check"], candidate.get("questions")), saved_at=raw["check"].get("saved_at")
-            )
+            candidate["check"] = checks.validate_check(raw["check"], candidate.get("questions"))
+            if raw["check"].get("saved_at") is not None:
+                candidate["check"]["saved_at"] = raw["check"]["saved_at"]
         except WorkbenchError as err:
             candidate["check_dropped"] = str(err)
     # Likewise the revision's own labeling guidelines, kept where they still fit the revision's questions.
@@ -230,12 +233,15 @@ def _candidate(dataset_id: str, revision: Any) -> tuple:
         # revision never hides how often the held-out rows were scored.
         old = raw.get("test") if isinstance(raw.get("test"), dict) else {}
         now = prior.get("test") if isinstance(prior.get("test"), dict) else {}
-        # A deleted dataset has no current file: the kept revisions hold the looks recorded since. Merge them oldest
-        # first (the selected revision is one of them) so the cap keeps the newest looks.
-        kept = [] if prior else [_kept_test(dataset_id, p.stem) for p in _revisions(dataset_id)]
+        # A split may have been removed or replaced in the current file. Its intervening
+        # revisions still record the looks taken since this snapshot.
+        records = [old] if prior else []
+        for path in _revisions(dataset_id):
+            if not prior or path.stem > revision:
+                records.append(_kept_test(dataset_id, path.stem))
         candidate["test"] = {
             "locked_at": old.get("locked_at") or now.get("locked_at") or candidate["test"]["locked_at"],
-            "looks": _looks(*kept, old, now) if kept else _looks(old, now),
+            "looks": _looks(*records, now),
         }
     if (
         len(workbench._dataset_text({k: v for k, v in candidate.items() if k not in NOTES}))
