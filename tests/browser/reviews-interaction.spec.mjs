@@ -83,7 +83,11 @@ test("Reviews retries a policy failure using saved answers", async ({ page }) =>
   const reset = page.getByRole("button", { name: "Reset to defaults" });
   await reset.click();
   await expect(reset).toBeFocused();
-  const attempts = await page.getByRole("button", { name: "Retry decision without a Jev call" }).evaluate((button) => {
+  const retry = page.getByRole("button", { name: "Retry decision without a Jev call" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator("#result details")).toHaveJSProperty("open", true);
+  await retry.focus();
+  const attempts = await retry.evaluate((button) => {
     const fetch = window.fetch.bind(window);
     let requests = 0;
     window.fetch = (url, options) => {
@@ -96,6 +100,8 @@ test("Reviews retries a policy failure using saved answers", async ({ page }) =>
   });
   expect(attempts).toBe(1);
   await expect(page.getByRole("heading", { name: "Review decision" })).toBeVisible();
+  await expect(page.locator("#result details")).toHaveJSProperty("open", true);
+  await expect(summary).toBeFocused();
   await expect(page.locator("#result")).toContainText("☆☆☆☆ is level 0");
   expect(calls).toBe(1);
 });

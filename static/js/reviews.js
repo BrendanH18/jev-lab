@@ -196,6 +196,23 @@ function checkRow(c) {
   );
 }
 
+function answerDisclosure(result) {
+  return h(
+    "details",
+    { open: $("#result details")?.open },
+    h(
+      "summary",
+      { class: "muted", style: { cursor: "pointer", fontSize: "12.5px" } },
+      `All ${Object.keys(result.answers).length} answers from the one call`,
+    ),
+    h(
+      "div",
+      { class: "answers", style: { marginTop: "10px" } },
+      Object.entries(result.answers).map(([qid, value]) => answerCard(qid, value, result.trace.request.questions[qid])),
+    ),
+  );
+}
+
 function renderResult() {
   const r = S.result;
   if (!r)
@@ -206,8 +223,7 @@ function renderResult() {
   const t = r.triage;
   const ev = t.evidence;
   const p = r.policy;
-  const detailsOpen = $("#result details")?.open;
-  const summaryFocused = document.activeElement === $("#result summary");
+  const focusDisclosure = document.activeElement?.matches("#result summary, #retry-decision");
   const legend = (qid, value) => (r.answers[qid]?.legend || {})[String(Math.round(value))] || "";
 
   mount(
@@ -292,23 +308,10 @@ function renderResult() {
           ),
         ),
       ),
-      h(
-        "details",
-        { open: detailsOpen },
-        h(
-          "summary",
-          { class: "muted", style: { cursor: "pointer", fontSize: "12.5px" } },
-          `All ${Object.keys(r.answers).length} answers from the one call`,
-        ),
-        h(
-          "div",
-          { class: "answers", style: { marginTop: "10px" } },
-          Object.entries(r.answers).map(([qid, a]) => answerCard(qid, a, r.trace.request.questions[qid])),
-        ),
-      ),
+      answerDisclosure(r),
     ),
   );
-  if (summaryFocused) $("#result summary").focus();
+  if (focusDisclosure) $("#result summary").focus();
 }
 
 // ---------- policy: re-decide without a call ----------
@@ -390,16 +393,21 @@ async function decideAgain() {
   } catch (e) {
     if (S.result !== r || S.policyRev !== rev) return;
     handleError(e);
+    const focusSummary = document.activeElement?.matches("#result summary");
+    const focusRetry = document.activeElement?.matches("#retry-decision");
     mount(
       "#result",
       h(
         "div",
         { class: "panel-body grid" },
         h("p", { role: "status" }, "The current decision could not be calculated. Your review answers are available."),
-        h("button", { class: "btn", onclick: decideAgain }, "Retry decision without a Jev call"),
+        h("button", { class: "btn", id: "retry-decision", onclick: decideAgain }, "Retry decision without a Jev call"),
         callStats(r.meta, () => inspect(r.trace, "Reviews · one Jev request")),
+        answerDisclosure(r),
       ),
     );
+    if (focusSummary) $("#result summary").focus();
+    else if (focusRetry) $("#retry-decision").focus();
   } finally {
     if (S.pendingDecision === pending) S.pendingDecision = null;
   }
