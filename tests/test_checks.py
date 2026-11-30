@@ -558,6 +558,9 @@ class ScriptTests(Temp):
                 "id": "refunds",
                 "status": "pass",
                 "rows": 6,
+                "answered": 6,
+                "skipped": 0,
+                "invalid_labels": 0,
                 "labeled": 5,
                 "automated": 4,
                 "targets": {
@@ -603,6 +606,9 @@ class ScriptTests(Temp):
         self.assertEqual(code, 2, out)
         self.assertEqual(len(out.splitlines()), 1)
         self.assertIn("missing%25%0D%0Aname", out)
+        code, out = self.main("refunds", unknown, "--format", "json", client=client)
+        selection = json.loads(out)
+        self.assertEqual((code, selection["unknown_ids"], selection["not_run"]), (2, [unknown], ["refunds", unknown]))
         client.configured = False
         code, out = self.main("--format", "json", client=client)
         self.assertEqual(code, 2, out)
@@ -611,6 +617,64 @@ class ScriptTests(Temp):
             self.main("--format", "json", "--estimate", client=client)
         self.assertEqual(err.exception.code, 2)
         self.assertEqual(client.calls, [])
+
+    def test_ci_identifies_unattempted_checks_after_terminal_error(self):
+        self.save()
+        summaries = checks.listed()
+        with (
+            patch.object(checks, "listed", return_value=[*summaries, dict(summaries[0], id="later")]),
+            patch.object(checks, "run", side_effect=JevError("private diagnostic")),
+        ):
+            code, out = self.main("refunds", "later", "--format", "json", client=self.configured())
+            report = json.loads(out)
+            self.assertEqual((code, report["total"], report["not_run"]), (2, 2, ["later"]))
+            self.assertEqual(report["checks"], [{"id": "refunds", "status": "error"}])
+            self.assertNotIn("private diagnostic", out)
+            code, out = self.main("refunds", "later", "--format", "github", client=self.configured())
+            self.assertEqual(code, 2, out)
+            self.assertIn("0 of 2 checks passed. Not run: later", out)
+            self.assertNotIn("private diagnostic", out)
+
+    def test_interrupt_keeps_completed_and_unstarted_checks_in_ci_summary(self):
+        self.save()
+        [first] = checks.listed()
+        ids = ["refunds", "interrupted", "later"]
+        for fmt in ("json", "github"):
+            with (
+                patch.object(checks, "listed", return_value=[dict(first, id=i) for i in ids]),
+                patch.object(checks, "run", side_effect=[{"id": "refunds", "status": "pass"}, KeyboardInterrupt()]),
+            ):
+                code, out = self.main(*ids, "--format", fmt, client=self.configured())
+            self.assertEqual(code, 130)
+            if fmt == "json":
+                report = json.loads(out)
+                self.assertEqual([r["id"] for r in report["checks"]], ids[:2])
+                self.assertEqual([r["status"] for r in report["checks"]], ["pass", "error"])
+                self.assertEqual(report["not_run"], ["later"])
+            else:
+                self.assertIn("interrupted: ERROR", out)
+                self.assertIn("1 of 3 checks passed. Not run: later", out)
+
+    def test_ci_describes_invalid_labels_without_printing_rows_or_label_values(self):
+        self.save()
+        dataset = workbench.load_dataset("refunds")
+        dataset["rows"][0]["_expect"]["refund"] = "private invalid label"
+        workbench.write_dataset(dataset)
+        code, out = self.main("--format", "github", client=self.configured())
+        self.assertEqual(code, 2, out)
+        self.assertIn("rows with invalid labels: 1", out)
+        self.assertNotIn("private invalid label", out)
+        self.assertNotIn(dataset["rows"][0]["text"], out)
+        code, out = self.main("--format", "json", client=self.configured())
+        self.assertEqual(code, 2, out)
+        self.assertEqual(json.loads(out)["checks"][0]["invalid_labels"], 1)
+        self.assertNotIn("private invalid label", out)
+
+    def test_github_distinguishes_lower_bound_from_observed_accuracy(self):
+        self.save(check=dict(CHECK, bound="lower"))
+        code, out = self.main("--format", "github", client=self.configured())
+        self.assertEqual(code, 1, out)
+        self.assertIn("accuracy (95%25 lower bound)", out)
 
 
 if __name__ == "__main__":
