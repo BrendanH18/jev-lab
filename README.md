@@ -105,11 +105,10 @@ conditions.
 ## Build with the Workbench
 
 1. Triage a sample in **Reviews**, then choose **Inspect JSON** and **Open in Workbench**.
-2. In **Bulk**, paste the [four labeled review rows](docs/workbench.md#labeled-review-rows)
-   and run the current Build questions over them.
+2. In **Bulk**, choose **Load labeled review rows** and run the current Build questions over the four examples.
 3. In **Policy**, gate the `topic` answer and compare accuracy with the share of rows automated.
 4. **Export as a module** and save the thresholds with the dataset as a check.
-5. Preview and rerun **`scripts/check.py`** from your terminal to see whether both targets still hold.
+5. In **Datasets**, choose **Run check** to see whether both targets still hold.
 
 Use **Basic** for this path and **Advanced** to find the other Workbench tools. Try **Autopilot**
 next to see how one request combines two sets of judgments. For exact steps and the other

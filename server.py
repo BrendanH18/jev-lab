@@ -71,7 +71,7 @@ from jev import (
 )
 from jev.autopilot import Autopilot, find_message
 from jev.client import JevClient, JevError, is_versioned, price_per_input_token, supports_box
-from jev.config import PROJECT_ROOT, Settings
+from jev.config import PROJECT_ROOT, SAMPLES_DIR, Settings
 from jev.play import Games
 from jev.scenarios import COMMANDS, INBOX
 from jev.world import TEMPLATES, World
@@ -1072,6 +1072,10 @@ def api_wb_bulk_sample(_body):
     }
 
 
+def api_wb_reviews_sample(_body):
+    return {"rows": workbench.parse_rows((SAMPLES_DIR / "reviews.jsonl").read_text(encoding="utf-8"))}
+
+
 def api_wb_pictures_save(body):
     return {"names": workbench.save_pictures(body.get("pictures"))}
 
@@ -1129,6 +1133,7 @@ ROUTES = {
     ("POST", "/api/workbench/bulk"): api_wb_bulk,
     ("POST", "/api/workbench/estimate"): api_wb_estimate,
     ("GET", "/api/workbench/bulk/sample"): api_wb_bulk_sample,
+    ("GET", "/api/workbench/bulk/sample/reviews"): api_wb_reviews_sample,
     ("POST", "/api/workbench/pictures"): api_wb_pictures_save,
     ("POST", "/api/workbench/pictures/load"): api_wb_pictures_load,
     ("POST", "/api/workbench/import"): api_wb_import,
