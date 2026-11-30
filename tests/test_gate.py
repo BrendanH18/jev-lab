@@ -370,7 +370,7 @@ for (const probabilities of [null, {0: 0.2, 1: NaN, 2: 0.8}, {0: true, 1: 0, 2: 
                 self.assertEqual(json.loads(out.stdout), decisions)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_calibrate_snippet_matches_workbench_for_score_ties_and_missing_confidence(self):
+    def test_calibrate_snippet_matches_workbench_for_ties_missing_confidence_and_invalid_answers(self):
         script = r"""
 import { readFileSync } from "node:fs";
 const source = readFileSync("static/js/workbench-calibrate-report.js", "utf8");
@@ -387,17 +387,33 @@ console.log(JSON.stringify(["choice", "score"].flatMap(type =>
         )
         for qtype, signal, threshold, snippet in json.loads(output):
             probabilities = {"2": 0.45, "1": 0.45, "3": 0.05, "4": 0.03, "5": 0.02}
-            answer = {"probabilities": probabilities}
+            valid = {"probabilities": probabilities}
             if qtype == "choice":
-                answer["choice"] = "2"
-            result = SimpleNamespace(scores={"q": SimpleNamespace(**answer)}, choices={"q": SimpleNamespace(**answer)})
-            decisions = []
-            exec(
-                snippet,
-                {"result": result, "act_on": decisions.append, "send_to_review": lambda: decisions.append(None)},
-            )
-            predicted, confidence, _ = calibrate._read(qtype, answer, signal)
-            self.assertEqual(decisions, [predicted if confidence >= threshold else None], (qtype, signal, threshold))
+                valid["choice"] = "2"
+            cases = [valid, dict(valid, probabilities={}), dict(valid, probabilities={"2": True})]
+            if qtype == "choice":
+                cases.append(dict(valid, choice="unknown"))
+            else:
+                cases.append(dict(valid, probabilities={"not a level": 0.9}))
+            for answer in cases:
+                with self.subTest(qtype=qtype, signal=signal, threshold=threshold, answer=answer):
+                    answers_by_id = {"q": SimpleNamespace(**answer)}
+                    result = SimpleNamespace(scores=answers_by_id, choices=answers_by_id)
+                    decisions = []
+                    exec(
+                        snippet,
+                        {
+                            "result": result,
+                            "act_on": decisions.append,
+                            "send_to_review": lambda: decisions.append(None),
+                        },
+                    )
+                    try:
+                        predicted, confidence, _ = calibrate._read(qtype, answer, signal)
+                    except ValueError:
+                        self.assertEqual(decisions, [None])
+                    else:
+                        self.assertEqual(decisions, [predicted if confidence >= threshold else None])
 
     def test_python_picture_gate_sends_the_asset_and_returns_box_and_candidates(self):
         photo = self.tmp / "pictures"

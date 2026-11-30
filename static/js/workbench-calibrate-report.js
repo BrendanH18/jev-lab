@@ -344,14 +344,29 @@ export function calCode(rep, qid, signal, t) {
   const choice = rep.type === "choice";
   const field = choice ? "choices" : "scores";
   const prediction = choice
-    ? "prediction = answer.choice"
-    : "prediction = int(min(probs, key=lambda k: (-probs[k], int(k))))";
-  const top = choice ? "probs[prediction]" : "max(probs.values())";
+    ? "    prediction = answer.choice\n    top = probs[prediction]"
+    : "    level = min(probs, key=lambda k: (-probs[k], int(k)))\n    prediction = int(level)\n    top = probs[level]";
   const gate =
     signal === "confidence"
-      ? `gate = getattr(answer, "confidence", None)\nif gate is None:\n    n = len(probs)\n    gate = max(0.0, (max(probs.values()) - 1 / n) / (1 - 1 / n)) if n > 1 else 1.0`
-      : `gate = ${top}`;
-  return `answer = result.${field}[${key}]\nprobs = answer.probabilities\n${prediction}\n${gate}\nif gate >= ${t.toFixed(2)}:\n    act_on(prediction)\nelse:\n    send_to_review()\n`;
+      ? `    gate = getattr(answer, "confidence", None)\n    if gate is None:\n        n = len(probs)\n        gate = max(0.0, (max(probs.values()) - 1 / n) / (1 - 1 / n)) if n > 1 else 1.0`
+      : "    gate = top";
+  return `try:
+    answer = result.${field}[${key}]
+    probs = answer.probabilities
+    if not probs or not all(type(p) in (int, float) and 0 <= p <= 1 for p in probs.values()):
+        raise ValueError("Invalid probabilities")
+${prediction}
+${gate}
+    if type(gate) not in (int, float) or not 0 <= gate <= 1:
+        raise ValueError("Invalid confidence")
+except (AttributeError, KeyError, TypeError, ValueError):
+    send_to_review()
+else:
+    if gate >= ${t.toFixed(2)}:
+        act_on(prediction)
+    else:
+        send_to_review()
+`;
 }
 
 export function calChart(rep, t, signal, setThreshold) {
