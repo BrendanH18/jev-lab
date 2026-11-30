@@ -79,6 +79,28 @@ test("authored criteria, question and UTF-8 bounds accept zero and reject invali
   assert.deepEqual(ids({ pinned: "without", pins: new Set(["beta"]) }), ["alpha", "gamma"]);
 });
 
+test("Noul counts include authored outcome descriptions, and ignore unspecified outcomes", () => {
+  const example = {
+    questions: {
+      present: { type: "noul", criteria: { true: "Clearly visible", false: null } },
+      damaged: { type: "noul", criteria: { true: "Torn", false: "Intact" } },
+    },
+  };
+  assert.equal(exampleCounts(example).criteria, 3);
+  assert.deepEqual(
+    exampleOutline(example).map((row) => row.criteria),
+    [1, 2],
+  );
+});
+
+test("all-description searches include criteria and exact phrases stay inside a field", () => {
+  assert.deepEqual(ids({ query: "Money" }), ["alpha"]);
+  assert.deepEqual(ids({ query: "Money", searchScope: "instructions" }), []);
+  assert.deepEqual(ids({ query: "routing alpha", searchMode: "phrase" }), []);
+  assert.deepEqual(ids({ query: "routing alpha", searchMode: "all" }), ["alpha"]);
+  assert.deepEqual(ids({ exclude: "routing alpha" }), ["alpha", "beta", "gamma"]);
+});
+
 test("new sorts are stable, preserve gallery order and describe authored counts only", () => {
   const original = JSON.stringify(examples);
   assert.deepEqual(ids({ sort: "state-smallest" }), ["gamma", "beta", "alpha"]);
@@ -190,7 +212,7 @@ test("gallery actions keep hidden pins, use current views and never open Build i
     );
     button(reset, "Unpin shown examples").attrs.onclick();
     assert.equal(cards(reset).length, 0);
-    assert.equal(button(reset, "Copy shown example IDs").attrs.disabled, true);
+    assert.equal(button(reset, "Copy shown example IDs").disabled, true);
     button(reset, "Reset example view").attrs.onclick();
   } finally {
     if (navigatorBefore) Object.defineProperty(globalThis, "navigator", navigatorBefore);

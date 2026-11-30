@@ -1,18 +1,15 @@
 // Gallery tools operate on authored examples and session presentation only.
 const bytes = (text) => new TextEncoder().encode(text).length;
+function criteriaCount(question) {
+  if (!question.criteria) return 0;
+  if (question.type === "noul") return Object.values(question.criteria).filter((value) => value != null).length;
+  if (question.type === "choice" || question.type === "score") return Object.keys(question.criteria).length;
+  return 0;
+}
 export function exampleCounts(example) {
   const questions = Object.values(example.questions || {});
   return {
-    criteria: questions.reduce(
-      (sum, q) =>
-        sum +
-        (q.type === "choice" && q.criteria && !Array.isArray(q.criteria)
-          ? Object.keys(q.criteria).length
-          : q.type === "score" && Array.isArray(q.criteria)
-            ? q.criteria.length
-            : 0),
-      0,
-    ),
+    criteria: questions.reduce((sum, q) => sum + criteriaCount(q), 0),
     stateBytes: bytes(typeof example.state === "string" ? example.state : JSON.stringify(example.state ?? null)),
     types: new Set(questions.map((q) => q.type)).size,
   };
@@ -20,16 +17,17 @@ export function exampleCounts(example) {
 
 export function exampleSearchText(example, scope = "all") {
   const questions = example.questions || {};
+  const authored = (value) => (typeof value === "string" ? value : value == null ? "" : JSON.stringify(value));
   const fields = {
     title: [example.title],
     id: [example.id],
     pattern: [example.pattern, example.blurb, example.code],
     questions: Object.keys(questions),
-    instructions: Object.values(questions).map((q) =>
-      typeof q.instructions === "string" ? q.instructions : JSON.stringify(q.instructions ?? ""),
-    ),
+    instructions: Object.values(questions).map((q) => authored(q.instructions)),
+    criteria: Object.values(questions).flatMap((q) => Object.values(q.criteria || {}).map(authored)),
   };
-  return (fields[scope] || Object.values(fields).flat()).join(" ").toLowerCase();
+  // Search words may occur across fields, but an exact phrase must stay within one description.
+  return (fields[scope] || Object.values(fields).flat()).join("\n").toLowerCase();
 }
 
 export function matchesExampleRefinements(example, view) {
@@ -93,7 +91,7 @@ export function exampleOutline(example) {
     position: i + 1,
     id,
     type: q.type,
-    criteria: exampleCounts({ questions: { [id]: q } }).criteria,
+    criteria: criteriaCount(q),
   }));
 }
 

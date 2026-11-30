@@ -28,7 +28,7 @@ export const exampleBrowserDefaults = () => ({
   typeMix: "all",
   pinned: "all",
 });
-const exampleBrowserView = { ...exampleBrowserDefaults(), expanded: new Set(), pins: new Set() };
+const exampleBrowserView = { ...exampleBrowserDefaults(), expanded: new Set(), outlines: new Set(), pins: new Set() };
 
 export function exampleMetadata(example) {
   const questions = Object.values(example.questions || {});
@@ -79,10 +79,13 @@ export function exampleMetadataJson(examples) {
 export function renderExamplesBrowser(h, examples, onOpen) {
   const view = exampleBrowserView;
   // Update just the cards/count so typing and filter changes keep native focus.
-  let cards, count, download, expand, collapse, root, tools, typeSummary, feedback;
+  let cards, count, download, expand, collapse, root, typeSummary, feedback;
+  const pinButtons = new Map();
   const resetView = () => {
     Object.assign(view, exampleBrowserDefaults());
-    root.replaceWith(renderExamplesBrowser(h, examples, onOpen));
+    const next = renderExamplesBrowser(h, examples, onOpen);
+    root.replaceWith(next);
+    next.querySelector?.('[aria-label="Search examples"]')?.focus();
   };
   const transfer = async (text) => {
     try {
@@ -105,6 +108,7 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     const visible = shown();
     const totals = visible.reduce((sum, ex) => sum + exampleMetadata(ex).question_count, 0);
     count.textContent = `${visible.length} of ${examples.length} examples · ${totals} authored questions`;
+    pinButtons.clear();
     cards.replaceChildren(
       ...(visible.length
         ? visible.map(card)
@@ -118,75 +122,9 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     );
     download.disabled = expand.disabled = collapse.disabled = !visible.length;
     if (typeSummary) typeSummary.textContent = exampleTypeSummary(visible);
-    if (tools)
-      tools.replaceChildren(
-        h(
-          "button",
-          {
-            class: "btn sm",
-            disabled: !visible.length,
-            onclick: () => {
-              visible.forEach((ex) => view.pins.add(ex.id));
-              refresh();
-            },
-          },
-          "Pin shown examples",
-        ),
-        h(
-          "button",
-          {
-            class: "btn sm",
-            disabled: !visible.length,
-            onclick: () => {
-              visible.forEach((ex) => view.pins.delete(ex.id));
-              refresh();
-            },
-          },
-          "Unpin shown examples",
-        ),
-        h(
-          "button",
-          {
-            class: "btn sm",
-            disabled: !visible.length,
-            onclick: () => transfer(visible.map((ex) => ex.id).join("\n")),
-          },
-          "Copy shown example IDs",
-        ),
-        h(
-          "button",
-          {
-            class: "btn sm",
-            disabled: !pinned().length,
-            onclick: () =>
-              transfer(
-                pinned()
-                  .map((ex) => ex.id)
-                  .join("\n"),
-              ),
-          },
-          "Copy pinned example IDs",
-        ),
-        h(
-          "button",
-          {
-            class: "btn sm",
-            disabled: !pinned().length,
-            onclick: () => save(exampleMetadataJson(pinned()), "pinned-example-metadata.json"),
-          },
-          "Download pinned example metadata",
-        ),
-        h(
-          "button",
-          {
-            class: "btn sm",
-            disabled: !visible.length,
-            onclick: () =>
-              save(exampleMetadataCsv(visible.map(exampleMetadata)), "example-metadata.csv", "text/csv;charset=utf-8"),
-          },
-          "Download shown example CSV",
-        ),
-      );
+    for (const button of shownTools) button.disabled = !visible.length;
+    const hasPins = pinned().length > 0;
+    for (const button of pinnedTools) button.disabled = !hasPins;
   };
   const select = (label, key, options) =>
     h(
@@ -353,16 +291,17 @@ export function renderExamplesBrowser(h, examples, onOpen) {
   );
   const card = (example) => {
     const meta = exampleMetadata(example);
+    const disclosure = (expanded) => ({
+      open: expanded.has(example.id),
+      ontoggle: (event) => {
+        if (!event.target.isConnected) return;
+        if (event.target.open) expanded.add(example.id);
+        else expanded.delete(example.id);
+      },
+    });
     const details = h(
       "details",
-      {
-        open: view.expanded.has(example.id),
-        ontoggle: (event) => {
-          if (!event.target.isConnected) return;
-          if (event.target.open) view.expanded.add(example.id);
-          else view.expanded.delete(example.id);
-        },
-      },
+      disclosure(view.expanded),
       h("summary", {}, "Preview authored request"),
       h("p", { class: "faint" }, "Authored inputs and questions only. Open in Build to edit or make a live call."),
       h(
@@ -381,7 +320,7 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     );
     const outline = h(
       "details",
-      {},
+      disclosure(view.outlines),
       h("summary", {}, "Question outline"),
       h(
         "ol",
@@ -389,6 +328,25 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         exampleOutline(example).map((q) => h("li", {}, `${q.id} · ${q.type} · ${q.criteria} criteria`)),
       ),
     );
+    const pin = h(
+      "button",
+      {
+        class: "btn sm ghost",
+        "aria-pressed": String(view.pins.has(example.id)),
+        "aria-label": `${view.pins.has(example.id) ? "Unpin" : "Pin"} example: ${example.title}`,
+        onclick: () => {
+          const index = [...pinButtons.keys()].indexOf(example.id);
+          if (view.pins.has(example.id)) view.pins.delete(example.id);
+          else view.pins.add(example.id);
+          refresh();
+          const target = pinButtons.get(example.id) || [...pinButtons.values()][Math.min(index, pinButtons.size - 1)];
+          if (target) target.focus?.();
+          else root.querySelector?.('[aria-label="Search examples"]')?.focus();
+        },
+      },
+      view.pins.has(example.id) ? "Unpin example" : "Pin example",
+    );
+    pinButtons.set(example.id, pin);
     return h(
       "div",
       { class: "panel ex", "data-example-id": example.id },
@@ -404,20 +362,20 @@ export function renderExamplesBrowser(h, examples, onOpen) {
       h(
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
-        h("button", { class: "btn sm primary", onclick: () => onOpen(example) }, "Open in Build"),
         h(
           "button",
           {
-            class: "btn sm ghost",
-            "aria-pressed": String(view.pins.has(example.id)),
+            class: "btn sm primary",
+            "aria-label": `Open in Build: ${example.title}`,
             onclick: () => {
-              if (view.pins.has(example.id)) view.pins.delete(example.id);
-              else view.pins.add(example.id);
-              refresh();
+              if (onOpen(structuredClone(example)) === true && location.hash !== "#build") {
+                history.pushState(null, "", "#build");
+              }
             },
           },
-          view.pins.has(example.id) ? "Unpin example" : "Pin example",
+          "Open in Build",
         ),
+        pin,
         h("button", { class: "btn sm", onclick: () => transfer(exampleRequestJson(example)) }, "Copy authored request"),
         h(
           "button",
@@ -466,7 +424,49 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     },
     "Collapse shown previews",
   );
-  tools = h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } });
+  const tool = (label, onclick) => h("button", { class: "btn sm", onclick }, label);
+  const pinShown = tool("Pin shown examples", () => {
+    shown().forEach((ex) => view.pins.add(ex.id));
+    refresh();
+    if (pinShown.disabled) root.querySelector?.('[aria-label="Search examples"]')?.focus();
+  });
+  const unpinShown = tool("Unpin shown examples", () => {
+    shown().forEach((ex) => view.pins.delete(ex.id));
+    refresh();
+    if (unpinShown.disabled) root.querySelector?.('[aria-label="Search examples"]')?.focus();
+  });
+  const copyShown = tool("Copy shown example IDs", () =>
+    transfer(
+      shown()
+        .map((ex) => ex.id)
+        .join("\n"),
+    ),
+  );
+  const csv = tool("Download shown example CSV", () =>
+    save(exampleMetadataCsv(shown().map(exampleMetadata)), "example-metadata.csv", "text/csv;charset=utf-8"),
+  );
+  const copyPinned = tool("Copy pinned example IDs", () =>
+    transfer(
+      pinned()
+        .map((ex) => ex.id)
+        .join("\n"),
+    ),
+  );
+  const downloadPinned = tool("Download pinned example metadata", () =>
+    save(exampleMetadataJson(pinned()), "pinned-example-metadata.json"),
+  );
+  const shownTools = [pinShown, unpinShown, copyShown, csv];
+  const pinnedTools = [copyPinned, downloadPinned];
+  const tools = h(
+    "div",
+    { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+    pinShown,
+    unpinShown,
+    copyShown,
+    copyPinned,
+    downloadPinned,
+    csv,
+  );
   typeSummary = h("p", { class: "faint", "aria-live": "polite" });
   feedback = h("p", { class: "faint", role: "status" });
   refresh();

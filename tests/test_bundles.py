@@ -141,6 +141,45 @@ class BundleTests(unittest.TestCase):
         files["dataset.json"] = json.dumps(manifest)
         self.assertNotIn("trace", bundles.preview_bundle(encoded(files))["dataset"])
 
+    def test_check_without_a_recorded_save_date_can_travel(self):
+        dataset = self.saved()
+        dataset["check"].pop("saved_at")
+        workbench.write_dataset(dataset)
+        resaved = workbench.save_dataset(dataset)
+        self.assertIsNone(resaved["check"]["saved_at"])
+        exported = bundles.export_bundle(dataset["id"])
+        self.assertEqual(bundles.preview_bundle(exported["data"])["dataset"]["check"], dataset["check"])
+
+    def test_export_identifies_changed_picture_before_producing_an_unimportable_zip(self):
+        dataset = self.saved()
+        data = bundles.export_bundle(dataset["id"])["data"]
+        imported = bundles.import_bundle(data, name="Imported")
+        image = imported["rows"][0]["_image"]
+        (workbench.images_dir() / image).write_bytes(images.sample_bytes("intact-bag"))
+        with self.assertRaisesRegex(workbench.WorkbenchError, image):
+            bundles.export_bundle(imported["id"])
+
+    def test_image_slice_cannot_grow_when_two_picture_names_have_identical_bytes(self):
+        dataset = self.saved()
+        payload = base64.b64encode(images.sample_bytes("torn-bag")).decode()
+        [upload] = workbench.save_pictures([{"data_base64": payload}])
+        dataset["rows"].append({"text": "another bag", "_image": upload})
+        workbench.write_dataset(dataset)
+        target = {"field": "_image", "value": "torn-bag", "min_accuracy": 1}
+        files = contents(bundles.export_bundle(dataset["id"])["data"])
+        saved = checks.save_check(dataset["id"], dict(CHECK, slice_targets=[target]))
+        with self.assertRaisesRegex(workbench.WorkbenchError, "would match additional rows"):
+            bundles.export_bundle(dataset["id"])
+        wrapper = json.loads(files["dataset.json"])
+        wrapper["dataset"]["check"] = saved["check"]
+        files["dataset.json"] = json.dumps(wrapper)
+        data = encoded(files)
+        with patch.object(workbench, "WORKBENCH_DIR", self.root / "destination"):
+            for read in (bundles.preview_bundle, bundles.import_bundle):
+                with self.assertRaisesRegex(workbench.WorkbenchError, "slice 'torn-bag' would match additional rows"):
+                    read(data)
+            self.assertFalse(workbench.WORKBENCH_DIR.exists())
+
     def test_rejects_invalid_archive_missing_picture_and_path_traversal(self):
         dataset = self.saved()
         files = contents(bundles.export_bundle(dataset["id"])["data"])
@@ -197,9 +236,17 @@ class BundleTests(unittest.TestCase):
         path = workbench.images_dir() / name
         path.write_bytes(b"different")
         with self.assertRaisesRegex(workbench.WorkbenchError, "different bytes"):
+            bundles.preview_bundle(data)
+        with self.assertRaisesRegex(workbench.WorkbenchError, "different bytes"):
             bundles.import_bundle(data, name="Rejected")
         self.assertEqual(path.read_bytes(), b"different")
         self.assertFalse(workbench._dataset_path("rejected").exists())
+
+    def test_invalid_image_names_the_file_to_fix(self):
+        data = bundles.export_bundle(self.saved()["id"])["data"]
+        files = dict(contents(data), **{"images/torn-bag": b"not a picture"})
+        with self.assertRaisesRegex(workbench.WorkbenchError, "torn-bag: Images must be PNG or JPEG"):
+            bundles.preview_bundle(encoded(files))
 
     def test_text_dataset_without_questions_or_pictures(self):
         dataset = workbench.save_dataset({"name": "Plain", "rows": ["hello"]})
