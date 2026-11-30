@@ -44,7 +44,10 @@ async function boot() {
     }
   });
   $("#search").addEventListener("click", search);
-  window.addEventListener("jev:key", search);
+  window.addEventListener("jev:key", () => {
+    invalidateResults();
+    search();
+  });
   search();
 }
 

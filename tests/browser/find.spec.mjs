@@ -101,3 +101,25 @@ test("Enter queues one explicitly requested search for the edited inputs", async
   await expect(page.locator("#results .q").first()).toContainText("What is the return policy?");
   expect(searches).toHaveLength(2);
 });
+
+test("connecting a key retries after the old key fails", async ({ page }) => {
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let searches = 0;
+  await page.route("**/api/find", async (route) => {
+    searches++;
+    if (searches === 1) {
+      await pending;
+      await route.fulfill({ status: 401, json: { error: "Old key failed" } });
+    } else await route.continue();
+  });
+  await page.goto(`${app.base}/find`);
+  await expect(page.locator("#search")).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("jev:key")));
+  release();
+  await expect(page.locator("#results .q").first()).toBeVisible();
+  await expect(page.locator(".toast.error")).toHaveCount(0);
+  expect(searches).toBe(2);
+});
