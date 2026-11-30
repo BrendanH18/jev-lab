@@ -17,6 +17,7 @@ from an earlier run is reused.
 
 Exit status: 0 when every check passed, 1 when any failed, 2 when a check could not be judged (no key,
 budget or rate limit reached, rows without answers, no labeled rows) or no check was found.
+An interrupted JSON or GitHub check run emits its partial summary and exits 130.
 
 --format json prints one aggregate report and --format github prints GitHub Actions annotations. These formats
 are for ordinary check reruns and omit row inputs, model answers and human labels. --out is a detailed export.
@@ -169,13 +170,22 @@ def print_report(rep: dict) -> None:
 
 def check_summary(rep: dict) -> dict:
     """Allowlist aggregate results for CI logs. Diagnostic strings can include input or label values."""
-    summary = {key: rep[key] for key in ("id", "status", "rows", "labeled", "automated", "targets") if key in rep}
+    fields = ("id", "status", "rows", "answered", "skipped", "labeled", "automated", "targets")
+    summary = {key: rep[key] for key in fields if key in rep}
+    if rep.get("interrupted"):
+        summary["interrupted"] = True
+    if "invalid" in rep:
+        summary["invalid_labels"] = len(rep["invalid"])
     if "slice_targets" in rep:
         summary["slice_targets"] = [
             {
                 "number": number,
                 "status": target["status"],
                 "rows": target["rows"],
+                "labeled": target.get("labeled") or 0,
+                "answered": target["answered"],
+                "skipped": target.get("skipped") or 0,
+                "invalid_labels": target["invalid_labels"],
                 "targets": target["targets"],
             }
             for number, target in enumerate(rep["slice_targets"], 1)
@@ -189,6 +199,25 @@ def github_annotation(status: str, message: str) -> None:
     print(f"::{level} title=Jev Workbench check::{escaped}")
 
 
+def target_text(name: str, target: dict) -> str:
+    if name == "accuracy" and target.get("bound") == "lower":
+        name = "accuracy (95% lower bound)"
+    return f"{name} {pct(target['value']).strip()} (target {pct(target['target']).strip()})"
+
+
+def row_diagnostics(summary: dict) -> list[str]:
+    details = []
+    if "answered" in summary and summary["answered"] < summary["rows"]:
+        details.append(f"{summary['answered']} of {summary['rows']} rows answered")
+    if summary.get("skipped"):
+        details.append(f"rows with unreadable gated answers: {summary['skipped']}")
+    if summary.get("invalid_labels"):
+        details.append(f"rows with invalid labels: {summary['invalid_labels']}")
+    if summary.get("labeled") == 0:
+        details.append("no fully labeled rows could be scored")
+    return details
+
+
 def print_ci_result(output_format: str, result: dict) -> None:
     if output_format == "json":
         print(json.dumps(result))
@@ -197,26 +226,44 @@ def print_ci_result(output_format: str, result: dict) -> None:
         status = check["status"]
         details = [f"{check['id']}: {status.upper()}"]
         if status == "error":
-            details.append("could not judge the check")
-        for name, target in check.get("targets", {}).items():
-            details.append(f"{name} {pct(target['value']).strip()} (target {pct(target['target']).strip()})")
+            details.append("interrupted by user" if check.get("interrupted") else "could not judge the check")
+            details.extend(row_diagnostics(check))
+        details.extend(target_text(name, target) for name, target in check.get("targets", {}).items())
         for target in check.get("slice_targets", []):
             if target["status"] != "pass":
-                details.append(f"required slice {target['number']}: {target['status'].upper()}")
+                flags = [target_text(k, v) for k, v in target["targets"].items() if not v["ok"]]
+                if target["rows"] == 0:
+                    flags.append("no matching rows")
+                elif target["status"] == "error":
+                    flags.extend(row_diagnostics(target))
+                details.append(" · ".join([f"required slice {target['number']}: {target['status'].upper()}", *flags]))
         github_annotation(status, " · ".join(details))
-    github_annotation(result["status"], f"{result['passed']} of {result['total']} checks passed")
+    total = f"{result['passed']} of {result['total']} checks passed"
+    if result["not_run"]:
+        total += ". Not run: " + ", ".join(result["not_run"])
+    github_annotation(result["status"], total)
 
 
-def check_preflight_error(output_format: str, total: int, code: str, message: str) -> int:
+def check_preflight_error(
+    output_format: str, ids: list[str], code: str, message: str, unknown: list[str] | None = None
+) -> int:
     if output_format == "text":
         print(message)
     elif output_format == "json":
-        print_ci_result(
-            output_format,
-            {"status": "error", "total": total, "passed": 0, "checks": [], "usage": None, "error": code},
-        )
+        result = {
+            "status": "error",
+            "total": len(ids),
+            "passed": 0,
+            "checks": [],
+            "not_run": ids,
+            "usage": None,
+            "error": code,
+        }
+        if unknown:
+            result["unknown_ids"] = unknown
+        print_ci_result(output_format, result)
     else:
-        github_annotation("error", message)
+        github_annotation("error", message + (" · Not run: " + ", ".join(ids) if ids else ""))
     return 2
 
 
@@ -521,7 +568,10 @@ def run_drift(args: argparse.Namespace, ids: list[str], with_checks: dict) -> in
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Run the checks saved in Workbench datasets against the live model.")
+    parser = argparse.ArgumentParser(
+        description="Run the checks saved in Workbench datasets against the live model.",
+        epilog="An interrupted JSON or GitHub check run prints its partial summary and exits 130.",
+    )
     parser.add_argument("ids", nargs="*", help="dataset ids to check (default: every dataset with a check)")
     parser.add_argument("--model", help="ask this model instead of the one each check names")
     parser.add_argument("--list", action="store_true", help="list the checks and exit, without model calls")
@@ -550,15 +600,16 @@ def main(argv=None) -> int:
     if unknown:
         return check_preflight_error(
             args.format,
-            len(ids),
+            ids,
             "unknown_check",
             "No check saved in: %s. Datasets with a check: %s"
             % (", ".join(unknown), ", ".join(sorted(with_checks)) or "none"),
+            unknown,
         )
     if not ids:
         return check_preflight_error(
             args.format,
-            0,
+            ids,
             "no_checks",
             "No dataset in data/workbench/datasets/ holds a check. Save one from the Workbench's Policy panel.",
         )
@@ -578,7 +629,7 @@ def main(argv=None) -> int:
     client = JevClient()
     if not client.configured:
         return check_preflight_error(
-            args.format, len(ids), "missing_key", "No API key. Set TYPESAFE_API_KEY or add it to .env."
+            args.format, ids, "missing_key", "No API key. Set TYPESAFE_API_KEY or add it to .env."
         )
     return run_checks(args, ids, with_checks, client)
 
@@ -593,10 +644,17 @@ def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, clie
         )
     started = time.perf_counter()
     reports = []
+    interrupted = False
     try:
         for dataset_id in ids:
             try:
                 rep = checks.run(client, dataset_id, args.model)
+            except KeyboardInterrupt:
+                if plain_text:
+                    raise
+                reports.append({"id": dataset_id, "status": "error", "interrupted": True, "reasons": ["Interrupted"]})
+                interrupted = True
+                break
             except workbench.WorkbenchError as err:
                 rep = {"id": dataset_id, "status": "error", "reasons": [str(err)]}
                 if plain_text:
@@ -630,11 +688,12 @@ def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, clie
                 "status": status,
                 "total": len(ids),
                 "passed": passed,
+                "not_run": ids[len(reports) :],
                 "checks": [check_summary(rep) for rep in reports],
                 "usage": {key: s[key] for key in ("live_calls", "input_tokens", "spent_usd")},
             },
         )
-    return {"pass": 0, "fail": 1, "error": 2}[status]
+    return 130 if interrupted else {"pass": 0, "fail": 1, "error": 2}[status]
 
 
 if __name__ == "__main__":

@@ -318,6 +318,8 @@ def evaluate(results: List[dict], check: dict, stopped: Optional[str] = None) ->
             "reasons",
             "targets",
             "rows",
+            "answered",
+            "skipped",
             "labeled",
             "automated",
             "correct",
@@ -334,7 +336,12 @@ def evaluate(results: List[dict], check: dict, stopped: Optional[str] = None) ->
             if not selected:
                 report["reasons"].append("No rows match this required slice.")
             out["slice_targets"].append(
-                dict({k: report.get(k) for k in keys}, field=target["field"], value=target["value"])
+                dict(
+                    {k: report.get(k) for k in keys},
+                    invalid_labels=len(report.get("invalid", [])),
+                    field=target["field"],
+                    value=target["value"],
+                )
             )
             out["reasons"].extend(
                 "Slice %r = %r: %s" % (target["field"], target["value"], reason) for reason in report["reasons"]
