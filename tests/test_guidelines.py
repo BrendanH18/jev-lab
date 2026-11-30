@@ -192,8 +192,37 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(out, {})
         self.assertEqual(len(warnings), 2)
 
+    def test_unreadable_saved_guidelines_are_reported_without_their_contents(self):
+        clean, warnings = guidelines.reconcile(["private note"], Q)
+        self.assertEqual(clean, {})
+        self.assertEqual(len(warnings), 1)
+        self.assertNotIn("private note", warnings[0])
+        questions = dict(Q, dept=None)
+        clean, warnings = guidelines.reconcile(GUIDES, questions)
+        self.assertEqual(set(clean), {"refund", "tone"})
+        self.assertEqual(warnings, ["Dropped the labeling guideline for dept: its saved question is invalid"])
+
+    def test_example_limit_and_invalid_list_have_distinct_diagnostics(self):
+        example = {"input": "private text", "label": "billing"}
+        raw = {"dept": {"examples": [example] * (guidelines.MAX_EXAMPLES + 2)}, "refund": {"examples": "private"}}
+        clean, warnings = guidelines.reconcile(raw, Q)
+        self.assertEqual(len(clean["dept"]["examples"]), guidelines.MAX_EXAMPLES)
+        self.assertIn("2 excess labeling examples for dept", warnings[0])
+        self.assertIn("refund: expected a list", warnings[1])
+        self.assertNotIn("private", " ".join(warnings))
+
 
 class DatasetTests(Temp):
+    def test_editor_can_load_other_guidelines_when_saved_question_is_invalid(self):
+        dataset = self.save()
+        dataset["questions"]["dept"] = None
+        dataset["guidelines"]["tone"]["examples"][0]["input"] = " "
+        workbench.write_dataset(dataset)
+        loaded = guidelines.load("tickets")
+        self.assertEqual(set(loaded["questions"]), {"refund", "tone"})
+        self.assertIn("refund", loaded["guidelines"])
+        self.assertIn("Dropped 1 malformed labeling example(s) for tone", loaded["warnings"])
+
     def test_saved_with_the_dataset_and_counted_in_the_summary(self):
         saved = self.save()
         self.assertEqual(saved["guidelines"], guidelines.validate(GUIDES, Q))

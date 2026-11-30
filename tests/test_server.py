@@ -561,6 +561,15 @@ class HttpTests(unittest.TestCase):
         self.assertIsNone(out["stopped"])
         self.assertAlmostEqual(out["total_cost_usd"], 0.01)
 
+    def test_shield_rejects_non_object_policy_before_model_calls(self):
+        message = {"id": "a", "subject": "One"}
+        with patch.object(server, "client") as client:
+            with self.assertRaisesRegex(server.BadRequest, "policy must be an object"):
+                server.api_shield({"message": message, "policy": "invalid"})
+            batch = server.api_shield_batch({"messages": [message], "policy": ["invalid"]})
+            self.assertEqual(batch["results"], [{"id": "a", "error": "policy must be an object", "status": 400}])
+            client.system_one.assert_not_called()
+
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
         def reset_world(state, questions):
             server.api_dispatch_reset({})

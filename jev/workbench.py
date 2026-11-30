@@ -361,8 +361,12 @@ def validate_rows(rows: Any) -> List[Any]:
             "Split the rows into several datasets." % (MAX_BULK_ROWS, len(rows))
         )
     for number, row in enumerate(rows, 1):
-        if not isinstance(row, (str, dict, list)):
-            raise WorkbenchError("Row %d must be text, a JSON object, or a JSON array" % number)
+        if not isinstance(row, (str, dict, list, int, float)):
+            raise WorkbenchError("Row %d must be a JSON value with finite numbers" % number)
+        try:
+            json.dumps(row, allow_nan=False)
+        except (ValueError, TypeError) as err:
+            raise WorkbenchError("Row %d must be a JSON value with finite numbers" % number) from err
         state, _labels = split_labels(row, number)
         try:
             row_test(state)

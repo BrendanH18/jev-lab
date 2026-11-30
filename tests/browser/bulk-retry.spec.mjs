@@ -55,7 +55,14 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
     .map((row) => JSON.stringify(row))
     .join("\n");
   const rows = page.locator("#bulk-rows").getByRole("textbox");
+  await rows.fill('[null, "", false, 0]');
+  await expect(page.locator("#bulk-row-count")).toHaveText("Rows · 2");
+  await expect(page.locator("#bulk-run")).toHaveText("Run 2 rows");
+  await rows.fill("");
+  await expect(page.locator("#bulk-run")).toBeDisabled();
   await rows.fill(input);
+  await expect(page.locator("#bulk-row-count")).toHaveText("Rows · 3");
+  await expect(page.locator("#bulk-run")).toHaveText("Run 3 rows");
   await page.getByRole("button", { name: "Label missing rows" }).click();
   const draft = page.getByRole("combobox", { name: "Label __row for row 3" });
   await draft.selectOption("no");
@@ -86,7 +93,14 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   expect(calls).toHaveLength(3);
 
   await table.getByText("Choose retry rows · 2 selected", { exact: true }).click();
-  await table.getByRole("checkbox", { name: "Retry row 3" }).uncheck();
+  const filter = table.getByRole("combobox", { name: "Retry row filter" });
+  await filter.focus();
+  await filter.selectOption("failed");
+  await expect(filter).toBeFocused();
+  const third = table.getByRole("checkbox", { name: "Retry row 3" });
+  await third.press("Space");
+  await expect(third).toBeFocused();
+  await expect(third).not.toBeChecked();
   failing.clear();
   await table.getByRole("button", { name: "Retry 1 selected row" }).click();
 
@@ -111,6 +125,14 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   await expect(rows).toHaveValue(input);
   await expect(draft).toHaveValue("no");
   expect(calls.slice(3)).toEqual([{ text: toRetry }]);
+  await table.getByRole("combobox", { name: "Label for row 2" }).selectOption("yes");
+  await table.getByRole("button", { name: "Keep labels in rows" }).click();
+  const kept = (await rows.inputValue()).split("\n").map((line) => JSON.parse(line));
+  expect(kept).toEqual([
+    { text: answered, _expect: { __row: true } },
+    { text: toRetry, _expect: { __row: true } },
+    { text: stillPending },
+  ]);
   expect(errors).toEqual([]);
 });
 

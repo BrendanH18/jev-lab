@@ -2,6 +2,7 @@
 
 import copy
 import json
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -83,3 +84,39 @@ class DraftTests(unittest.TestCase):
         for text in ("", "{", "[]", "null"):
             with self.assertRaises(WorkbenchError):
                 prelabel_drafts.import_draft(self.rows, QUESTIONS, text)
+
+    def test_input_booleans_and_numbers_cannot_be_exchanged(self):
+        rows = [{"info": [True, {"quantity": 1.0}]}]
+        items = [{"index": 0, "labels": {"urgent": False}}]
+        draft = prelabel_drafts.export_draft(rows, QUESTIONS, items)
+        entry = draft["items"][0]
+        entry["row"] = {"info": [True, {"quantity": 1}]}
+        self.assertEqual(prelabel_drafts.import_draft(rows, QUESTIONS, json.dumps(draft))["items"], items)
+        for changed in ([1, {"quantity": 1}], [True, {"quantity": True}]):
+            entry["row"] = {"info": changed}
+            with self.subTest(changed=changed), self.assertRaisesRegex(WorkbenchError, "inputs.*changed"):
+                prelabel_drafts.import_draft(rows, QUESTIONS, json.dumps(draft))
+
+    def test_deeply_nested_source_is_a_validation_error(self):
+        # Parseable JSON can still be too deep for the copy or comparison of a source row.
+        nested = []
+        for _ in range(650):
+            nested = [nested]
+        rows = [{"nested": nested}]
+        old_limit = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(4000)
+            text = json.dumps(prelabel_drafts.export_draft(rows, QUESTIONS, []))
+            sys.setrecursionlimit(1000)
+            self.assertIsInstance(json.loads(text), dict)
+            with self.assertRaisesRegex(WorkbenchError, "nested too deeply"):
+                prelabel_drafts.import_draft(rows, QUESTIONS, text)
+        finally:
+            sys.setrecursionlimit(old_limit)
+
+    def test_utf8_bom_imports_and_duplicate_draft_labels_are_rejected(self):
+        draft = json.dumps(prelabel_drafts.export_draft(self.rows, QUESTIONS, self.items))
+        self.assertEqual(prelabel_drafts.import_draft(self.rows, QUESTIONS, "\ufeff" + draft)["items"], self.items)
+        duplicate = draft.replace('"urgent": false', '"urgent": true, "urgent": false')
+        with self.assertRaisesRegex(WorkbenchError, "repeated JSON field"):
+            prelabel_drafts.import_draft(self.rows, QUESTIONS, duplicate)

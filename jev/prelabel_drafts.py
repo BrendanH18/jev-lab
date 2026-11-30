@@ -9,6 +9,24 @@ from . import prelabel, workbench
 from .workbench import WorkbenchError
 
 
+def _unique_fields(pairs: list) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise WorkbenchError("Labeling draft contains a repeated JSON field")
+    return fields
+
+
+def _same_input(left: Any, right: Any) -> bool:
+    # JSON editors can serialize 1.0 as 1. false/true are distinct JSON values.
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_same_input(left[k], right[k]) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_same_input(a, b) for a, b in zip(left, right))
+    return left == right
+
+
 def _normalized(rows: Any, questions: Any, items: Any) -> list:
     # Reuse Apply's eligibility and label validation without writing its edited rows.
     applied = prelabel.apply(rows, questions, items)
@@ -42,12 +60,21 @@ def export_draft(rows: Any, questions: Any, items: Any) -> dict:
 
 def import_draft(rows: Any, questions: Any, text: Any) -> dict:
     """Validate and preview only; accepting in the browser merges human drafts."""
+    try:
+        return _import_draft(rows, questions, text)
+    except RecursionError as err:
+        raise WorkbenchError("The labeling draft or its source rows are nested too deeply") from err
+
+
+def _import_draft(rows: Any, questions: Any, text: Any) -> dict:
     limit = 3 * workbench.MAX_DATASET_CHARS
     if not isinstance(text, str) or not text.strip() or len(text) > limit:
         raise WorkbenchError("Supply a labeling draft JSON file of at most %d characters" % limit)
     try:
-        draft = json.loads(text)
-    except ValueError as err:
+        draft = json.loads(text.removeprefix("\ufeff"), object_pairs_hook=_unique_fields)
+    except WorkbenchError:
+        raise
+    except (ValueError, RecursionError) as err:
         raise WorkbenchError("Could not read the labeling draft JSON") from err
     expected = export_draft(rows, questions, [])
     if not isinstance(draft, dict) or set(draft) != set(expected):
@@ -68,7 +95,7 @@ def import_draft(rows: Any, questions: Any, text: Any) -> dict:
         if (
             type(entry["index"]) is not int
             or entry["index"] != original["index"]
-            or entry["row"] != original["row"]
+            or not _same_input(entry["row"], original["row"])
             or entry["missing"] != original["missing"]
         ):
             raise WorkbenchError("Labeling draft inputs or duplicate positions changed")

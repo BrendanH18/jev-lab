@@ -28,6 +28,10 @@ FIELDS = ("note", "examples")
 EXAMPLE_FIELDS = ("input", "label", "why")
 
 
+class _InvalidExampleLabel(WorkbenchError):
+    """A saved labeling example no longer matches its question."""
+
+
 def _text(value: Any, what: str, limit: int, required: bool = False) -> str:
     if value is None:
         value = ""
@@ -49,12 +53,14 @@ def _example(qid: str, question: dict, raw: Any, number: int) -> dict:
     if unknown:
         raise WorkbenchError("%s: unknown field %r; an example has input, label, and why" % (what, unknown[0]))
     if question["type"] not in decisions.LABEL_TYPES:
-        raise WorkbenchError("Guideline for %s: Box questions take a note, not label examples" % qid)
+        raise _InvalidExampleLabel("Guideline for %s: Box questions take a note, not label examples" % qid)
     out = {"input": _text(raw.get("input"), what + ": input", MAX_INPUT_CHARS, required=True)}
     ok, label = decisions.label(question, raw.get("label"))
     if not ok or label is None:
         # The value is not echoed: a guideline error never repeats a label.
-        raise WorkbenchError("%s: the label is not a valid answer for this %s question" % (what, question["type"]))
+        raise _InvalidExampleLabel(
+            "%s: the label is not a valid answer for this %s question" % (what, question["type"])
+        )
     out["label"] = label
     why = _text(raw.get("why"), what + ": why", MAX_WHY_CHARS)
     if why:
@@ -105,13 +111,23 @@ def validate(raw: Any, questions: Any) -> Dict[str, dict]:
     return out
 
 
+def _valid_question(qid: str, question: Any) -> bool:
+    try:
+        workbench.validate_questions({qid: question})
+        return True
+    except WorkbenchError:
+        return False
+
+
 def reconcile(raw: Any, questions: Any) -> Tuple[Dict[str, dict], List[str]]:
     """(guidelines, warnings): `raw` kept where it still fits `questions`, never raising.
 
     A guideline for a question that is no longer in the dataset is dropped, as is an example whose label no longer
     fits its question. Each drop is reported by question id; warnings never repeat a label."""
-    if not isinstance(raw, dict) or not raw:
+    if raw in (None, {}):
         return {}, []
+    if not isinstance(raw, dict):
+        return {}, ["Dropped labeling guidelines: expected an object keyed by question id"]
     questions = questions if isinstance(questions, dict) else {}
     out: Dict[str, dict] = {}
     warnings: List[str] = []
@@ -120,6 +136,9 @@ def reconcile(raw: Any, questions: Any) -> Tuple[Dict[str, dict], List[str]]:
             warnings.append("Dropped the labeling guideline for %s: the question is no longer in the dataset" % qid)
             continue
         question = questions[qid]
+        if not _valid_question(qid, question):
+            warnings.append("Dropped the labeling guideline for %s: its saved question is invalid" % qid)
+            continue
         if not isinstance(entry, dict):
             warnings.append("Dropped the labeling guideline for %s: it is not a note and examples" % qid)
             continue
@@ -128,18 +147,26 @@ def reconcile(raw: Any, questions: Any) -> Tuple[Dict[str, dict], List[str]]:
         except WorkbenchError:
             warnings.append("Dropped the note for %s: it is not text within %d characters" % (qid, MAX_NOTE_CHARS))
             note = {}
-        examples, dropped = [], 0
+        examples, dropped, excess, malformed = [], 0, 0, 0
         raw_examples = entry.get("examples")
         for number, example in enumerate(raw_examples if isinstance(raw_examples, list) else [], 1):
             if len(examples) >= MAX_EXAMPLES:
-                dropped += 1
+                excess += 1
                 continue
             try:
                 examples.append(_example(qid, question, example, number))
-            except WorkbenchError:
+            except _InvalidExampleLabel:
                 dropped += 1
+            except WorkbenchError:
+                malformed += 1
+        if malformed:
+            warnings.append("Dropped %d malformed labeling example(s) for %s" % (malformed, qid))
         if raw_examples not in (None, []) and not isinstance(raw_examples, list):
-            dropped += 1
+            warnings.append("Dropped labeling examples for %s: expected a list" % qid)
+        if excess:
+            warnings.append(
+                "Dropped %d excess labeling examples for %s: at most %d are kept" % (excess, qid, MAX_EXAMPLES)
+            )
         if dropped:
             warnings.append(
                 "Dropped %d labeling example%s for %s: %s no longer fit%s the question"
@@ -188,7 +215,7 @@ def load(dataset_id: str) -> dict:
         "id": dataset_id,
         "name": dataset.get("name") or dataset_id,
         "saved_at": dataset.get("saved_at"),
-        "questions": questions,
+        "questions": {qid: question for qid, question in questions.items() if _valid_question(qid, question)},
         KEY: clean,
         "warnings": warnings,
     }

@@ -271,13 +271,17 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(workbench.list_datasets(), [])
 
     def test_rows_round_trip_through_bulk(self):
-        rows = [{"text": "a", "_expect": {"urgent": True}}, ["an", "array"], "text with\nnewline"]
+        rows = [{"text": "a", "_expect": {"urgent": True}}, ["an", "array"], "text with\nnewline", False, 0, 1.5]
         workbench.save_dataset({"name": "mixed", "rows": rows})
         loaded = workbench.load_dataset("mixed")["rows"]
         self.assertEqual(loaded, rows)
         client = FakeClient(lambda s, q: {"urgent": 0.9})
         out = workbench.run_bulk(client, loaded, {"urgent": Q["urgent"]})
-        self.assertEqual(out["completed"], 3)
+        self.assertEqual(out["completed"], 6)
+        self.assertEqual(json.dumps(loaded[-3:]), "[false, 0, 1.5]")
+        sent = [json.dumps(state) for state, _ in client.calls]
+        for scalar in (False, 0, 1.5):
+            self.assertIn(json.dumps({"text": scalar}), sent)
         self.assertEqual(out["labeled"], 1)
         self.assertEqual(out["results"][0]["expect"], {"urgent": True})
 
@@ -288,7 +292,8 @@ class DatasetTests(unittest.TestCase):
             ({"name": "x", "rows": []}, "No rows"),
             ({"name": "x", "rows": "\n\n"}, "No rows"),
             ({"name": "x", "rows": {"text": "x"}}, "text or a list"),
-            ({"name": "x", "rows": [1]}, "Row 1 must be"),
+            ({"name": "x", "rows": [float("inf")]}, "Row 1 must be"),
+            ({"name": "x", "rows": [{"values": [float("nan")]}]}, "Row 1 must be"),
             ({"name": "x", "rows": ["ok", {"_expect": {"a": 1}}]}, "Row 2 has labels but no state"),
             ({"name": "x", "rows": [{"text": "x", "_expect": "billing"}]}, "must be an object"),
             ({"name": "x", "rows": ["r"] * (workbench.MAX_BULK_ROWS + 1)}, "up to 200 rows"),

@@ -16,10 +16,12 @@ export function rowLineFor(row, labels = null) {
   return JSON.stringify(has ? { ...row, _expect: labels } : row);
 }
 
-// Rows as the rows box shows them: one per line, or a JSON array when a row is itself an array, since
-// an array line would come back as text.
+// One row per line when that format preserves its type. Use JSON for typed scalars and array states.
 export function rowsText(rows) {
-  if (rows.some(Array.isArray)) return `[\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]`;
+  const needsArray = rows.some(
+    (row) => Array.isArray(row) || row === null || row === "" || ["boolean", "number"].includes(typeof row),
+  );
+  if (needsArray) return `[\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]`;
   return rows.map((r) => rowLineFor(r)).join("\n");
 }
 
@@ -32,7 +34,7 @@ export function countRows(text) {
   if (t.startsWith("[")) {
     try {
       const v = JSON.parse(t);
-      if (Array.isArray(v)) return v.length;
+      if (Array.isArray(v)) return v.filter((row) => row !== null && row !== "").length;
     } catch {
       /* count lines */
     }
@@ -50,6 +52,69 @@ export function rowsPayload(rows = W.bulk.rowsText) {
     }
   }
   return rows;
+}
+
+// Split a valid JSON container into its original member texts. Quoted commas and
+// nested containers stay inside their member, so numbers never need reserialization.
+function jsonMembers(text) {
+  const members = [];
+  let start = 1;
+  let depth = 0;
+  for (const token of text.slice(1, -1).matchAll(/"(?:\\.|[^"\\])*"|[[\]{},]/gs)) {
+    const char = token[0];
+    if (char === "," && depth === 0) {
+      members.push(text.slice(start, token.index + 1));
+      start = token.index + 2;
+    } else if (char === "[" || char === "{") depth++;
+    else if (char === "]" || char === "}") depth--;
+  }
+  const last = text.slice(start, -1);
+  if (last.trim()) members.push(last);
+  return members;
+}
+
+function patchRowLabels(raw, result, labels, inArray) {
+  if (Array.isArray(result.row)) throw new Error("An array row cannot carry labels. Wrap it in an object first.");
+  const members = [];
+  if (result.row !== null && typeof result.row === "object") {
+    for (const member of jsonMembers(raw.trim())) {
+      const key = /^\s*("(?:\\.|[^"\\])*")\s*:/.exec(member);
+      if (JSON.parse(key[1]) !== "_expect") members.push(member);
+    }
+  } else {
+    const value = inArray ? raw.trim() : JSON.stringify(result.row);
+    members.push(`"text":${value}`);
+  }
+  if (Object.keys(labels).length) members.push(`"_expect":${JSON.stringify(labels)}`);
+  const leading = raw.slice(0, raw.length - raw.trimStart().length);
+  const trailing = raw.slice(raw.trimEnd().length);
+  return `${leading}{${members.join(",")}}${trailing}`;
+}
+
+// Result indices count nonempty rows, and a run may cover only the first 200.
+export function rowsWithBulkLabels(original, results, labels) {
+  const replacements = new Map();
+  for (const result of results) {
+    const next = labels[result.index] || {};
+    if (JSON.stringify(next) !== JSON.stringify(result.expect || {})) replacements.set(result.index, { result, next });
+  }
+  if (!replacements.size) return original;
+  let index = 0;
+  const patch = (raw, inArray) => {
+    const edit = replacements.get(index++);
+    return edit ? patchRowLabels(raw, edit.result, edit.next, inArray) : raw;
+  };
+  const source = rowsPayload(original);
+  if (Array.isArray(source)) {
+    const members = jsonMembers(original.trim()).map((raw, i) =>
+      source[i] === null || source[i] === "" ? raw : patch(raw, true),
+    );
+    return original.slice(0, original.indexOf("[") + 1) + members.join(",") + original.slice(original.lastIndexOf("]"));
+  }
+  return original
+    .split("\n")
+    .map((line) => (line.trim() ? patch(line, false) : line))
+    .join("\n");
 }
 
 export function bulkQuestions() {
