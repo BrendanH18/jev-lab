@@ -112,8 +112,8 @@ export function parseBuildState(text, loadedScalar) {
   return parseUniqueJson(text);
 }
 
-export function formatBuildState(text) {
-  if (typeof text !== "string" || !/^[[{]/.test(text.trim())) {
+export function formatBuildState(text, loadedScalar) {
+  if (text === loadedScalar || typeof text !== "string" || !/^[[{]/.test(text.trim())) {
     return { text, message: "This state is plain text; formatting leaves it unchanged." };
   }
   return { text: JSON.stringify(parseUniqueJson(text), null, 2), message: "Formatted the JSON state." };

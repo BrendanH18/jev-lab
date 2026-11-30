@@ -120,6 +120,17 @@ test("question items keep their identity until their row, position or expectatio
   );
 });
 
+test("a restored scalar and JSON with the same editor text have independent state views", () => {
+  const text = '{"shop":"Harbor"}';
+  let scalar = text;
+  const ctx = wbBuildQuestionsCtx({ stateText: () => text, loadedScalarState: () => scalar });
+  assert.equal(ctx.data.state.kind, "text");
+  scalar = undefined;
+  assert.deepEqual(ctx.data.state.value, { shop: "Harbor" });
+  scalar = text;
+  assert.equal(ctx.data.state.kind, "text");
+});
+
 test("question data: state kinds, pictures without bytes, answers, lint and limits", () => {
   const ctx = sampleBuildQuestionsCtx();
   assert.equal(ctx.data.state.kind, "object");

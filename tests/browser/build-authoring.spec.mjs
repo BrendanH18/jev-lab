@@ -16,7 +16,7 @@ test.afterAll(async () => {
   await app?.close();
 });
 
-async function restoreDraft(page, state) {
+async function chooseDraft(page, state) {
   const draft = {
     format: "jev-build-draft",
     version: 1,
@@ -31,6 +31,10 @@ async function restoreDraft(page, state) {
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(draft)),
   });
+}
+
+async function restoreDraft(page, state) {
+  await chooseDraft(page, state);
   await page.getByRole("button", { name: "Accept Build draft" }).click();
   await expect(page.getByRole("textbox", { name: "Request state" })).toHaveValue(String(state));
 }
@@ -39,6 +43,7 @@ test("Build keeps scalar state types when restoring and downloading a draft", as
   await page.goto(`${app.base}/workbench#build`);
   for (const state of [false, 42, "42", '{"message":"hello"}', "[1,2]"]) {
     await restoreDraft(page, state);
+    await page.getByRole("button", { name: "Format JSON", exact: true }).click();
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download Build draft" }).click();
     const stream = await (await downloading).createReadStream();
@@ -54,6 +59,19 @@ test("Build keeps scalar state types when restoring and downloading a draft", as
   const withPicture = JSON.parse(await page.getByRole("textbox", { name: "Request state" }).inputValue());
   expect(withPicture.text).toBe(false);
   expect(withPicture.photo).toMatch(/^photo-/);
+});
+
+test("Build rejects a draft with null state before offering to replace the request", async ({ page }) => {
+  await page.goto(`${app.base}/workbench#build`);
+  const editor = page.getByRole("textbox", { name: "Request state" });
+  await editor.fill("Keep this request");
+  const validated = page.waitForResponse("**/api/workbench/draft/validate");
+  await chooseDraft(page, null);
+  const response = await validated;
+  expect(response.status()).toBe(400);
+  expect(await response.json()).toMatchObject({ error: "state is required" });
+  await expect(page.getByRole("button", { name: "Accept Build draft" })).toHaveCount(0);
+  await expect(editor).toHaveValue("Keep this request");
 });
 
 test("structured instruction errors block a run and inline renames keep human expectations", async ({ page }) => {

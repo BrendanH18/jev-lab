@@ -105,9 +105,19 @@ class ValidateCliTests(unittest.TestCase):
         self.assertEqual(code, 2, output)
         self.assertIn("Update the Jev alias and input price tables for: jev-2.0.0, jev-nightly", output)
         self.assertIn("0 live calls", output)
-        self.assertIn("jev-nightly", report["stopped"])
+        self.assertEqual(report["stopped"], "Update the Jev alias and input price tables for: jev-2.0.0, jev-nightly")
         self.assertEqual(report["validation"], {"matched": 0, "missed": 0, "incomplete": 1})
         self.assertEqual(report["usage"], {"live_calls": 0, "input_tokens": 0, "spent_usd": 0})
+
+    def test_aborted_strict_report_records_reason_and_propagates_failure(self):
+        for error, reason in [(KeyboardInterrupt(), "KeyboardInterrupt"), (KeyError("answers"), "KeyError: 'answers'")]:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "report.json"
+                with patch.object(validate, "run", side_effect=error), self.assertRaises(type(error)):
+                    self.cli("--strict", "--out", str(path))
+                report = json.loads(path.read_text())
+                self.assertEqual(report["stopped"], reason)
+                self.assertEqual(report["validation"]["incomplete"], 1)
 
     def test_strict_uses_the_response_to_verify_alias_targets(self):
         for answered, reason in [
@@ -129,12 +139,17 @@ class ValidateCliTests(unittest.TestCase):
         self.assertEqual(code, 0, output)
 
     def test_strict_fails_on_a_mismatched_example_and_keeps_the_report(self):
+        calls = 0
+
         def pick(state, questions):
+            nonlocal calls
+            calls += 1
             return {"department": "technical"} if isinstance(state, str) else passing_picks(state, questions)
 
         code, output = self.cli(picker=pick)
         self.assertEqual(code, 0, output)
         self.assertNotIn("Strict validation", output)
+        calls = 0
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"
             code, output = self.cli("--strict", "--out", str(path), picker=pick)
@@ -144,8 +159,10 @@ class ValidateCliTests(unittest.TestCase):
             self.assertEqual(report["examples"]["failed"], 1)
             self.assertEqual(report["models"]["answered_by"], ["jev-1.14.0"])
             self.assertEqual(report["validation"], {"matched": 7, "missed": 1, "incomplete": 0})
-            self.assertGreater(report["usage"]["spent_usd"], 0)
-            self.assertEqual(report["usage"]["input_tokens"], 1000 * report["usage"]["live_calls"])
+            self.assertGreater(calls, 1)
+            self.assertEqual(report["usage"]["live_calls"], calls)
+            self.assertEqual(report["usage"]["input_tokens"], 1000 * calls)
+            self.assertAlmostEqual(report["usage"]["spent_usd"], calls * 1000 * 0.042 / 1_000_000, places=12)
 
     def test_strict_marks_a_missing_workbench_answer_incomplete(self):
         code, output = self.cli(

@@ -565,6 +565,10 @@ def main(argv: list[str] | None = None) -> int:
         out["stopped"] = str(err)
         print("\nStopped: %s" % err)
         return 2
+    except (Exception, KeyboardInterrupt) as err:
+        validation.incomplete += 1
+        out["stopped"] = f"{type(err).__name__}: {err}" if str(err) else type(err).__name__
+        raise
     finally:
         if isinstance(client, StrictClient):
             answered_by = sorted(client.answered_by)

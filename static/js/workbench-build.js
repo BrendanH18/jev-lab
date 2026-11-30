@@ -359,7 +359,7 @@ export function applyBuildQuestions(questions) {
 
 function formatBuildStateText() {
   try {
-    const formatted = formatBuildState(W.stateText);
+    const formatted = formatBuildState(W.stateText, W.loadedScalarState);
     W.stateText = formatted.text;
     markBuildEdited();
     render();
@@ -411,6 +411,7 @@ function buildLabContexts() {
       rows: () => W.questions,
       expect: () => W.expect,
       stateText: () => W.stateText,
+      loadedScalarState: () => W.loadedScalarState,
       images: () => W.images,
       result: () => W.result,
       stale: () => buildResultStale(),

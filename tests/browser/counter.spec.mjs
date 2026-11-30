@@ -37,6 +37,7 @@ test.afterAll(async () => {
 
 for (const width of [390, 1280]) {
   test(`a sent handoff remains final after replay at ${width}px`, async ({ page }) => {
+    await page.clock.install();
     const decides = [];
     page.on("request", (req) => {
       if (req.url().endsWith("/api/counter/decide")) decides.push(req);
@@ -56,6 +57,7 @@ for (const width of [390, 1280]) {
     await expect(restart).toBeFocused();
     await expect(input).toBeDisabled();
     await expect(page.locator("#compose-hint")).toContainText("was handed to a person");
+    await page.clock.runFor(250); // the policy replay debounce is 120 ms
     expect(decides).toHaveLength(0);
     const slider = page.getByRole("slider", { name: "Ask for a person" });
     await slider.press("End");
@@ -66,6 +68,7 @@ for (const width of [390, 1280]) {
     await expect(input).toBeFocused();
     await expect(input).toBeEnabled();
     await expect(page.locator("#chat .chat-turn")).toHaveCount(0);
+    expect(decides).toHaveLength(1);
   });
 }
 
@@ -87,11 +90,15 @@ test("Counter preserves the draft selection through policy replay", async ({ pag
     await resume;
     await route.continue();
   });
+  await input.focus();
+  await input.evaluate((el) => el.setSelectionRange(5, 10));
   const replay = page.waitForRequest("**/api/counter/decide");
   await slider.press("ArrowLeft");
   await replay;
+  await expect(slider).toBeFocused();
+  await expect(input).toHaveJSProperty("selectionStart", 5);
+  await expect(input).toHaveJSProperty("selectionEnd", 10);
   await input.focus();
-  await input.evaluate((el) => el.setSelectionRange(5, 10));
   const completed = page.waitForResponse("**/api/counter/decide");
   release();
   await completed;

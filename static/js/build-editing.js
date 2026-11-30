@@ -11,10 +11,10 @@ export function uniqueQuestionId(rows, preferred = "question") {
 }
 
 export function duplicateQuestionRow(row, rows) {
-  return {
-    ...JSON.parse(JSON.stringify(row)),
-    id: uniqueQuestionId(rows, `${String(row.id || "question").trim()}_copy`),
-  };
+  const copy = JSON.parse(JSON.stringify(row));
+  delete copy.pendingRename;
+  copy.id = uniqueQuestionId(rows, `${String(row.id || "question").trim()}_copy`);
+  return copy;
 }
 
 export function moveEditorEntry(entries, index, direction) {
