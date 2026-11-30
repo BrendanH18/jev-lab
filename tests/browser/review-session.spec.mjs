@@ -99,12 +99,26 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   await urgentLabel(auditRow(page)).selectOption("yes");
   await expect(refundLabel(auditRow(page))).toHaveValue("");
 
+  const expectSavedEdits = async () => {
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download Review session", exact: true }).click();
+    const saved = JSON.parse(await readFile(await (await downloading).path(), "utf8"));
+    expect(saved.edits).toHaveLength(2);
+    expect(saved.edits).toEqual(
+      expect.arrayContaining([
+        { line: 1, labels: { urgent: false } },
+        { line: Number(sampledLine.split(" ")[1]), labels: { urgent: true } },
+      ]),
+    );
+  };
+
   // A declined source replacement must leave the edited queue downloadable.
   const choosing = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Choose file", exact: true }).click();
   page.once("dialog", (dialog) => dialog.dismiss());
   await (await choosing).setFiles({ name: "other.jsonl", mimeType: "text/plain", buffer: Buffer.from("other") });
   await expect(page.getByRole("textbox", { name: `Gate decisions for ${id}` })).toHaveValue(decisions);
+  await expectSavedEdits();
 
   const invalid = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Choose file", exact: true }).click();
@@ -113,6 +127,16 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   await expect(page.getByText(/Kept the current queue\. Line 1/)).toBeVisible();
   await expect(page.getByRole("textbox", { name: `Gate decisions for ${id}` })).toHaveValue(decisions);
   await expect(urgentLabel(reviewRow(page))).toHaveValue("no");
+  await expectSavedEdits();
+
+  for (const contents of ["", "  \r\n\t"]) {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Choose file", exact: true }).click();
+    await (await chooser).setFiles({ name: "empty.jsonl", mimeType: "text/plain", buffer: Buffer.from(contents) });
+    await expect(page.getByText(/The decisions file is empty/).last()).toBeVisible();
+    await expect(page.getByRole("textbox", { name: `Gate decisions for ${id}` })).toHaveValue(decisions);
+    await expectSavedEdits();
+  }
 
   // The spreadsheet reviewer independently enters the same refund label as the gate.
   const labeling = page.waitForEvent("download");

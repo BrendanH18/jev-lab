@@ -203,12 +203,14 @@ async function readQueue(id, file) {
   const audit = Number(q.audit || 0);
   if (!Number.isInteger(audit) || audit < 0 || audit > 200)
     return toast("Audit a whole number of rows, from 0 to 200", "error");
-  if (!replaceQueue(q)) return;
   const original = q.text;
   q.busy = true;
   render();
   try {
     const text = file ? await file.text() : original;
+    if (W.bulk.checkRuns[id]?.queue !== q || q.text !== original) return;
+    if (!text.trim()) return toast("The decisions file is empty. Choose a file with one decision per line.", "error");
+    if (!replaceQueue(q)) return;
     const report = await api("/api/workbench/checks/decisions", { id, text, audit });
     if (W.bulk.checkRuns[id]?.queue !== q || q.text !== original) return;
     if (q.report && report.counts.decisions === 0 && report.problems_total > 0) {
