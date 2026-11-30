@@ -1,5 +1,5 @@
 // Bulk's CSV import (jev/csvimport.py) and dataset health (jev/health.py).
-import { $, api, debounce, h, handleError, icon, mount, num, toast } from "./common.js";
+import { $, $$, api, debounce, h, handleError, icon, mount, num, toast } from "./common.js";
 import { W } from "./workbench-state.js";
 import { healthContext, rowLineFor, rowsText, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { render } from "./workbench.js";
@@ -12,6 +12,31 @@ const LABELABLE = new Set(["choice", "noul", "score"]);
 const CSV_USES = { state: "Model reads it", skip: "Skip" };
 
 const importQuestions = () => bulkQuestions() || {};
+let fileRead = null;
+let previewOpen = false;
+
+function fileCaption() {
+  return fileRead && !fileRead.failed ? `Reading ${fileRead.name}…` : W.bulk.csv.file;
+}
+
+function showFileCaption() {
+  const caption = $("#csv-filename");
+  if (caption) caption.textContent = fileCaption();
+}
+
+function refreshImportResult() {
+  const el = $("#csv-result");
+  if (!el) return;
+  const preview = $("details", el);
+  if (preview) previewOpen = preview.open;
+  const active = el.contains(document.activeElement) ? document.activeElement : null;
+  mount(el, renderImportResult());
+  if (active?.matches("select[data-column]")) {
+    $$("select[data-column]", el)
+      .find((s) => s.dataset.column === active.dataset.column)
+      ?.focus({ preventScroll: true });
+  } else if (active?.matches("summary")) $("summary", el)?.focus({ preventScroll: true });
+}
 
 // Until the latest conversion is back, the rows on screen may not match the text, the uses, or the questions.
 // It also outdates any conversion in flight, so only the newest one can clear `pending`.
@@ -24,6 +49,7 @@ function importPending() {
 
 async function reimport() {
   const c = W.bulk.csv;
+  if (fileRead) return;
   importPending();
   const seq = c.seq;
   const questions = importQuestions();
@@ -47,24 +73,43 @@ async function reimport() {
     }
   }
   c.pending = false;
-  const el = $("#csv-result");
-  if (el) mount(el, renderImportResult());
+  refreshImportResult();
 }
-const reimportSoon = debounce(reimport, 300);
+function reimportIfCurrent(seq) {
+  if (seq === W.bulk.csv.seq) reimport();
+}
+const reimportSoon = debounce(reimportIfCurrent, 300);
 
 function readCsvFile(file) {
   const c = W.bulk.csv;
   if (!file) return;
   const reader = new FileReader();
+  const read = { name: file.name, failed: false };
+  fileRead = read;
+  c.error = null;
+  importPending();
+  showFileCaption();
+  refreshImportResult();
   reader.onload = () => {
+    if (fileRead !== read) return;
+    fileRead = null;
     c.text = String(reader.result || "");
     c.file = file.name;
     c.columns = {};
     const box = $("#csv-text");
     if (box) box.value = c.text;
+    showFileCaption();
     reimport();
   };
-  reader.onerror = () => toast(`Could not read ${file.name}`, "error");
+  reader.onerror = () => {
+    if (fileRead !== read) return;
+    // Keep the old source blocked until the user supplies a file or edits the displayed CSV.
+    read.failed = true;
+    c.pending = false;
+    c.error = `Could not read ${file.name}. Choose a file again or edit the CSV text.`;
+    showFileCaption();
+    refreshImportResult();
+  };
   reader.readAsText(file);
 }
 
@@ -93,15 +138,17 @@ export function renderImport() {
     c.text,
   );
   text.addEventListener("input", () => {
+    fileRead = null;
     c.text = text.value;
     c.file = "";
+    showFileCaption();
     importPending();
-    reimportSoon();
+    reimportSoon(c.seq);
   });
   // The questions to run changed since the last check (another source, or edited Build questions): check again.
-  if (c.text.trim() && c.qkey !== JSON.stringify(importQuestions())) {
+  if (!fileRead && c.text.trim() && c.qkey !== JSON.stringify(importQuestions())) {
     importPending();
-    setTimeout(reimport);
+    setTimeout(reimportIfCurrent, 0, c.seq);
   }
   return h(
     "div",
@@ -140,7 +187,7 @@ export function renderImport() {
         { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
         h("button", { class: "btn sm", onclick: () => file.click() }, "Choose a file…"),
         file,
-        c.file ? h("span", { class: "faint", style: { fontSize: "12px" } }, c.file) : null,
+        h("span", { class: "faint", id: "csv-filename", role: "status", style: { fontSize: "12px" } }, fileCaption()),
       ),
       text,
       h("div", { id: "csv-result" }, renderImportResult()),
@@ -166,22 +213,21 @@ function renderImportResult() {
     .filter(([, q]) => LABELABLE.has(q.type))
     .map(([id]) => id);
   const useSelect = (col) => {
+    const use = (c.pending || c.error) && Object.hasOwn(c.columns, col.name) ? c.columns[col.name] : col.use;
     const sel = h(
       "select",
-      { class: "input", "aria-label": `Use for column ${col.name}` },
-      Object.entries(CSV_USES).map(([v, label]) => h("option", { value: v, selected: col.use === v }, label)),
-      labelable.map((q) => h("option", { value: `label:${q}`, selected: col.use === `label:${q}` }, `Label for ${q}`)),
+      { class: "input", "data-column": col.name, "aria-label": `Use for column ${col.name}`, disabled: !!fileRead },
+      Object.entries(CSV_USES).map(([v, label]) => h("option", { value: v, selected: use === v }, label)),
+      labelable.map((q) => h("option", { value: `label:${q}`, selected: use === `label:${q}` }, `Label for ${q}`)),
     );
     sel.addEventListener("change", () => {
-      importPending();
       // One column per question's label: choosing it here takes it from a column that had it.
-      const columns = Object.fromEntries(
-        r.columns.map((x) => [
-          x.name,
-          x.use === sel.value && sel.value.startsWith("label:") ? "skip" : (c.columns[x.name] ?? x.use),
-        ]),
+      c.columns = Object.fromEntries(
+        $$("#csv-result select[data-column]").map((picker) => {
+          if (picker !== sel && sel.value.startsWith("label:") && picker.value === sel.value) picker.value = "skip";
+          return [picker.dataset.column, picker.value];
+        }),
       );
-      c.columns = { ...columns, [col.name]: sel.value };
       reimport();
     });
     return sel;
@@ -292,7 +338,7 @@ function renderImportResult() {
     n
       ? h(
           "details",
-          {},
+          { open: previewOpen },
           h("summary", { class: "faint", style: { fontSize: "12px" } }, `Preview the first ${Math.min(3, n)} rows`),
           h(
             "div",
