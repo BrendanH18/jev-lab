@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import sys
@@ -100,7 +101,8 @@ dispatch_world = World()
 autopilot = Autopilot(client)
 games = Games(client)
 SESSION_TOKEN = security.new_token()
-_approved_lock = threading.Lock()
+_approved_lock = threading.RLock()
+_dispatch_generation = security.new_token()
 _approved_plans: dict = {}
 
 
@@ -309,39 +311,36 @@ def _action_key(tool, exec_args) -> str:
     return json.dumps({"tool": tool, "args": args}, sort_keys=True, separators=(",", ":"))
 
 
-def _remember_plan(plan: dict) -> None:
-    if plan.get("decision") not in ("execute", "confirm") or plan.get("tool") in (None, "none"):
-        return
-    key = _action_key(plan["tool"], plan.get("exec_args") or {})
-    with _approved_lock:
-        _approved_plans[key] = plan
+def _dispatch_editor(body: dict) -> str:
+    editor = body.get("editor", "default")
+    if not isinstance(editor, str) or not 1 <= len(editor) <= 100:
+        raise BadRequest("Invalid Dispatch editor.")
+    return editor
 
 
-def _take_plan(tool, exec_args):
-    key = _action_key(tool, exec_args)
-    with _approved_lock:
-        return key, _approved_plans.pop(key, None)
+def _current_preview(body: dict) -> tuple[str, dict]:
+    _require_current_dispatch(body.get("generation"))
+    editor = _dispatch_editor(body)
+    preview = _approved_plans.get(editor)
+    if not preview or preview["id"] != body.get("preview") or "plan" not in preview:
+        raise BadRequest("This action was not approved by the current preview. Run the command again.")
+    return editor, preview
 
 
-def _restore_plan(key, plan) -> None:
-    with _approved_lock:
-        _approved_plans.setdefault(key, plan)
-
-
-def _run_approved(tool, exec_args):
-    if not isinstance(tool, str) or not isinstance(exec_args, dict):
-        raise BadRequest("tool and exec_args are required")
-    key, plan = _take_plan(tool, exec_args)
-    if plan is None:
-        raise BadRequest("This action was not approved by a plan from this server. Run the command again.")
-    try:
-        reason = dispatch.recheck(plan, dispatch_world)
-        if reason:
-            raise BadRequest(reason)
-        return dispatch_world.execute(plan["tool"], plan["exec_args"], {"via": "dispatch"})
-    except Exception:
-        _restore_plan(key, plan)
-        raise
+def _run_approved(editor: str, plan: dict, tool, exec_args):
+    if (
+        plan["decision"] not in ("execute", "confirm")
+        or not isinstance(tool, str)
+        or not isinstance(exec_args, dict)
+        or _action_key(tool, exec_args) != _action_key(plan["tool"], plan["exec_args"])
+    ):
+        raise BadRequest("This action was not approved by the current preview. Run the command again.")
+    reason = dispatch.recheck(plan, dispatch_world)
+    if reason:
+        raise BadRequest(reason)
+    entry = dispatch_world.execute(plan["tool"], plan["exec_args"], {"via": "dispatch"})
+    del _approved_plans[editor]
+    return entry
 
 
 def _dispatch_plan(text, answers, override=None):
@@ -349,36 +348,70 @@ def _dispatch_plan(text, answers, override=None):
     return cands, dispatch.plan(answers, cands, dispatch_world, "command", text, override=override)
 
 
+def _require_current_dispatch(generation: str | None) -> None:
+    if generation != _dispatch_generation:
+        raise BadRequest("The world was reset. Run the command again.")
+
+
 def api_dispatch(body):
     text = (body.get("text") or "").strip()[:1000]
     if not text:
         raise BadRequest("text is required")
     cands = dispatch.candidates(text)
-    result = client.system_one(
-        dispatch.state_for_command(text), dispatch.questions(dispatch_world.state, cands, source="command")
-    )
-    _, plan = _dispatch_plan(text, result.answers)
-    _remember_plan(plan)
-    out = {"meta": result.meta(), "trace": result.trace(), "answers": result.answers, "candidates": cands, "plan": plan}
-    if body.get("execute") and plan["decision"] == "execute":
-        out["executed"] = _run_approved(plan["tool"], plan["exec_args"])
-        out["world"] = dispatch_world.snapshot()
-    return out
+    editor = _dispatch_editor(body)
+    preview = {"id": security.new_token(), "text": text}
+    with _approved_lock:
+        _approved_plans.pop(editor, None)
+        if len(_approved_plans) >= 256:
+            del _approved_plans[next(iter(_approved_plans))]
+        _approved_plans[editor] = preview
+        generation = _dispatch_generation
+        questions = dispatch.questions(dispatch_world.state, cands, source="command")
+    try:
+        result = client.system_one(dispatch.state_for_command(text), questions)
+    except Exception:
+        with _approved_lock:
+            if _approved_plans.get(editor) is preview:
+                del _approved_plans[editor]
+        raise
+    with _approved_lock:
+        _require_current_dispatch(generation)
+        if _approved_plans.get(editor) is not preview:
+            raise BadRequest("This command was replaced by a newer one.")
+        _, plan = _dispatch_plan(text, result.answers)
+        preview.update(answers=result.answers, plan=plan)
+        out = {
+            "meta": result.meta(),
+            "trace": result.trace(),
+            "answers": result.answers,
+            "candidates": cands,
+            "plan": plan,
+            "generation": generation,
+            "preview": preview["id"],
+        }
+        if body.get("execute") and plan["decision"] == "execute":
+            out["executed"] = _run_approved(editor, plan, plan["tool"], plan["exec_args"])
+            out["world"] = dispatch_world.snapshot()
+        return out
 
 
 def api_dispatch_replan(body):
     """Re-plan from answers Jev already gave (e.g. after the user picks a clarification). No Jev call."""
-    _, plan = _dispatch_plan(body["text"], body["answers"], body.get("override"))
-    _remember_plan(plan)
-    return {"plan": plan}
+    with _approved_lock:
+        _, preview = _current_preview(body)
+        _, plan = _dispatch_plan(preview["text"], preview["answers"], body.get("override"))
+        preview.update(id=security.new_token(), plan=plan)
+        return {"plan": plan, "preview": preview["id"]}
 
 
 def api_dispatch_execute(body):
-    try:
-        entry = _run_approved(body.get("tool"), body.get("exec_args"))
-    except (KeyError, ValueError) as err:
-        raise BadRequest(str(err))
-    return {"executed": entry, "world": dispatch_world.snapshot()}
+    with _approved_lock:
+        editor, preview = _current_preview(body)
+        try:
+            entry = _run_approved(editor, preview["plan"], body.get("tool"), body.get("exec_args"))
+        except (KeyError, ValueError) as err:
+            raise BadRequest(str(err))
+        return {"executed": entry, "world": dispatch_world.snapshot()}
 
 
 def api_dispatch_world(_body):
@@ -386,10 +419,12 @@ def api_dispatch_world(_body):
 
 
 def api_dispatch_reset(_body):
-    dispatch_world.reset()
+    global _dispatch_generation
     with _approved_lock:
+        _dispatch_generation = security.new_token()
+        dispatch_world.reset()
         _approved_plans.clear()
-    return dispatch_world.snapshot()
+        return dispatch_world.snapshot()
 
 
 def _autopilot_worlds():
@@ -511,22 +546,34 @@ def api_find(body):
     text = body.get("text")
     if text in (None, ""):
         text = find.load_sample()
-    queries = body.get("queries") or []
+    elif not isinstance(text, str):
+        raise BadRequest("Document text must be a string.")
+    queries = body.get("queries", [])
     if isinstance(queries, str):
         queries = [queries]
+    if not isinstance(queries, list) or not all(isinstance(q, str) for q in queries):
+        raise BadRequest("Queries must be a string or a list of strings.")
     try:
-        return find.search(client, str(text), [str(q) for q in queries])
+        return find.search(client, text, queries)
     except ValueError as err:
         raise BadRequest(str(err))
 
 
 def api_play_new(body):
-    return games.new(body.get("seed"))
+    seed = body.get("seed")
+    if isinstance(seed, bool) or (seed is not None and not isinstance(seed, (int, float, str))):
+        raise BadRequest("Game seed must be a number or text.")
+    if isinstance(seed, float) and not math.isfinite(seed):
+        raise BadRequest("Game seed must be finite.")
+    return games.new(seed)
 
 
 def api_play_ask(body):
+    text = body.get("text", "")
+    if not isinstance(text, str):
+        raise BadRequest("The question must be text.")
     try:
-        return games.ask(str(body.get("id", "")), body.get("text", ""), body.get("expected_turn"))
+        return games.ask(str(body.get("id", "")), text, body.get("expected_turn"))
     except KeyError:
         raise BadRequest("Unknown game; start a new one.")
     except ValueError as err:

@@ -43,6 +43,13 @@ export function renderTests() {
   const query = W.testSearch || "";
   const shown = new Set(shownTests().map((item) => item.id));
   const selected = new Set(testView.selected);
+  function changeSelection(ids) {
+    const next = selectedTestIds(W.items, ids);
+    if (next.length === selected.size && next.every((id) => selected.has(id))) return;
+    testView.previousSelection = [...testView.selected];
+    testView.selected = next;
+    render();
+  }
   const search = h("input", {
     class: "input",
     type: "search",
@@ -64,10 +71,12 @@ export function renderTests() {
         "select",
         {
           class: "input sm",
+          id: `saved-test-filter-${field}`,
           "aria-label": label,
           onchange: (event) => {
             testView[field] = event.target.value;
             render();
+            event.target.ownerDocument?.getElementById(`saved-test-filter-${field}`)?.focus();
           },
         },
         options.map(([value, text]) => h("option", { value, selected: testView[field] === value }, text)),
@@ -266,6 +275,7 @@ export function renderTests() {
             ["text", "Plain text"],
             ["object", "JSON object"],
             ["array", "JSON array"],
+            ["scalar", "JSON number, boolean, or null"],
           ]),
           filter("Test expectation coverage", "coverage", [
             ["all", "Any coverage"],
@@ -419,9 +429,7 @@ export function renderTests() {
                   id: "saved-test-replace-visible",
                   disabled: busy || !shown.size,
                   onclick: () => {
-                    testView.previousSelection = [...testView.selected];
-                    testView.selected = shownTests().map((item) => item.id);
-                    render();
+                    changeSelection(shownTests().map((item) => item.id));
                   },
                 },
                 "Replace selection with visible",
@@ -438,13 +446,13 @@ export function renderTests() {
                     id: `saved-test-select-visible-${status}`,
                     disabled: busy || !shownTests().some((item) => testResultStatus(byId.get(item.id)) === status),
                     onclick: () => {
-                      testView.previousSelection = [...testView.selected];
-                      testView.selected = selectVisibleTests(
-                        W.items,
-                        testView.selected,
-                        shownTests().filter((item) => testResultStatus(byId.get(item.id)) === status),
+                      changeSelection(
+                        selectVisibleTests(
+                          W.items,
+                          testView.selected,
+                          shownTests().filter((item) => testResultStatus(byId.get(item.id)) === status),
+                        ),
                       );
-                      render();
                     },
                   },
                   label,
@@ -629,9 +637,7 @@ export function renderTests() {
                         render();
                         return;
                       }
-                      testView.previousSelection = [...testView.selected];
-                      testView.selected = applySuiteIds(W.items, testView.selected, current, mode);
-                      render();
+                      changeSelection(applySuiteIds(W.items, testView.selected, current, mode));
                     },
                   },
                   label,
@@ -676,9 +682,7 @@ export function renderTests() {
                   if (testView.busy) return;
                   const next = firstVisibleSuiteIds(W.items, testView.selected, shownTests(), testView.firstCount);
                   if (!next) return;
-                  testView.previousSelection = [...testView.selected];
-                  testView.selected = next;
-                  render();
+                  changeSelection(next);
                 },
               },
               "Add first N visible to selection",
@@ -700,9 +704,7 @@ export function renderTests() {
               id: "saved-test-select-visible",
               disabled: busy || !shown.size,
               onclick: () => {
-                testView.previousSelection = [...testView.selected];
-                testView.selected = selectVisibleTests(W.items, testView.selected, shownTests());
-                render();
+                changeSelection(selectVisibleTests(W.items, testView.selected, shownTests()));
               },
             },
             "Select visible",
@@ -714,9 +716,7 @@ export function renderTests() {
               id: "saved-test-deselect-visible",
               disabled: busy || !shown.size,
               onclick: () => {
-                testView.previousSelection = [...testView.selected];
-                testView.selected = deselectVisibleTests(W.items, testView.selected, shownTests());
-                render();
+                changeSelection(deselectVisibleTests(W.items, testView.selected, shownTests()));
               },
             },
             "Deselect visible",
@@ -728,9 +728,7 @@ export function renderTests() {
               id: "saved-test-invert-visible",
               disabled: busy || !shown.size,
               onclick: () => {
-                testView.previousSelection = [...testView.selected];
-                testView.selected = invertVisibleTests(W.items, testView.selected, shownTests());
-                render();
+                changeSelection(invertVisibleTests(W.items, testView.selected, shownTests()));
               },
             },
             "Invert visible selection",
@@ -741,9 +739,7 @@ export function renderTests() {
               class: "btn sm",
               disabled: busy || !failed.length,
               onclick: () => {
-                testView.previousSelection = [...testView.selected];
-                testView.selected = selectedTestIds(W.items, [...testView.selected, ...unsuccessfulTestIds()]);
-                render();
+                changeSelection([...testView.selected, ...unsuccessfulTestIds()]);
               },
             },
             "Select failed / errors",
@@ -754,9 +750,7 @@ export function renderTests() {
               class: "btn sm",
               disabled: busy || !unrun.length,
               onclick: () => {
-                testView.previousSelection = [...testView.selected];
-                testView.selected = selectedTestIds(W.items, [...testView.selected, ...unrun]);
-                render();
+                changeSelection([...testView.selected, ...unrun]);
               },
             },
             "Select not run",
@@ -767,9 +761,7 @@ export function renderTests() {
               class: "btn sm",
               disabled: busy || !passed.length,
               onclick: () => {
-                testView.previousSelection = [...testView.selected];
-                testView.selected = selectedTestIds(W.items, [...testView.selected, ...passed]);
-                render();
+                changeSelection([...testView.selected, ...passed]);
               },
             },
             "Select passed",
@@ -780,9 +772,7 @@ export function renderTests() {
               class: "btn sm ghost",
               disabled: busy || !selected.size,
               onclick: () => {
-                testView.previousSelection = [...testView.selected];
-                testView.selected = [];
-                render();
+                changeSelection([]);
               },
             },
             "Clear selection",
@@ -935,13 +925,20 @@ export function renderTests() {
                   type: "checkbox",
                   checked: selected.has(it.id),
                   disabled: busy,
+                  id: `saved-test-checkbox-${it.id}`,
                   "aria-label": `Select test ${it.name || it.id}`,
                   onchange: (event) => {
-                    testView.previousSelection = [...testView.selected];
-                    testView.selected = event.target.checked
-                      ? selectedTestIds(W.items, [...testView.selected, it.id])
-                      : testView.selected.filter((id) => id !== it.id);
-                    render();
+                    const index = shownTests().findIndex((item) => item.id === it.id);
+                    changeSelection(
+                      event.target.checked
+                        ? [...testView.selected, it.id]
+                        : testView.selected.filter((id) => id !== it.id),
+                    );
+                    const remaining = shownTests();
+                    const next =
+                      remaining.find((item) => item.id === it.id) || remaining[Math.min(index, remaining.length - 1)];
+                    const target = next ? `saved-test-checkbox-${next.id}` : "saved-test-filter-selection";
+                    event.target.ownerDocument.getElementById(target)?.focus();
                   },
                 }),
                 h(
@@ -998,7 +995,15 @@ export function renderTests() {
                 h(
                   "div",
                   { style: { display: "flex", gap: "6px" } },
-                  h("button", { class: "btn sm", onclick: () => openItem(it) }, "Open"),
+                  h(
+                    "button",
+                    {
+                      class: "btn sm",
+                      "aria-label": `Open ${it.name || it.id} in Build`,
+                      onclick: () => openItem(it),
+                    },
+                    "Open",
+                  ),
                   h(
                     "button",
                     {

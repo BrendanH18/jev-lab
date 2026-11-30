@@ -13,6 +13,7 @@ the rating against itself.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
 from .client import JevClient, choice, chosen, noul, ranked, score
@@ -217,10 +218,10 @@ def clean_review(raw: Any) -> dict:
     if not isinstance(raw, dict):
         raise ValueError("review must be an object with stars, channel, and text.")
     stars = raw.get("stars")
-    if isinstance(stars, bool) or not isinstance(stars, (int, float)) or stars != int(stars) or not 1 <= stars <= 5:
+    if isinstance(stars, bool) or not isinstance(stars, (int, float)) or not 1 <= stars <= 5 or stars != int(stars):
         raise ValueError("stars must be a whole number from 1 to 5.")
     channel = raw.get("channel")
-    if channel not in CHANNELS:
+    if not isinstance(channel, str) or channel not in CHANNELS:
         raise ValueError("channel must be one of: %s." % ", ".join(CHANNELS))
     text = raw.get("text")
     if not isinstance(text, str) or not text.strip():
@@ -250,8 +251,18 @@ def check_answers(answers: Any) -> Dict[str, dict]:
         if not isinstance(a, dict):
             raise ValueError("answers.%s is missing." % qid)
         if q["type"] == "choice":
-            if a.get("choice") not in TOPICS or not isinstance(a.get("probabilities", {}), dict):
+            topic = a.get("choice")
+            probabilities = a.get("probabilities", {})
+            if not isinstance(topic, str) or topic not in TOPICS or not isinstance(probabilities, dict):
                 raise ValueError("answers.%s must choose one of: %s." % (qid, ", ".join(TOPICS)))
+            for name, prob in [(topic, a.get("confidence", 0)), *probabilities.items()]:
+                if (
+                    name not in TOPICS
+                    or isinstance(prob, bool)
+                    or not isinstance(prob, (int, float))
+                    or not 0 <= prob <= 1
+                ):
+                    raise ValueError("answers.topic must give known topics probabilities from 0 to 1.")
         else:
             field = "score" if q["type"] == "score" else "noul"
             value = a.get(field)
@@ -265,7 +276,9 @@ def _num(policy: Optional[dict], key: str) -> float:
     value = (policy or {}).get(key, DEFAULT_POLICY[key])
     try:
         value = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        value = DEFAULT_POLICY[key]
+    if not math.isfinite(value):
         value = DEFAULT_POLICY[key]
     if key == "p1_at":  # P1 is never below P2, so a P1 review always reaches the P2 cut that gets a reply
         value = max(value, _num(policy, "p2_at"))

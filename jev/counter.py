@@ -143,8 +143,14 @@ def check_answers(raw: Any) -> list:
             if not isinstance(a, dict):
                 raise ValueError("Missing answer: " + key)
             if key == "intent":
+                intent = a.get("choice")
                 probs = a.get("probabilities")
-                if a.get("choice") not in INTENTS or not isinstance(probs, dict) or set(probs) != set(INTENTS):
+                if (
+                    not isinstance(intent, str)
+                    or intent not in INTENTS
+                    or not isinstance(probs, dict)
+                    or set(probs) != set(INTENTS)
+                ):
                     raise ValueError("intent must choose a known intent and include its probabilities.")
                 values, top = list(probs.values()), 1
             else:

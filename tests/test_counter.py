@@ -144,6 +144,7 @@ class RouteTests(unittest.TestCase):
         bad = [None, {}, [None], [{}], [answers()] * 21]
         for key, value in (
             ("intent", {"choice": "unknown"}),
+            ("intent", {"choice": [], "probabilities": {}}),
             ("frustration", {"score": 5}),
             ("resolved", {"noul": True}),
             ("missed", {"noul": float("nan")}),

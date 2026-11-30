@@ -3,7 +3,6 @@ import {
   api,
   barRow,
   callStats,
-  debounce,
   h,
   handleError,
   icon,
@@ -19,7 +18,9 @@ import {
 import { installLab } from "./lab/env.js";
 import { LAB } from "./lab/pages/dispatch.js";
 
-const S = { world: null, last: null, seq: 0, shown: 0, busy: false };
+const S = { world: null, last: null, pending: null, timer: null, busy: false };
+
+const editor = crypto.randomUUID();
 
 const TOOL_PREFIX = {
   refund_order: "refund.",
@@ -45,54 +46,98 @@ async function boot() {
 
   const input = $("#cmd");
   input.addEventListener("input", () => {
-    if ($("#live").checked && input.value.trim().length > 3) preview();
+    clearPreview();
+    input.setCustomValidity([...input.value.trim()].length > 1000 ? "Use 1,000 characters or fewer." : "");
+    if (input.validity.valid && $("#live").checked && input.value.trim().length > 3) {
+      S.timer = setTimeout(() => ask(input.value.trim(), false), 380);
+    }
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") run();
+    if (e.key === "Enter" && !e.isComposing) run();
   });
+  $("#live").addEventListener("change", () => {
+    if (!$("#live").checked) clearTimeout(S.timer);
+  });
+  $("#run-command").addEventListener("click", run);
   $("#reset").addEventListener("click", resetWorld);
+  syncControls();
   input.focus();
 }
 
+function syncControls() {
+  $("#run-command").disabled = S.busy || !$("#cmd").value.trim() || Boolean(S.last?.done);
+  $("#cmd").readOnly = S.busy;
+  $("#reset").disabled = S.busy;
+  for (const btn of document.querySelectorAll("#examples button, #read .decision button")) btn.disabled = S.busy;
+}
+
+function clearPreview() {
+  clearTimeout(S.timer);
+  S.pending = null;
+  S.last = null;
+  mount("#cmd-status");
+  mount("#read", h("div", { class: "empty" }, "Enter a command or pick an example to see its plan."));
+  syncControls();
+}
+
 async function resetWorld() {
-  S.world = await api("/api/dispatch/reset", {});
-  renderWorld();
-  toast("World reset");
+  if (S.busy) return;
+  S.busy = true;
+  clearPreview();
+  try {
+    S.world = await api("/api/dispatch/reset", {});
+    renderWorld();
+    toast("World reset");
+  } catch (e) {
+    handleError(e);
+  } finally {
+    S.busy = false;
+    syncControls();
+  }
 }
 
 function useExample(text) {
   const input = $("#cmd");
   input.value = text;
+  input.setCustomValidity("");
+  clearPreview();
   input.focus();
   ask(text, false);
 }
 
-const preview = debounce(() => ask($("#cmd").value.trim(), false), 380);
-
 async function ask(text, execute) {
-  if (!text) return null;
-  const seq = ++S.seq;
-  mount("#cmd-status", h("span", { class: "spin" }));
+  clearTimeout(S.timer);
+  if (!text || S.busy) return;
+  if (S.pending?.text === text) {
+    if (execute) S.pending.execute = true;
+    return;
+  }
+  const pending = { text, execute };
+  S.pending = pending;
+  mount("#cmd-status", h("span", { class: "spin" }), " Reading…");
   try {
-    const res = await api("/api/dispatch", { text, execute: false });
-    if (seq < S.shown) return null; // a newer response is already on screen
-    S.shown = seq;
+    const res = await api("/api/dispatch", { text, editor, execute: false });
+    if (pending !== S.pending) return;
     S.last = { text, res, plan: res.plan, override: null };
     renderRead();
-    if (execute) await maybeExecute();
-    return res;
+    if (pending.execute) await maybeExecute();
   } catch (e) {
-    handleError(e);
-    return null;
+    if (pending === S.pending) handleError(e);
   } finally {
-    if (seq === S.seq) mount("#cmd-status");
+    if (pending === S.pending) {
+      S.pending = null;
+      mount("#cmd-status");
+      syncControls();
+    }
   }
 }
 
 async function run() {
-  const text = $("#cmd").value.trim();
-  if (!text) return;
-  if (S.last && S.last.text === text) await maybeExecute();
+  const input = $("#cmd");
+  if (!input.reportValidity()) return;
+  const text = input.value.trim();
+  if (!text || S.busy || S.last?.done) return;
+  if (S.last?.text === text) await maybeExecute();
   else await ask(text, true);
 }
 
@@ -105,19 +150,35 @@ async function maybeExecute() {
 }
 
 async function execute(plan) {
+  if (S.busy || S.last?.plan !== plan || S.last.done) return;
+  S.busy = true;
+  syncControls();
   try {
-    const { executed, world } = await api("/api/dispatch/execute", { tool: plan.tool, exec_args: plan.exec_args });
+    const { executed, world } = await api("/api/dispatch/execute", {
+      tool: plan.tool,
+      exec_args: plan.exec_args,
+      editor,
+      preview: S.last.res.preview,
+      generation: S.last.res.generation,
+    });
     S.world = world;
     renderWorld(executed.kind);
     toast(`✓ ${executed.text}`);
     S.last.done = true;
     renderRead();
   } catch (e) {
+    if (e.status === 400) clearPreview();
     handleError(e);
+  } finally {
+    S.busy = false;
+    syncControls();
   }
 }
 
 async function replan(override) {
+  if (S.busy || !S.last) return;
+  S.busy = true;
+  syncControls();
   const merged = {
     tool: override.tool ?? S.last.override?.tool,
     args: { ...(S.last.override?.args || {}), ...(override.args || {}) },
@@ -125,17 +186,23 @@ async function replan(override) {
   if (override.tool) merged.args = {};
   const started = performance.now();
   try {
-    const { plan } = await api("/api/dispatch/replan", {
-      text: S.last.text,
-      answers: S.last.res.answers,
+    const { plan, preview } = await api("/api/dispatch/replan", {
       override: merged,
+      editor,
+      preview: S.last.res.preview,
+      generation: S.last.res.generation,
     });
+    S.last.res.preview = preview;
     S.last.plan = plan;
     S.last.override = merged;
     S.last.replanMs = performance.now() - started;
     renderRead();
   } catch (e) {
+    if (e.status === 400) clearPreview();
     handleError(e);
+  } finally {
+    S.busy = false;
+    syncControls();
   }
 }
 

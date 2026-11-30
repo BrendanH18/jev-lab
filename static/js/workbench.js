@@ -279,7 +279,10 @@ export function render() {
   LAB.unmountAll(["chrome"]); // only the surfaces rendered below stay reachable from the command palette
   const shell = shellLabCtx();
   if (shell) W.lab?.mount(SHELL_LAB, shell);
-  if (wbShellRenderedTab !== null && wbShellRenderedTab !== W.tab) wbShellPreviousTab = wbShellRenderedTab;
+  if (wbShellRenderedTab !== null && wbShellRenderedTab !== W.tab) {
+    wbShellPreviousTab = wbShellRenderedTab;
+    if (wbShellRenderedTab === "tests") W.openingTest = null;
+  }
   wbShellRenderedTab = W.tab;
   renderTabs();
   renderView();
