@@ -49,6 +49,7 @@ async function boot() {
   $("#step").addEventListener("click", step);
   $("#reset").addEventListener("click", reset);
   $("#bench-btn").addEventListener("click", benchmark);
+  $("#bench-btn").disabled = false;
   render();
 }
 

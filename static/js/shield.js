@@ -46,6 +46,8 @@ const S = {
   pending: new Map(),
   scanning: false,
   policyRev: 0,
+  keyRev: 0,
+  keyRetry: false,
   liveTimer: null,
   live: false,
   results: {}, // id -> last /api/shield result
@@ -71,7 +73,12 @@ async function boot() {
   select(inbox[1].id);
   mount("#scan-icon", icon("layers"));
   $("#scan-all").addEventListener("click", scanAll);
-  window.addEventListener("jev:key", () => S.selected && screen(currentMessage()));
+  window.addEventListener("jev:key", () => {
+    S.keyRev++;
+    S.keyRetry = S.selected !== COMPOSE_ID || canScreenDraft();
+    if (S.scanning && S.selected !== COMPOSE_ID) showPending();
+    else if (S.selected) screen(currentMessage());
+  });
 }
 
 function currentMessage() {
@@ -124,12 +131,14 @@ function renderInbox() {
 
 function select(id) {
   clearTimeout(S.liveTimer);
+  if (id !== S.selected && id === COMPOSE_ID && !S.live) S.keyRetry = false;
   S.selected = id;
   renderInbox();
   renderMessage();
   syncControls();
   const cached = S.results[id];
   if (S.pending.has(id) || (S.scanning && id !== COMPOSE_ID)) showPending();
+  else if (S.keyRetry && (id !== COMPOSE_ID || canScreenDraft())) screen(currentMessage());
   else if (cached) renderResult(cached);
   else if (id !== COMPOSE_ID) screen(currentMessage());
   else renderResult(null);
@@ -174,6 +183,7 @@ function renderMessage() {
     input.addEventListener("input", () => {
       draft[key] = input.value;
       clearTimeout(S.liveTimer);
+      S.keyRetry = false;
       S.pending.delete(COMPOSE_ID);
       if (S.results[COMPOSE_ID]) {
         delete S.results[COMPOSE_ID];
@@ -238,14 +248,16 @@ async function screen(message) {
   const id = message.id;
   if (S.pending.has(id) || (id === COMPOSE_ID ? !canScreenDraft() : S.scanning)) return;
   if (id === COMPOSE_ID) clearTimeout(S.liveTimer);
+  S.keyRetry = false;
   const pending = {};
   const rev = S.policyRev;
+  const keyRev = S.keyRev;
   S.pending.set(id, pending);
   syncControls();
   if (id === S.selected) showPending();
   try {
     const res = await api("/api/shield", { message, weights: S.weights, policy: S.policy });
-    if (S.pending.get(id) !== pending) return;
+    if (S.pending.get(id) !== pending || keyRev !== S.keyRev) return;
     res.policyRev = rev;
     S.results[id] = res;
     if (!S.weights) adoptPolicy(res.verdict);
@@ -253,14 +265,17 @@ async function screen(message) {
     if (S.selected === id) renderResult(res);
     if (S.policyRev !== rev) rescore();
   } catch (e) {
-    if (S.pending.get(id) !== pending) return;
+    if (S.pending.get(id) !== pending || keyRev !== S.keyRev) return;
     handleError(e);
     if (S.selected === id) {
       if (S.results[id]) renderResult(S.results[id], "Re-screen failed; showing the previous screening.");
       else mount("#result-panel", h("div", { class: "empty" }, e.message));
     }
   } finally {
-    if (S.pending.get(id) === pending) S.pending.delete(id);
+    if (S.pending.get(id) === pending) {
+      S.pending.delete(id);
+      if (keyRev !== S.keyRev && id === S.selected) screen(currentMessage());
+    }
     syncControls();
   }
 }
@@ -560,6 +575,7 @@ async function scanAll() {
   if (btn.disabled) return;
   S.scanning = true;
   const rev = S.policyRev;
+  const keyRev = S.keyRev;
   syncControls();
   mount("#scan-icon", h("span", { class: "spin" }));
   try {
@@ -579,7 +595,7 @@ async function scanAll() {
     lastBatch = res;
     if (S.policyRev !== rev) rescore();
     renderInbox();
-    if (S.results[S.selected]) renderResult(S.results[S.selected]);
+    if (S.results[S.selected] && !S.pending.has(S.selected) && !S.keyRetry) renderResult(S.results[S.selected]);
     renderBatch(res);
     const failed = res.results.filter((r) => !r.verdict).length;
     const done = res.results.length - failed;
@@ -589,6 +605,7 @@ async function scanAll() {
         : `Screened ${done} messages in ${ms(res.wall_ms)} for ${usd(res.total_cost_usd)}`,
     );
   } catch (e) {
+    if (keyRev !== S.keyRev && S.keyRetry) return;
     handleError(e);
     if (S.selected !== COMPOSE_ID) {
       const existing = S.results[S.selected];
@@ -599,6 +616,7 @@ async function scanAll() {
     S.scanning = false;
     syncControls();
     mount("#scan-icon", icon("layers"));
+    if (S.keyRetry && S.selected !== COMPOSE_ID) screen(currentMessage());
   }
 }
 

@@ -233,9 +233,11 @@ test("Shield withholds a late old-policy screen and retries the new policy using
 });
 
 test("Autopilot keeps keyboard focus on an open email when a pending step completes", async ({ page }) => {
+  const startup = Promise.withResolvers();
   await page.route("**/api/scenarios", async (route) => {
     const response = await route.fetch();
     const scenarios = await response.json();
+    await startup.promise;
     await route.fulfill({ response, json: { ...scenarios, inbox: [scenarios.inbox[1]] } });
   });
   let release;
@@ -248,6 +250,8 @@ test("Autopilot keeps keyboard focus on an open email when a pending step comple
   });
   await page.goto(`${app.base}/autopilot`);
   const step = page.getByRole("button", { name: "Next email" });
+  await expect(step).toBeDisabled();
+  startup.resolve();
   await step.click();
   await expect(page.locator("#rows .row.active")).toBeVisible();
   const summary = page.locator("#rows summary");
@@ -260,4 +264,107 @@ test("Autopilot keeps keyboard focus on an open email when a pending step comple
   await expect(page.locator("#rows .mail-text")).toBeVisible();
   await summary.press("Enter");
   await expect(page.locator("#rows .mail-text")).toBeHidden();
+});
+
+test("Shield retries one screening under the latest key after the previous key fails", async ({ page }) => {
+  const old = Promise.withResolvers();
+  let calls = 0;
+  await page.route("**/api/shield", async (route) => {
+    calls++;
+    if (calls === 1) {
+      await old.promise;
+      await route.fulfill({ status: 503, json: { error: "Obsolete screening failed" } });
+    } else await route.continue();
+  });
+  await page.goto(`${app.base}/shield`);
+  const pending = page.locator("#result-panel").getByRole("status");
+  await expect(pending).toContainText("Screening");
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent("jev:key"));
+    window.dispatchEvent(new CustomEvent("jev:key"));
+  });
+  old.resolve();
+  await expect(page.locator("#result-panel .verdict")).toBeVisible();
+  await expect(page.getByText("Obsolete screening failed")).toHaveCount(0);
+  expect(calls).toBe(2);
+});
+
+test("a queued Shield key refresh follows a switch to a previously screened message", async ({ page }) => {
+  await page.goto(`${app.base}/shield`);
+  const first = page.locator("#inbox button").first();
+  const second = page.locator("#inbox button").nth(1);
+  const verdict = page.locator("#result-panel .verdict");
+  await expect(verdict).toBeVisible();
+  await first.click();
+  await expect(verdict).toBeVisible();
+  const old = Promise.withResolvers();
+  const requested = [];
+  await page.route("**/api/shield", async (route) => {
+    requested.push(route.request().postDataJSON().message.id);
+    if (requested.length === 1) await old.promise;
+    await route.continue();
+  });
+  const screen = page.getByRole("button", { name: "Re-screen", exact: true });
+  await screen.click();
+  await expect(screen).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("jev:key")));
+  await second.click();
+  await expect.poll(() => requested.length).toBe(2);
+  await expect(verdict).toBeVisible();
+  const done = page.waitForResponse("**/api/shield");
+  old.resolve();
+  await done;
+  expect(requested).toEqual([await first.getAttribute("data-id"), await second.getAttribute("data-id")]);
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a Shield inbox scan preserves an in-flight draft and retries the latest selected inbox message", async ({
+  page,
+}) => {
+  await page.route("**/api/scenarios", async (route) => {
+    const response = await route.fetch();
+    const scenarios = await response.json();
+    await route.fulfill({ response, json: { ...scenarios, inbox: scenarios.inbox.slice(0, 2) } });
+  });
+  await page.goto(`${app.base}/shield`);
+  const verdict = page.locator("#result-panel .verdict");
+  await expect(verdict).toBeVisible();
+  await page.getByRole("button", { name: /Write your own/ }).click();
+  await page.getByRole("button", { name: "Screen message" }).click();
+  await expect(verdict).toBeVisible();
+  const oldDraft = Promise.withResolvers();
+  await page.route(
+    "**/api/shield",
+    async (route) => {
+      await oldDraft.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("checkbox", { name: /re-screen as you type/ }).check();
+  const scan = page.getByRole("button", { name: /Scan whole inbox/ });
+  await scan.click();
+  await expect(page.locator("#batch-panel")).toBeVisible();
+  await expect(page.locator("#result-panel")).toContainText("Screening…");
+  oldDraft.resolve();
+  await expect(verdict).toBeVisible();
+
+  const batch = Promise.withResolvers();
+  await page.route("**/api/shield/batch", async (route) => {
+    await batch.promise;
+    await route.continue();
+  });
+  await page.locator("#inbox button").first().click();
+  await scan.click();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("jev:key")));
+  const latest = page.locator("#inbox button").nth(1);
+  await latest.click();
+  const screened = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/shield")) screened.push(r.postDataJSON().message.id);
+  });
+  batch.resolve();
+  await expect.poll(() => screened.length).toBe(1);
+  await expect(verdict).toBeVisible();
+  expect(screened).toEqual([await latest.getAttribute("data-id")]);
 });

@@ -64,9 +64,9 @@
       </div>
       <div style="flex:1"></div>
       <div class="controls">
-        <button class="btn primary" id="run"></button>
-        <button class="btn" id="step"></button>
-        <button class="btn ghost" id="reset"></button>
+        <button class="btn primary" id="run" disabled></button>
+        <button class="btn" id="step" disabled></button>
+        <button class="btn ghost" id="reset" disabled></button>
       </div>
     </div>
 
@@ -82,7 +82,7 @@
           <div class="panel-head"><icon-slot data-i="layers"></icon-slot><h2>Why merge them? Measured</h2></div>
           <div class="panel-body grid" style="gap:12px" id="bench">
             <p class="muted" style="font-size:12.5px">Run the same Shield and Dispatch questions on the vendor-fraud email three ways: two calls one after the other, two calls at the same time, and one merged call.</p>
-            <button class="btn" id="bench-btn">Run benchmark (5 live calls)</button>
+            <button class="btn" id="bench-btn" disabled>Run benchmark (5 live calls)</button>
           </div>
         </div>
         <div class="panel">
