@@ -260,19 +260,6 @@ export function candidates(answers) {
 
 # --- Python --------------------------------------------------------------------------------------
 
-_PY_SIGNAL = {
-    "confidence": {
-        "noul": "abs(2 * answer.noul - 1)  # a Noul has no confidence field: |2p - 1|",
-        "choice": "answer.confidence",
-        "score": "answer.confidence",
-    },
-    "top_probability": {
-        "noul": "max(answer.noul, 1 - answer.noul)",
-        "choice": "answer.probabilities[answer.choice]",
-        "score": "max(answer.probabilities.values())",
-    },
-}
-
 
 def _python_picture() -> List[str]:
     return '''
@@ -318,7 +305,6 @@ def _python(
         {"Choice", "Image", "Noul", "NoulCriteria", "Score", "TypeSafeClient"}
         | ({"Box"} if workbench.has_box(questions) else set())
     )
-    reads = _PY_SIGNAL[signal]
     lines = (
         [
             '"""A confidence gate exported from Jev Lab: decide(state) asks Jev, then routes in code.',
@@ -362,24 +348,51 @@ def _python(
             "    return getattr(result, group, {}).get(qid)",
             "",
             "",
-            "def signal(answer, qtype):",
-            '    """The number a threshold is compared with, read as Jev Lab\'s Calibrate and Policy read it."""',
+            "def _unit(p):",
+            "    return type(p) in (float, int) and 0 <= p <= 1",
+            "",
+            "",
+            "def _read(answer, qtype):",
+            '    """The displayed answer and its gating signal; missing or unreadable answers stay unknown."""',
+            '    unknown = (None, float("nan"))',
             '    if qtype == "noul":',
-            "        return %s" % reads["noul"],
+            '        p = getattr(answer, "noul", None)',
+            "        if not _unit(p):",
+            "            return unknown",
+            '        return p >= 0.5, abs(2 * p - 1) if SIGNAL == "confidence" else max(p, 1 - p)',
+            '    probs = getattr(answer, "probabilities", None)',
+            "    if not isinstance(probs, dict) or not probs or not all(_unit(p) for p in probs.values()):",
+            "        return unknown",
             '    if qtype == "choice":',
-            "        return %s" % reads["choice"],
-            "    return %s" % reads["score"],
+            '        shown = getattr(answer, "choice", None)',
+            "        if not isinstance(shown, str) or shown not in probs:",
+            "            return unknown",
+            "        top = probs[shown]",
+            "    else:",
+            "        try:",
+            "            levels = {key: int(str(key)) for key in probs}",
+            "        except ValueError:",
+            "            return unknown",
+            "        best = min(probs, key=lambda key: (-probs[key], levels[key]))",
+            "        shown, top = levels[best], probs[best]",
+            '    if SIGNAL == "top_probability":',
+            "        return shown, top",
+            '    confidence = getattr(answer, "confidence", None)',
+            "    if confidence is None:",
+            "        even = 1 / len(probs)",
+            "        confidence = 1.0 if even == 1 else max(0, (max(probs.values()) - even) / (1 - even))",
+            "    return (shown, confidence) if _unit(confidence) else unknown",
+            "",
+            "",
+            "def signal(answer, qtype):",
+            "    return _read(answer, qtype)[1]",
             "",
             "",
             "def value(answer, qtype):",
             '    """The answer as Jev Lab shows it: the option, yes or no, or the most likely level."""',
-            '    if qtype == "noul":',
-            "        return answer.noul >= 0.5",
-            '    if qtype == "choice":',
-            "        return answer.choice",
             '    if qtype == "box":',
             '        return {edge: getattr(answer.box, edge) for edge in ("left", "top", "right", "bottom")}',
-            "    return int(max(answer.probabilities, key=answer.probabilities.get))",
+            "    return _read(answer, qtype)[0]",
             "",
             "",
             "def held_by(result):",
@@ -480,19 +493,6 @@ def _python(
 
 # --- JavaScript ----------------------------------------------------------------------------------
 
-_JS_SIGNAL = {
-    "confidence": {
-        "noul": "Math.abs(2 * answer.noul - 1); // a Noul has no confidence field: |2p - 1|",
-        "choice": "answer.confidence;",
-        "score": "answer.confidence;",
-    },
-    "top_probability": {
-        "noul": "Math.max(answer.noul, 1 - answer.noul);",
-        "choice": "answer.probabilities[answer.choice];",
-        "score": "Math.max(...Object.values(answer.probabilities));",
-    },
-}
-
 
 def _javascript_picture() -> List[str]:
     return """
@@ -532,7 +532,6 @@ def _javascript(
     identity: dict,
 ) -> str:
     types = {qid: q["type"] for qid, q in questions.items()}
-    reads = _JS_SIGNAL[signal]
     dumps = lambda value: json.dumps(value, indent=2, ensure_ascii=False)  # noqa: E731
     lines = (
         [
@@ -568,19 +567,45 @@ def _javascript(
             "export const questions = %s;" % dumps(questions),
             "",
             "// The number a threshold is compared with, read as Jev Lab's Calibrate and Policy read it.",
+            'const unit = (p) => typeof p === "number" && p >= 0 && p <= 1;',
+            "function read(answer, type) {",
+            "  const unknown = [null, NaN];",
+            '  if (type === "noul") {',
+            "    const p = answer?.noul;",
+            '    return unit(p) ? [p >= 0.5, SIGNAL === "confidence" ? Math.abs(2*p - 1) : Math.max(p, 1-p)] : unknown;',
+            "  }",
+            "  const probs = answer?.probabilities;",
+            '  if (!probs || typeof probs !== "object" || Array.isArray(probs)) return unknown;',
+            "  const entries = Object.entries(probs);",
+            "  if (!entries.length || !entries.every(([, p]) => unit(p))) return unknown;",
+            "  let shown, top;",
+            '  if (type === "choice") {',
+            "    shown = answer.choice;",
+            '    if (typeof shown !== "string" || !Object.hasOwn(probs, shown)) return unknown;',
+            "    top = probs[shown];",
+            "  } else {",
+            r"    if (!entries.every(([k]) => /^[+-]?\d+$/.test(k.trim()))) return unknown;",
+            "    const best = entries.reduce((a, b) => b[1] > a[1] || (b[1] === a[1] && Number(b[0]) < Number(a[0])) ? b : a);",
+            "    [shown, top] = [Number(best[0]), best[1]];",
+            "  }",
+            '  if (SIGNAL === "top_probability") return [shown, top];',
+            "  let confidence = answer.confidence;",
+            "  if (confidence == null) {",
+            "    const even = 1 / entries.length;",
+            "    confidence = even === 1 ? 1 : Math.max(0, (Math.max(...Object.values(probs)) - even) / (1 - even));",
+            "  }",
+            "  return unit(confidence) ? [shown, confidence] : unknown;",
+            "}",
+            "",
             "export function signal(answer, type) {",
-            '  if (type === "noul") return %s' % reads["noul"],
-            '  if (type === "choice") return %s' % reads["choice"],
-            "  return %s" % reads["score"],
+            "  return read(answer, type)[1];",
             "}",
             "",
             "// The answer as Jev Lab shows it: the option, yes or no, or the most likely level.",
             "function value(answer, type) {",
-            '  if (type === "noul") return answer.noul >= 0.5;',
-            '  if (type === "choice") return answer.choice;',
+            "  if (!answer) return null;",
             '  if (type === "box") return Object.fromEntries(["left", "top", "right", "bottom"].map((k) => [k, answer.box[k]]));',
-            "  const [level] = Object.entries(answer.probabilities).reduce((best, entry) => (entry[1] > best[1] ? entry : best));",
-            "  return Number(level);",
+            "  return read(answer, type)[0];",
             "}",
             "",
             "// The gated questions that are unsure, in gate order. A missing answer holds its question.",

@@ -322,6 +322,53 @@ for (const probabilities of [null, {0: 0.2, 1: NaN, 2: 0.8}, {0: true, 1: 0, 2: 
             (decision["route"], decision["held"], decision["answers"]["is_urgent"]), ("review", ["is_urgent"], None)
         )
 
+    def test_exports_use_probability_confidence_and_hold_unreadable_gated_answers(self):
+        # Five options, best probability .8: (.8 - .2) / (1 - .2) = .75.
+        # Three levels, best probability .6: (.6 - 1/3) / (1 - 1/3) = .4.
+        no_confidence = answers()
+        del no_confidence["department"]["confidence"]
+        no_confidence["frustration"]["confidence"] = None
+        wrong_choice = answers()
+        wrong_choice["department"]["choice"] = "not in the probabilities"
+        empty_levels = answers()
+        empty_levels["frustration"]["probabilities"] = {}
+        bad_noul = answers(urgent=True)
+        bad_confidence = answers(department=1.01)
+        tied = answers()
+        tied["frustration"]["probabilities"] = {"2": 0.5, "1": 0.5}
+        cases = [no_confidence, wrong_choice, empty_levels, bad_noul, bad_confidence, tied]
+        package = self.tmp / "node_modules" / "@typesafe-ai" / "sdk"
+        package.mkdir(parents=True)
+        (package / "package.json").write_text(json.dumps({"type": "module", "main": "index.mjs"}))
+        (package / "index.mjs").write_text(FAKE_JS_SDK)
+        (self.tmp / "run.mjs").write_text(JS_RUNNER)
+        for signal in calibrate.SIGNALS:
+            generated = gate.export(QUESTIONS, GATES, signal, "m")
+            module = self.python_module(generated["python"])
+            decisions = [module["decide"]({"text": "hi"}, self.client(case)) for case in cases]
+            self.assertEqual(
+                [d["held"] for d in decisions],
+                [
+                    ["frustration"] if signal == "confidence" else [],
+                    ["department"],
+                    ["frustration"],
+                    ["is_urgent"],
+                    ["department"] if signal == "confidence" else [],
+                    [],
+                ],
+            )
+            self.assertIsNone(decisions[1]["answers"]["department"])
+            self.assertIsNone(decisions[2]["answers"]["frustration"])
+            self.assertIsNone(decisions[3]["answers"]["is_urgent"])
+            self.assertEqual(decisions[5]["answers"]["frustration"], 1)
+            self.assertEqual(calibrate._read("score", tied["frustration"], signal)[0], 1)
+            if shutil.which("node"):
+                (self.tmp / "gate.mjs").write_text(generated["javascript"])
+                out = subprocess.run(
+                    ["node", "run.mjs", json.dumps(cases)], capture_output=True, text=True, check=True, cwd=self.tmp
+                )
+                self.assertEqual(json.loads(out.stdout), decisions)
+
     def test_python_picture_gate_sends_the_asset_and_returns_box_and_candidates(self):
         photo = self.tmp / "pictures"
         photo.mkdir()
@@ -637,12 +684,12 @@ assert.equal(unsure.route, "review");
                     )
                 self.assertEqual(json.loads(out), want)
         # An answer the model left out holds its question, even when its id names an inherited property, and an
-        # unreadable signal (here a Choice answer without its confidence) holds its question too.
+        # unreadable signal (here a Choice answer with a nonnumeric confidence) holds its question too.
         named = {"constructor": {"type": "noul", "instructions": "Is it spam?"}, "department": QUESTIONS["department"]}
         (self.tmp / "gate.mjs").write_text(
             gate.export(named, {"constructor": 0.4, "department": 0.6}, "confidence", "m")["javascript"]
         )
-        unreadable = dict(answers()["department"], confidence=None)
+        unreadable = dict(answers()["department"], confidence="unknown")
         cases = [
             {"department": answers()["department"]},
             {"department": unreadable, "constructor": {"type": "noul", "noul": 0.95}},

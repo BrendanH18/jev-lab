@@ -16,7 +16,11 @@ export function cmpQuestions(res) {
 }
 function cmpLabeled(res) {
   const qids = new Set();
-  for (const r of res.results) for (const q of Object.keys(r.expect || {})) qids.add(q);
+  for (const r of res.results) {
+    for (const [qid, value] of Object.entries(r.expect || {})) {
+      if (value !== null && value !== "") qids.add(qid);
+    }
+  }
   return qids;
 }
 export function chooseCmpQuestion() {
@@ -28,7 +32,7 @@ export function chooseCmpQuestion() {
 }
 
 let cmpSeq = 0;
-export async function rescoreCompare() {
+export async function rescoreCompare(keepCascadeThreshold = false) {
   const c = W.compare;
   const result = c.result;
   const qid = c.qid;
@@ -47,7 +51,10 @@ export async function rescoreCompare() {
       answers: r.runs.map((run) => run.answers?.[qid] ?? null),
       meta: r.runs.map((run) => (run.meta ? { cost_usd: run.meta.cost_usd, latency_ms: run.meta.latency_ms } : null)),
     }));
-  if (!rows.length) return;
+  if (!rows.length) {
+    c.reportError = `Neither variant returned an answer to “${qid}” on these rows.`;
+    return;
+  }
   try {
     const payload = compareScorePayload(rows);
     const report = await api("/api/workbench/compare/score", {
@@ -62,7 +69,7 @@ export async function rescoreCompare() {
       // Start where the cascade first matches the second variant. When the first variant matches it
       // alone, or nothing does, start at the most accurate point instead.
       const cas = report.cascade;
-      if (cas) c.cascadeT = (cas.match?.escalated ? cas.match : cas.best).threshold;
+      if (cas && !keepCascadeThreshold) c.cascadeT = (cas.match?.escalated ? cas.match : cas.best).threshold;
       try {
         const bySlice = await api("/api/workbench/compare/slices", {
           ...payload,
@@ -283,7 +290,7 @@ export function renderCompareReport(compareRetryControls) {
                 `${v.invalid.length} labels ignored for ${VARIANTS[i]}: `,
                 v.invalid
                   .slice(0, 3)
-                  .map((x) => `row ${x.index + 1}: ${x.reason}`)
+                  .map((x) => `row ${res.source_row_numbers?.[x.index] ?? x.index + 1}: ${x.reason}`)
                   .join("; "),
               )
             : null,
@@ -318,9 +325,11 @@ export function renderCompareReport(compareRetryControls) {
     body = h("p", { style: { color: "var(--critical-text)" } }, c.reportError);
   } else {
     body = [
-      summaryTable(res, rep),
       compareSlices(),
-      !hasLabels
+      !hasLabels && labeled.has(c.qid)
+        ? h("p", { class: "muted" }, `No paired answers have a valid label for “${c.qid}”.`)
+        : null,
+      !hasLabels && !labeled.has(c.qid)
         ? h(
             "p",
             { class: "muted" },
@@ -376,11 +385,7 @@ export function renderCompareReport(compareRetryControls) {
             { class: "cal-controls" },
             qSel,
             sigSel,
-            boundSelect(c, async () => {
-              const keep = c.cascadeT; // the basis changes only the targets, so the cascade keeps its threshold
-              await rescoreCompare();
-              c.cascadeT = keep;
-            }),
+            boundSelect(c, () => rescoreCompare(true)),
           )
         : null,
     ),
@@ -397,6 +402,7 @@ export function renderCompareReport(compareRetryControls) {
         stat("cost, both variants", usd(res.cost_usd)),
       ),
       compareRetryControls(),
+      summaryTable(res, rep),
       agreementBlock(res),
       ordersBlock(res),
       body,
@@ -761,7 +767,7 @@ function cmpRowsList() {
           h(
             "tr",
             {},
-            h("td", { class: "num" }, String(d.index + 1)),
+            h("td", { class: "num" }, String(res.source_row_numbers?.[d.index] ?? d.index + 1)),
             h("td", { class: "row" }, rowText(res.results[d.index]?.row), sentText(res, d.index)),
             h("td", {}, d.label ?? h("span", { class: "faint" }, "—")),
             d.answers.map(answer),
@@ -794,7 +800,7 @@ function compareSlices() {
   );
   field.addEventListener("change", async () => {
     c.sliceField = field.value || null;
-    await rescoreCompare();
+    await rescoreCompare(true);
     render();
   });
   const accuracy = (variant) =>

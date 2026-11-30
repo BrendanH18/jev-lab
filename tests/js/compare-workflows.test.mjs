@@ -6,6 +6,32 @@ import { workbenchSource } from "./workbench-source.mjs";
 const body = (name) =>
   workbenchSource.match(new RegExp(`(?:async )?function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
 
+test("copying invalid Build questions preserves the current Compare variant and reports the editor error", () => {
+  const variants = [{ text: "original A" }, { text: "original B" }];
+  const notices = [];
+  const fill = new Function("W", "toast", "questionEditorError", `${body("cmpFill")} return cmpFill;`)(
+    { compare: { variants } },
+    (text) => notices.push(text),
+    () => "Question id urgent is repeated",
+  );
+  fill(1, "build");
+  assert.deepEqual(variants, [{ text: "original A" }, { text: "original B" }]);
+  assert.deepEqual(notices, ["Question id urgent is repeated"]);
+});
+
+test("Compare opens a question with a supplied label even when an earlier question has an empty label slot", () => {
+  const questions = Object.fromEntries(["first", "second", "third"].map((id) => [id, { type: "noul" }]));
+  const result = {
+    variants: [{ questions }, { questions }],
+    results: [{ expect: { first: null, second: "", third: false } }],
+  };
+  const choose = new Function(
+    "W",
+    [body("cmpQuestions"), body("cmpLabeled"), body("chooseCmpQuestion"), "return chooseCmpQuestion;"].join("\n"),
+  )({ compare: { result, qid: "first" } });
+  assert.equal(choose(), "third");
+});
+
 function retryHarness({ confirmSpend = async () => true, retry, wide = false } = {}) {
   const criteria = { yes: "Yes", no: "No" };
   if (wide) {
