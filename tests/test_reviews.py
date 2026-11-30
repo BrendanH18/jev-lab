@@ -273,6 +273,7 @@ class RouteTests(unittest.TestCase):
             dict(good, topic={"choice": "weather"}),
             dict(good, topic={"choice": []}),
             dict(good, topic={"choice": "freshness", "confidence": None}),
+            dict(good, topic={"choice": "freshness", "confidence": None, "probabilities": {"freshness": 0.5}}),
             dict(good, topic={"choice": "freshness", "probabilities": {"freshness": False}}),
             dict(good, topic={"choice": "freshness", "probabilities": {"equipment": 1.5}}),
             dict(good, topic={"choice": "freshness", "probabilities": {"unknown": 0.2}}),

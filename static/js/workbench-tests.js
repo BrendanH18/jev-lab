@@ -275,7 +275,7 @@ export function renderTests() {
             ["text", "Plain text"],
             ["object", "JSON object"],
             ["array", "JSON array"],
-            ["scalar", "JSON number or boolean"],
+            ["scalar", "JSON number, boolean, or null"],
           ]),
           filter("Test expectation coverage", "coverage", [
             ["all", "Any coverage"],

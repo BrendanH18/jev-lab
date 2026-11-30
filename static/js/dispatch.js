@@ -20,6 +20,8 @@ import { LAB } from "./lab/pages/dispatch.js";
 
 const S = { world: null, last: null, pending: null, timer: null, busy: false };
 
+const editor = crypto.randomUUID();
+
 const TOOL_PREFIX = {
   refund_order: "refund.",
   reschedule_meeting: "reschedule.",
@@ -114,7 +116,7 @@ async function ask(text, execute) {
   S.pending = pending;
   mount("#cmd-status", h("span", { class: "spin" }), " Reading…");
   try {
-    const res = await api("/api/dispatch", { text, execute: false });
+    const res = await api("/api/dispatch", { text, editor, execute: false });
     if (pending !== S.pending) return;
     S.last = { text, res, plan: res.plan, override: null };
     renderRead();
@@ -155,6 +157,8 @@ async function execute(plan) {
     const { executed, world } = await api("/api/dispatch/execute", {
       tool: plan.tool,
       exec_args: plan.exec_args,
+      editor,
+      preview: S.last.res.preview,
       generation: S.last.res.generation,
     });
     S.world = world;
@@ -182,12 +186,13 @@ async function replan(override) {
   if (override.tool) merged.args = {};
   const started = performance.now();
   try {
-    const { plan } = await api("/api/dispatch/replan", {
-      text: S.last.text,
-      answers: S.last.res.answers,
+    const { plan, preview } = await api("/api/dispatch/replan", {
       override: merged,
+      editor,
+      preview: S.last.res.preview,
       generation: S.last.res.generation,
     });
+    S.last.res.preview = preview;
     S.last.plan = plan;
     S.last.override = merged;
     S.last.replanMs = performance.now() - started;

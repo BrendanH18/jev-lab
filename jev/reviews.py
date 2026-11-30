@@ -255,7 +255,7 @@ def check_answers(answers: Any) -> Dict[str, dict]:
             probabilities = a.get("probabilities", {})
             if not isinstance(topic, str) or topic not in TOPICS or not isinstance(probabilities, dict):
                 raise ValueError("answers.%s must choose one of: %s." % (qid, ", ".join(TOPICS)))
-            for name, prob in {topic: a.get("confidence", 0), **probabilities}.items():
+            for name, prob in [(topic, a.get("confidence", 0)), *probabilities.items()]:
                 if (
                     name not in TOPICS
                     or isinstance(prob, bool)

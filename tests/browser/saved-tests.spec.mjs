@@ -114,3 +114,38 @@ test("reopening a test discards unsaved expectation edits and uses its saved exp
   await save.click();
   await expect(minimum).toHaveValue("0.73");
 });
+
+for (const deleted of ["Alpha", "Beta"]) {
+  test(`pending Open follows the refreshed catalog after deleting ${deleted}`, async ({ page }) => {
+    await expect(page.getByRole("button", { name: "Open Alpha in Build" })).toBeVisible();
+    let release;
+    const waiting = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/workbench/items/images", async (route) => {
+      await waiting;
+      await route.fulfill({ json: { images: fixtures[0].images } });
+    });
+    await page.route("**/api/workbench/items/delete", (route) => route.fulfill({ json: {} }));
+    const fresh = { ...fixtures[0], name: "Alpha updated", state: "Refreshed request", images: null };
+    await page.route("**/api/workbench/items", (route) =>
+      route.fulfill({ json: { items: deleted === "Beta" ? [fresh] : [fixtures[1]] } }),
+    );
+    const requested = page.waitForRequest("**/api/workbench/items/images");
+    await page.getByRole("button", { name: "Open Alpha in Build" }).click();
+    await requested;
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: `Delete test ${deleted}` }).click();
+    await expect(page.getByRole("button", { name: `Delete test ${deleted}`, exact: true })).toHaveCount(0);
+    if (deleted === "Beta")
+      await expect(page.getByRole("checkbox", { name: "Select test Alpha updated" })).toBeVisible();
+    release();
+    if (deleted === "Beta") {
+      await expect(page.getByRole("textbox", { name: "Request state" })).toHaveValue("Refreshed request");
+      await expect(page).toHaveURL(`${app.base}/workbench#build`);
+    } else {
+      await expect(page.getByRole("alert").filter({ hasText: "was removed before it could open" })).toBeVisible();
+      await expect(page).toHaveURL(`${app.base}/workbench#tests`);
+    }
+  });
+}

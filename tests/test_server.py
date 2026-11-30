@@ -107,8 +107,9 @@ class HttpTests(unittest.TestCase):
         client = FakeClient()
         games = server.Games(client, words=[{"word": "owl", "category": "animal"}])
         with patch.object(server, "games", games):
-            status, _, raw = self.request("POST", "/api/play/new", '{"seed":[]}', self.post_headers())
-            self.assertEqual(status, 400, raw)
+            for seed in ([], True, False, float("inf"), float("nan")):
+                status, _, raw = self.request("POST", "/api/play/new", json.dumps({"seed": seed}), self.post_headers())
+                self.assertEqual(status, 400, raw)
             game_id = games.new()["id"]
             for text in (None, 123, {}, []):
                 with self.subTest(text=text):
@@ -576,34 +577,43 @@ class HttpTests(unittest.TestCase):
         server._approved_plans.clear()
         self.addCleanup(server.dispatch_world.reset)
         self.addCleanup(server._approved_plans.clear)
-        with self.assertRaises(server.BadRequest) as ctx:
-            server.api_dispatch_execute({"tool": "refund_order", "exec_args": {"order": "A-1041", "reason": "damaged"}})
-        self.assertIn("not approved", str(ctx.exception))
-        self.assertFalse(server.dispatch_world.state["orders"]["A-1041"]["refunded"])
-
-        text = "pay packright's invoice"
-        cands = server.dispatch.candidates(text)
-        questions = server.dispatch.questions(server.dispatch_world.state, cands, source="command")
-        answers = fake_answers(
-            questions, {"tool": "pay_vendor", "pay.vendor": "packright", "pay.amount": "open_invoice"}
-        )
-        plan = server.dispatch.plan(answers, cands, server.dispatch_world, "command", text)
+        picks = {"tool": "pay_vendor", "pay.vendor": "packright", "pay.amount": "open_invoice"}
+        with patch.object(server, "client", FakeClient(lambda state, questions: picks)):
+            first = server.api_dispatch({"text": "pay packright's invoice"})
+            second = server.api_dispatch({"text": "pay packright's invoice"})
+            other = server.api_dispatch({"text": "pay packright's invoice", "editor": "other"})
+        plan = second["plan"]
         self.assertEqual(plan["decision"], "execute")
-        server._remember_plan(plan)
-        # The browser's JSON.stringify turns 860.0 into 860, which comes back as an int.
+        # JSON.stringify turns 860.0 into 860; it remains the same approved action.
         args = dict(plan["exec_args"], amount=int(plan["exec_args"]["amount"]))
-        self.assertEqual(server._action_key(plan["tool"], args), server._action_key(plan["tool"], plan["exec_args"]))
-        out = server.api_dispatch_execute({"tool": plan["tool"], "exec_args": args})
+        payload = {
+            "tool": plan["tool"],
+            "exec_args": args,
+            "generation": second["generation"],
+            "preview": second["preview"],
+        }
+        with self.assertRaisesRegex(server.BadRequest, "not approved"):
+            server.api_dispatch_execute(dict(payload, preview=first["preview"]))
+        for invalid in (None, 0, False, "previous process"):
+            for action in (server.api_dispatch_replan, server.api_dispatch_execute):
+                with self.assertRaisesRegex(server.BadRequest, "reset"):
+                    action(dict(payload, generation=invalid))
+        revised = server.api_dispatch_replan(payload)
+        with self.assertRaisesRegex(server.BadRequest, "not approved"):
+            server.api_dispatch_execute(payload)
+        payload["preview"] = revised["preview"]
+        out = server.api_dispatch_execute(payload)
         self.assertEqual(out["executed"]["kind"], "payment")
-        with self.assertRaises(server.BadRequest):
-            server.api_dispatch_execute({"tool": plan["tool"], "exec_args": args})
-
-        confirm = dict(plan, decision="confirm")
-        server._remember_plan(confirm)
-        self.assertIsNotNone(server.dispatch.recheck(confirm, server.dispatch_world))
-        with self.assertRaises(server.BadRequest) as blocked:
-            server.api_dispatch_execute({"tool": plan["tool"], "exec_args": args})
-        self.assertIn("paid", str(blocked.exception).lower())
+        with self.assertRaisesRegex(server.BadRequest, "not approved"):
+            server.api_dispatch_execute(payload)
+        with self.assertRaisesRegex(server.BadRequest, "paid"):
+            server.api_dispatch_execute(dict(payload, editor="other", preview=other["preview"]))
+        server.api_dispatch_reset({})
+        for action in (server.api_dispatch_replan, server.api_dispatch_execute):
+            with self.assertRaisesRegex(server.BadRequest, "reset"):
+                action({"preview": other["preview"]})
+            with self.assertRaisesRegex(server.BadRequest, "reset"):
+                action(payload)
 
     def test_sample_pictures_are_served_as_png(self):
         status, headers, body = self.request("GET", "/img/samples/torn-bag.png")

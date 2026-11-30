@@ -1,5 +1,5 @@
 // View state, saved test visibility, and actions available from the saved test list.
-import { $, api, handleError } from "./common.js";
+import { $, api, handleError, toast } from "./common.js";
 import {
   firstVisibleSuiteIds,
   pruneTestResults,
@@ -153,20 +153,32 @@ export async function openItem(it) {
   // another item cancels it, including when the user returns before pictures load.
   const request = Symbol();
   W.openingTest = request;
-  const current = () => W.openingTest === request && W.items.includes(it);
+  const findItem = () => W.items.find((item) => item.id === it.id);
+  const missing = () => toast(`Saved test “${it.name || it.id}” was removed before it could open.`, "error");
   try {
-    const images = it.images ? (await api("/api/workbench/items/images", { id: it.id })).images : {};
-    if (!current()) return;
-    const opened = loadInto(it.state, it.questions, {
-      expect: structuredClone(it.expect),
-      name: it.name,
-      notes: it.notes,
-      id: it.id,
-      images,
-    });
-    if (opened && location.hash !== "#build") history.pushState(null, "", "#build");
+    while (W.openingTest === request) {
+      const item = findItem();
+      if (!item) return missing();
+      const images = item.images ? (await api("/api/workbench/items/images", { id: item.id })).images : {};
+      if (W.openingTest !== request) return;
+      const latest = findItem();
+      if (!latest) return missing();
+      if (JSON.stringify(item.images) !== JSON.stringify(latest.images)) continue;
+      const opened = loadInto(latest.state, latest.questions, {
+        expect: structuredClone(latest.expect),
+        name: latest.name,
+        notes: latest.notes,
+        id: latest.id,
+        images,
+      });
+      if (opened && location.hash !== "#build") history.pushState(null, "", "#build");
+      return;
+    }
   } catch (e) {
-    if (current()) handleError(e);
+    if (W.openingTest === request) {
+      if (findItem()) handleError(e);
+      else missing();
+    }
   } finally {
     if (W.openingTest === request) W.openingTest = null;
   }

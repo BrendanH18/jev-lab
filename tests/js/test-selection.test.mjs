@@ -55,9 +55,9 @@ test("test sorting has stable ties and leaves saved order untouched", () => {
 });
 
 test("saved JSON scalar inputs are distinguished from objects, arrays and plain text", () => {
-  const suite = [false, 42, {}, [], "42"].map((state, index) => ({ ...items[0], id: String(index), state }));
+  const suite = [false, 42, {}, [], "42", null].map((state, index) => ({ ...items[0], id: String(index), state }));
   assert.deepEqual(ids(visibleTests(suite, null, { stateType: "object" })), ["2"]);
-  assert.deepEqual(ids(visibleTests(suite, null, { stateType: "scalar" })), ["0", "1"]);
+  assert.deepEqual(ids(visibleTests(suite, null, { stateType: "scalar" })), ["0", "1", "5"]);
 });
 
 test("Select visible adds to hidden selection and empty selection can never produce a run body", () => {
