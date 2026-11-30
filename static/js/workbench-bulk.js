@@ -4,6 +4,7 @@ import {
   $,
   api,
   currentStatus,
+  debounce,
   h,
   handleError,
   icon,
@@ -402,15 +403,20 @@ export function renderBulk() {
     },
     b.rowsText,
   );
-  rows.addEventListener("input", () => {
-    b.rowsText = rows.value;
-    markUnsaved();
+  const refreshCount = debounce(() => {
+    if (!rows.isConnected) return;
     const count = countRows(b.rowsText);
     $("#bulk-row-count").textContent = `Rows · ${count}`;
     if (!b.running) {
       runBtn.disabled = !count;
       mount(runBtn, icon("layers"), `Run ${Math.min(count, 200)} rows`);
     }
+  }, 150);
+  rows.addEventListener("input", () => {
+    b.rowsText = rows.value;
+    runBtn.disabled = true;
+    markUnsaved();
+    refreshCount();
   });
   const nRows = countRows(b.rowsText);
   const current = toQuestions(W.questions);

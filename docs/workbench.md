@@ -615,7 +615,7 @@ and check configuration. Formula-like text is escaped for spreadsheet use. Downl
 load dataset contents, write dataset files, or call the model.
 
 A dataset holds up to 200 rows, the most one Bulk run takes, and up to 2,000,000 characters as
-JSON. Each row is text, a JSON object, or a JSON array, with labels under `_expect` on an object
+JSON. Rows can contain text, objects, arrays, numbers or booleans. Store labels under `_expect` on an object
 row. The file is ordinary JSON with one row per line, so a changed label is a one-line diff:
 
 ```json

@@ -60,6 +60,13 @@ def export_draft(rows: Any, questions: Any, items: Any) -> dict:
 
 def import_draft(rows: Any, questions: Any, text: Any) -> dict:
     """Validate and preview only; accepting in the browser merges human drafts."""
+    try:
+        return _import_draft(rows, questions, text)
+    except RecursionError as err:
+        raise WorkbenchError("The labeling draft or its source rows are nested too deeply") from err
+
+
+def _import_draft(rows: Any, questions: Any, text: Any) -> dict:
     limit = 3 * workbench.MAX_DATASET_CHARS
     if not isinstance(text, str) or not text.strip() or len(text) > limit:
         raise WorkbenchError("Supply a labeling draft JSON file of at most %d characters" % limit)

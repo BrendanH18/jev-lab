@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import statistics
@@ -361,8 +362,8 @@ def validate_rows(rows: Any) -> List[Any]:
             "Split the rows into several datasets." % (MAX_BULK_ROWS, len(rows))
         )
     for number, row in enumerate(rows, 1):
-        if not isinstance(row, (str, dict, list)):
-            raise WorkbenchError("Row %d must be text, a JSON object, or a JSON array" % number)
+        if not isinstance(row, (str, dict, list, int, float)) or (isinstance(row, float) and not math.isfinite(row)):
+            raise WorkbenchError("Row %d must be a JSON value with finite numbers" % number)
         state, _labels = split_labels(row, number)
         try:
             row_test(state)

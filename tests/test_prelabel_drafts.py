@@ -2,6 +2,7 @@
 
 import copy
 import json
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -95,6 +96,23 @@ class DraftTests(unittest.TestCase):
             entry["row"] = {"info": changed}
             with self.subTest(changed=changed), self.assertRaisesRegex(WorkbenchError, "inputs.*changed"):
                 prelabel_drafts.import_draft(rows, QUESTIONS, json.dumps(draft))
+
+    def test_deeply_nested_source_is_a_validation_error(self):
+        # Parseable JSON can still be too deep for the copy or comparison of a source row.
+        nested = []
+        for _ in range(650):
+            nested = [nested]
+        rows = [{"nested": nested}]
+        old_limit = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(4000)
+            text = json.dumps(prelabel_drafts.export_draft(rows, QUESTIONS, []))
+            sys.setrecursionlimit(1000)
+            self.assertIsInstance(json.loads(text), dict)
+            with self.assertRaisesRegex(WorkbenchError, "nested too deeply"):
+                prelabel_drafts.import_draft(rows, QUESTIONS, text)
+        finally:
+            sys.setrecursionlimit(old_limit)
 
     def test_utf8_bom_imports_and_duplicate_draft_labels_are_rejected(self):
         draft = json.dumps(prelabel_drafts.export_draft(self.rows, QUESTIONS, self.items))
