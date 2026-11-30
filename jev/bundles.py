@@ -226,7 +226,11 @@ def _read(data: Any, name: Any = None) -> Tuple[dict, Dict[str, bytes]]:
 def _check_picture_collisions(pictures: Dict[str, bytes]) -> None:
     for filename, image in pictures.items():
         path = workbench.images_dir() / filename
-        if path.exists() and (not path.is_file() or path.read_bytes() != image):
+        try:
+            different = path.exists() and (not path.is_file() or path.read_bytes() != image)
+        except OSError as err:
+            raise WorkbenchError("Could not read existing picture: %s" % filename) from err
+        if different:
             raise WorkbenchError("An existing picture has different bytes: %s" % filename)
 
 

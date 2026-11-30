@@ -83,7 +83,18 @@ test("Reviews retries a policy failure using saved answers", async ({ page }) =>
   const reset = page.getByRole("button", { name: "Reset to defaults" });
   await reset.click();
   await expect(reset).toBeFocused();
-  await page.getByRole("button", { name: "Retry decision without a Jev call" }).click();
+  const attempts = await page.getByRole("button", { name: "Retry decision without a Jev call" }).evaluate((button) => {
+    const fetch = window.fetch.bind(window);
+    let requests = 0;
+    window.fetch = (url, options) => {
+      if (url === "/api/reviews/decide") requests++;
+      return fetch(url, options);
+    };
+    button.click();
+    button.click();
+    return requests;
+  });
+  expect(attempts).toBe(1);
   await expect(page.getByRole("heading", { name: "Review decision" })).toBeVisible();
   await expect(page.locator("#result")).toContainText("☆☆☆☆ is level 0");
   expect(calls).toBe(1);

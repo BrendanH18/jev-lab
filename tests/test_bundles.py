@@ -235,6 +235,10 @@ class BundleTests(unittest.TestCase):
         workbench.images_dir().mkdir(parents=True)
         path = workbench.images_dir() / name
         path.write_bytes(b"different")
+        with patch.object(Path, "read_bytes", side_effect=PermissionError("access denied")):
+            for read in (bundles.preview_bundle, bundles.import_bundle):
+                with self.assertRaisesRegex(workbench.WorkbenchError, "Could not read existing picture: " + name):
+                    read(data, name="Rejected")
         with self.assertRaisesRegex(workbench.WorkbenchError, "different bytes"):
             bundles.preview_bundle(data)
         with self.assertRaisesRegex(workbench.WorkbenchError, "different bytes"):

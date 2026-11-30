@@ -5,7 +5,6 @@ import {
   barRow,
   callStats,
   choiceBars,
-  debounce,
   h,
   handleError,
   icon,
@@ -24,6 +23,8 @@ const S = {
   result: null,
   policy: {},
   policyRev: 0,
+  decisionTimer: null,
+  pendingDecision: null,
   running: false,
   inputRev: 0,
   note2: "",
@@ -374,9 +375,12 @@ function applyPolicy(next) {
 // Apply the current policy and stars to the current answers. A response is dropped when the policy or the
 // result changed while it was in flight; the newer change has its own request.
 async function decideAgain() {
+  clearTimeout(S.decisionTimer);
   const r = S.result;
   const rev = S.policyRev;
-  if (!r) return;
+  if (!r || (S.pendingDecision?.result === r && S.pendingDecision.revision === rev)) return;
+  const pending = { result: r, revision: rev };
+  S.pendingDecision = pending;
   try {
     const out = await api("/api/reviews/decide", { answers: r.answers, review: r.review, policy: S.policy });
     if (S.result !== r || S.policyRev !== rev) return;
@@ -396,10 +400,15 @@ async function decideAgain() {
         callStats(r.meta, () => inspect(r.trace, "Reviews · one Jev request")),
       ),
     );
+  } finally {
+    if (S.pendingDecision === pending) S.pendingDecision = null;
   }
 }
-const redecide = debounce((result, revision) => {
-  if (result === S.result && revision === S.policyRev) decideAgain();
-}, 120);
+function redecide(result, revision) {
+  clearTimeout(S.decisionTimer);
+  S.decisionTimer = setTimeout(() => {
+    if (result === S.result && revision === S.policyRev) decideAgain();
+  }, 120);
+}
 
 boot().catch(handleError);
