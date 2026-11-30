@@ -9,7 +9,7 @@ test.beforeAll(async () => {
       Object.keys(request.questions).map((id) => [
         id,
         id.endsWith(".where")
-          ? { type: "choice", choice: "L000", probabilities: { L000: 1 }, confidence: 1 }
+          ? { type: "choice", choice: "L003", probabilities: { L003: 1 }, confidence: 1 }
           : { type: "noul", noul: 1 },
       ]),
     );
@@ -30,8 +30,8 @@ for (const width of [390, 1280]) {
     await select.press("Enter");
     await expect(select).toHaveAttribute("aria-pressed", "true");
     await expect(select).toBeFocused();
-    await card.getByRole("button", { name: /L000/ }).press("Space");
-    await expect(page.locator("#ln-0")).toBeFocused();
+    await card.getByRole("button", { name: /L003/ }).press("Space");
+    await expect(page.locator("#ln-3")).toBeFocused();
 
     const add = page.getByRole("button", { name: "Add question" });
     await add.click();
@@ -79,3 +79,25 @@ for (const fails of [false, true]) {
     expect(requests).toBe(1);
   });
 }
+
+test("Enter queues one explicitly requested search for the edited inputs", async ({ page }) => {
+  let finish;
+  const pending = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const searches = [];
+  await page.route("**/api/find", async (route) => {
+    searches.push(route.request().postDataJSON());
+    if (searches.length === 1) await pending;
+    await route.continue();
+  });
+  await page.goto(`${app.base}/find`);
+  await expect(page.locator("#search")).toBeDisabled();
+  const q = page.getByRole("textbox", { name: "Question 1", exact: true });
+  await q.fill("What is the return policy?");
+  await q.press("Enter");
+  await q.press("Enter");
+  finish();
+  await expect(page.locator("#results .q").first()).toContainText("What is the return policy?");
+  expect(searches).toHaveLength(2);
+});

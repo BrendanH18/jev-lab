@@ -395,7 +395,7 @@ def run_upgrade(args, ids) -> int:
     return 1 if "stay" in verdicts else 0
 
 
-def drift_rows(args, ids, with_checks: dict):
+def drift_rows(args: argparse.Namespace, ids: list[str], with_checks: dict) -> list | None:
     """The new rows in --drift FILE, or None after printing why there are none."""
     if len(ids) != 1:
         print("--drift compares new rows with one dataset. Name it: %s" % ", ".join(sorted(with_checks)))
@@ -487,7 +487,7 @@ def tuning_row_count(summary: dict) -> int:
     return summary["rows"] - (summary.get("test") or {}).get("rows", 0)
 
 
-def run_drift(args, ids, with_checks: dict) -> int:
+def run_drift(args: argparse.Namespace, ids: list[str], with_checks: dict) -> int:
     rows = drift_rows(args, ids, with_checks)
     if rows is None:
         return 2

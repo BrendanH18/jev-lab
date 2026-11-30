@@ -173,13 +173,20 @@ function renderQueries(focusIndex) {
   if (focusIndex !== undefined) ($$("#queries input")[focusIndex] || add).focus();
 }
 
+let activeRevision = null;
+let queuedRevision = null;
+
 async function search() {
   const btn = $("#search");
-  if (btn.disabled) return;
   const queries = S.queries.map((q) => q.trim()).filter(Boolean);
   if (!queries.length) return toast("Add at least one question.");
   if (S.editing) toggleEdit();
   const revision = S.revision;
+  if (activeRevision !== null) {
+    if (revision !== activeRevision) queuedRevision = revision;
+    return;
+  }
+  activeRevision = revision;
   btn.disabled = true;
   mount(btn, h("span", { class: "spin" }), " Searching…");
   try {
@@ -192,8 +199,12 @@ async function search() {
   } catch (e) {
     if (revision === S.revision) handleError(e);
   } finally {
+    activeRevision = null;
     btn.disabled = false;
     mount(btn, icon("search"), "Search");
+    const repeat = queuedRevision === S.revision;
+    queuedRevision = null;
+    if (repeat) search();
   }
 }
 

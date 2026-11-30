@@ -521,7 +521,10 @@ class ScriptTests(Temp):
         dataset = workbench.load_dataset("tickets")
         dataset["rows"][0]["_test"] = True
         workbench.write_dataset(dataset)
-        code, out = self.main("tickets", "tickets", "--drift", same, client=self.configured())
+        client = self.configured()
+        code, out = self.main("tickets", "tickets", "--drift", same, client=client)
+        self.assertNotIn({"text": "billing 0"}, [state for state, _ in client.calls])
+        self.assertEqual(len(client.calls), 23)
         self.assertEqual(code, 0, out)
         self.assertIn("11 dataset rows and 12 new rows", out)
 
