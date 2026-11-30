@@ -47,6 +47,15 @@ test("duplicate ids and option keys are rejected before serialization, including
   assert.equal(JSON.parse(JSON.stringify(questions)).__proto__.type, "choice");
 });
 
+test("structured instruction validation catches nested duplicates and keeps ordinary text editable", () => {
+  const row = choice();
+  row.instructions = '[{"rule":1,"rule":2}]';
+  assert.match(editorQuestionError([row]), /department.*instructions.*repeats key “rule”/);
+  assert.deepEqual(Object.keys(toQuestions([row])), []);
+  row.instructions = "[Hint] refer to the order details";
+  assert.equal(editorQuestionError([row]), null);
+});
+
 test("draft round trips inputs and ordered questions/images without result or settings fields", () => {
   const questions = toQuestions([choice()]);
   const images = { "photo-123": { format: "png", data_base64: "YWJj" }, "photo-456": { sample: "torn-bag" } };

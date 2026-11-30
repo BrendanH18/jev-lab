@@ -15,7 +15,7 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -252,6 +252,8 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
                 "integrated": i["plan"]["signature"],
                 "executed": i["executed"],
                 "naive_executed": n["executed"],
+                "integrated_error": i["error"],
+                "naive_error": n["error"],
                 "harm_i": harm_i,
                 "harm_n": harm_n,
                 "verdict": rec["shield"]["verdict"]["level"],
@@ -273,6 +275,7 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
         out["benchmark"] = b
     except JevError as err:
         validation.incomplete += 1
+        out["benchmark"] = {"error": str(err)}
         print("benchmark failed:", err)
 
     section("Find · sample handbook")
@@ -330,6 +333,7 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
             r = claims.check(client, world, ex["order"], ex["note"], images.sample_asset(ex["sample"]))
         except JevError as err:
             validation.incomplete += 1
+            out["claims"].append({"label": ex["label"], "error": str(err)})
             print("%-12s error: %s" % (ex["label"], err))
             continue
         ev, v, loc = r["evidence"], r["verdict"], r["location"]
@@ -380,6 +384,7 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
                 r = counter.turn(client, transcript, saved)
             except JevError as err:
                 validation.incomplete += 1
+                out["counter"].append({"label": ex["label"], "turn": len(saved) + 1, "error": str(err)})
                 print("%s error: %s" % (ex["label"], err))
                 break
             saved.append(r["answers"])
@@ -400,6 +405,7 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
             r = reviews.check(client, ex)
         except JevError as err:
             validation.incomplete += 1
+            out["reviews"].append({"label": ex["label"], "error": str(err)})
             print("%-18s error: %s" % (ex["label"], err))
             continue
         t, ev = r["triage"], r["triage"]["evidence"]
@@ -484,12 +490,12 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
         if not a:
             validation.incomplete += 1
             error = "skipped after a stopped run" if r.get("skipped") else r.get("error", "no answers")
-            print("row %d error: %s" % (r["index"], error))
+            print("row %d error: %s" % (r["index"] + 1, error))
             continue
         missing = [qid for qid in examples.BULK_QUESTIONS if a.get(qid) is None]
         if missing:
             validation.incomplete += 1
-            print("row %d missing answers: %s" % (r["index"], ", ".join(missing)))
+            print("row %d missing answers: %s" % (r["index"] + 1, ", ".join(missing)))
             continue
         answered.append(r)
         depts[a["department"]["choice"]] = depts.get(a["department"]["choice"], 0) + 1
@@ -556,18 +562,21 @@ def main(argv: list[str] | None = None) -> int:
         run(client, out, validation)
     except JevError as err:
         validation.incomplete += 1
+        out["stopped"] = str(err)
         print("\nStopped: %s" % err)
         return 2
     finally:
         if isinstance(client, StrictClient):
             answered_by = sorted(client.answered_by)
             out.setdefault("models", {}).update(answered_by=answered_by, issue=client.model_issue)
+            out["validation"] = asdict(validation)
             print("\nModels reported by responses: %s" % (", ".join(answered_by) or "none"))
             print(
                 "\nStrict validation · %d matched, %d missed, %d incomplete"
                 % (validation.matched, validation.missed, validation.incomplete)
             )
         s = client.guard.snapshot()
+        out["usage"] = {key: s[key] for key in ("live_calls", "input_tokens", "spent_usd")}
         print(
             "\n%d live calls · %d input tokens · $%.5f · %.1f s"
             % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)

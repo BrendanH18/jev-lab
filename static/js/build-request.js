@@ -3,10 +3,16 @@
 export function editorQuestionError(rows) {
   const ids = new Set();
   for (const row of rows) {
+    if (row.pendingRename) return row.pendingRename.error;
     const id = String(row.id || "").trim();
     if (!id) continue;
     if (ids.has(id)) return `Question id “${id}” is repeated. Give every question a unique id.`;
     ids.add(id);
+    try {
+      parseBuildState(row.instructions);
+    } catch (error) {
+      return `Question “${id}” instructions: ${error.message}`;
+    }
     if (row.type === "choice") {
       const keys = new Set();
       for (const [raw] of row.choice) {
@@ -93,7 +99,10 @@ export function buildContextChanged(current, original) {
 // Invalid JSON can still be intentional plain text, as in the original editor.
 // A valid JSON object/array with repeated keys is different: parsing would silently
 // throw away part of the user's input, so every outbound action must reject it.
-export function parseBuildState(text) {
+export function parseBuildState(text, loadedScalar) {
+  // A saved request can carry a JSON scalar. Keep its type on an unchanged
+  // round trip while retaining the editor's plain-text behavior for new input.
+  if (loadedScalar !== undefined && text === String(loadedScalar)) return loadedScalar;
   if (typeof text !== "string" || !/^[[{]/.test(text.trim())) return text;
   try {
     JSON.parse(text);

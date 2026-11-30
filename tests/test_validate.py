@@ -98,10 +98,16 @@ class ValidateCliTests(unittest.TestCase):
         self.assertIn("Models reported by responses: jev-1.14.0", output)
 
     def test_strict_stops_before_paid_calls_for_unknown_jev_names(self):
-        code, output = self.cli("--strict", names=("jev-latest", "jev-2.0.0", "jev-nightly"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.json"
+            code, output = self.cli("--strict", "--out", str(path), names=("jev-latest", "jev-2.0.0", "jev-nightly"))
+            report = json.loads(path.read_text())
         self.assertEqual(code, 2, output)
         self.assertIn("Update the Jev alias and input price tables for: jev-2.0.0, jev-nightly", output)
         self.assertIn("0 live calls", output)
+        self.assertIn("jev-nightly", report["stopped"])
+        self.assertEqual(report["validation"], {"matched": 0, "missed": 0, "incomplete": 1})
+        self.assertEqual(report["usage"], {"live_calls": 0, "input_tokens": 0, "spent_usd": 0})
 
     def test_strict_uses_the_response_to_verify_alias_targets(self):
         for answered, reason in [
@@ -137,6 +143,9 @@ class ValidateCliTests(unittest.TestCase):
             report = json.loads(path.read_text())
             self.assertEqual(report["examples"]["failed"], 1)
             self.assertEqual(report["models"]["answered_by"], ["jev-1.14.0"])
+            self.assertEqual(report["validation"], {"matched": 7, "missed": 1, "incomplete": 0})
+            self.assertGreater(report["usage"]["spent_usd"], 0)
+            self.assertEqual(report["usage"]["input_tokens"], 1000 * report["usage"]["live_calls"])
 
     def test_strict_marks_a_missing_workbench_answer_incomplete(self):
         code, output = self.cli(
@@ -174,7 +183,12 @@ class ValidateCliTests(unittest.TestCase):
         sleep.assert_called_with(60.0)
 
     def test_strict_fails_on_recoverable_errors_even_when_other_scenarios_match(self):
-        for question in ("damage_visible", "resolved", "topic", "wants_refund"):
+        for question, section in (
+            ("damage_visible", "claims"),
+            ("resolved", "counter"),
+            ("topic", "reviews"),
+            ("wants_refund", "bulk"),
+        ):
             with self.subTest(question=question):
 
                 def pick(state, questions):
@@ -182,10 +196,17 @@ class ValidateCliTests(unittest.TestCase):
                         raise JevError("fake model error")
                     return passing_picks(state, questions)
 
-                code, output = self.cli("--strict", picker=pick)
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "report.json"
+                    code, output = self.cli("--strict", "--out", str(path), picker=pick)
+                    report = json.loads(path.read_text())
                 self.assertEqual(code, 1, output)
                 self.assertIn("0 missed, 1 incomplete", output)
                 self.assertIn("fake model error", output)
+                [failed] = [r for r in report[section] if r.get("error")]
+                self.assertIn("fake model error", failed["error"])
+                if question == "wants_refund":
+                    self.assertIn("row 1 error:", output)
                 code, output = self.cli(picker=pick)
                 self.assertEqual(code, 0, output)
 
@@ -200,11 +221,25 @@ class ValidateCliTests(unittest.TestCase):
                 record["naive"]["error"] = "control world error"
             return record
 
-        with patch.object(validate.Autopilot, "process", broken_process):
-            code, output = self.cli("--strict")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(validate.Autopilot, "process", broken_process):
+            path = Path(tmp) / "report.json"
+            code, output = self.cli("--strict", "--out", str(path))
+            report = json.loads(path.read_text())
         self.assertEqual(code, 1, output)
         self.assertIn("7 matched, 0 missed, 1 incomplete", output)
         self.assertIn("integrated world error", output)
+        self.assertIn("integrated world error", [entry["integrated_error"] for entry in report["autopilot"]])
+        self.assertIn("control world error", [entry["naive_error"] for entry in report["autopilot"]])
+
+    def test_recoverable_benchmark_failure_is_in_the_report(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(validate.Autopilot, "benchmark", side_effect=JevError("benchmark unavailable")),
+        ):
+            path = Path(tmp) / "report.json"
+            code, output = self.cli("--strict", "--out", str(path))
+            self.assertEqual(code, 1, output)
+            self.assertEqual(json.loads(path.read_text())["benchmark"], {"error": "benchmark unavailable"})
 
     def test_strict_fails_when_the_scripted_game_does_not_win(self):
         def pick(state, questions):

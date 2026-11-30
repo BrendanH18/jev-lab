@@ -1,0 +1,95 @@
+import { expect, test } from "@playwright/test";
+import { startBrowserApp } from "./app.mjs";
+
+let app;
+test.beforeAll(async () => {
+  app = await startBrowserApp(({ questions }) => [
+    200,
+    {
+      model: "jev-1.14.0",
+      answers: Object.fromEntries(Object.keys(questions).map((id) => [id, { type: "noul", noul: 0.8 }])),
+      usage: { input_tokens: 100, output_tokens: 1 },
+    },
+  ]);
+});
+test.afterAll(async () => {
+  await app?.close();
+});
+
+async function restoreDraft(page, state) {
+  const draft = {
+    format: "jev-build-draft",
+    version: 1,
+    state,
+    questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
+    images: {},
+  };
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Restore Build draft" }).click();
+  await (await choosing).setFiles({
+    name: "request.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(draft)),
+  });
+  await page.getByRole("button", { name: "Accept Build draft" }).click();
+  await expect(page.getByRole("textbox", { name: "Request state" })).toHaveValue(String(state));
+}
+
+test("Build keeps scalar state types when restoring and downloading a draft", async ({ page }) => {
+  await page.goto(`${app.base}/workbench#build`);
+  for (const state of [false, 42, "42", '{"message":"hello"}', "[1,2]"]) {
+    await restoreDraft(page, state);
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download Build draft" }).click();
+    const stream = await (await downloading).createReadStream();
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    expect(JSON.parse(Buffer.concat(chunks).toString()).state).toBe(state);
+  }
+  await restoreDraft(page, false);
+  await page
+    .getByRole("button", { name: /^Add sample:/ })
+    .first()
+    .click();
+  const withPicture = JSON.parse(await page.getByRole("textbox", { name: "Request state" }).inputValue());
+  expect(withPicture.text).toBe(false);
+  expect(withPicture.photo).toMatch(/^photo-/);
+});
+
+test("structured instruction errors block a run and inline renames keep human expectations", async ({ page }) => {
+  let calls = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/workbench/run") calls++;
+  });
+  await page.goto(`${app.base}/workbench#build`);
+  await restoreDraft(page, "Refund the duplicate charge.");
+  const instructions = page.getByRole("textbox", { name: "Instructions for refund", exact: true });
+  await instructions.fill('{"guide":{"billing":true,"billing":false}}');
+  const run = page.getByRole("button", { name: "Run", exact: true });
+  await run.click();
+  await expect(page.locator("#build-validation")).toContainText("repeats key “billing”");
+  expect(calls).toBe(0);
+  await instructions.fill('{"guide":{"billing":true}}');
+  await run.click();
+  const save = page.getByRole("button", { name: "Save as test", exact: true });
+  await save.click();
+  await page.getByPlaceholder("min", { exact: true }).fill("0.73");
+  const id = page.getByRole("textbox", { name: "Question 1 id", exact: true });
+  await id.fill("");
+  await run.click();
+  await expect(id).toHaveValue("");
+  await expect(page.locator("#build-validation")).toContainText("nonempty id");
+  expect(calls).toBe(1);
+  page.once("dialog", (dialog) => dialog.accept("corrected"));
+  await page.getByRole("button", { name: "Rename safely" }).click();
+  await expect(id).toHaveValue("corrected");
+  await id.fill("billing");
+  await id.press("Tab");
+  await run.click();
+  await save.click();
+  await expect(page.getByPlaceholder("min", { exact: true })).toHaveValue("0.73");
+  await page.getByPlaceholder(/^Test name/).fill("Billing threshold");
+  const saving = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/items"));
+  await page.getByRole("button", { name: "Save to data/workbench/" }).click();
+  expect((await saving).postDataJSON().expect).toEqual({ billing: { min: 0.73 } });
+});
