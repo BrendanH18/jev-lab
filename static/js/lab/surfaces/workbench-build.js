@@ -401,10 +401,10 @@ function planImport(rows, expect, items, limits) {
   return { rows: next, expect, origins: [...rows, ...added.map(() => null)], refs: next.map(() => null) };
 }
 
-function stateView(text) {
+function stateView(text, loadedScalar) {
   let value;
   try {
-    value = parseBuildState(text);
+    value = parseBuildState(text, loadedScalar);
   } catch (error) {
     return { text, kind: "invalid", value: null, error: String(error.message || error) };
   }
@@ -527,7 +527,10 @@ export function wbBuildQuestionsCtx(source = {}) {
     data: {
       get state() {
         const text = str(read(source, "stateText", ""));
-        if (stateMemo.text !== text) stateMemo = { text, view: deepFreeze(clone(stateView(text))) };
+        const scalar = read(source, "loadedScalarState", undefined);
+        if (stateMemo.text !== text || stateMemo.scalar !== scalar) {
+          stateMemo = { text, scalar, view: deepFreeze(clone(stateView(text, scalar))) };
+        }
         return stateMemo.view;
       },
       get images() {

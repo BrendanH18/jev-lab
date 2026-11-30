@@ -48,7 +48,10 @@ const descendants = (node) => [
 test("duplicating a question picks a trim-safe unique id and copies independent criteria", () => {
   const row = question(),
     rows = [row, question("route_copy"), question(" route_copy_2 ")];
+  row.pendingRename = { value: "other id", error: "Invalid id" };
   const copy = duplicateQuestionRow(row, rows);
+  assert.equal(copy.pendingRename, undefined);
+  assert.equal(row.pendingRename.value, "other id");
   assert.equal(copy.id, "route_copy_3");
   copy.choice[0][1] = "Changed";
   copy.score[0] = "Different";
@@ -126,6 +129,7 @@ test("formatting preserves JSON values, leaves plain text alone and rejects malf
   const formatted = formatBuildState(input);
   assert.deepEqual(JSON.parse(formatted.text), JSON.parse(input));
   assert.match(formatted.text, /\n/);
+  assert.equal(formatBuildState(input, input).text, input);
   assert.deepEqual(formatBuildState(" plain input "), {
     text: " plain input ",
     message: "This state is plain text; formatting leaves it unchanged.",

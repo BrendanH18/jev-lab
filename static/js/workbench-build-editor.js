@@ -87,6 +87,7 @@ function renameBuildQuestion(index) {
   if (requested === null) return;
   try {
     const renamed = renameEditorQuestion(W.questions, W.expect, index, requested);
+    delete renamed.rows[index].pendingRename;
     W.questions = renamed.rows;
     W.expect = renamed.expect;
     markBuildEdited();
@@ -230,12 +231,23 @@ export function renderQuestionCard(row, i) {
   );
   const idInput = h("input", {
     class: "input mono",
-    value: row.id,
+    value: row.pendingRename?.value ?? row.id,
     placeholder: "question_id",
     "aria-label": `Question ${i + 1} id`,
   });
   idInput.addEventListener("input", () => {
-    row.id = idInput.value;
+    delete row.pendingRename;
+    const next = idInput.value.trim();
+    if (Object.hasOwn(W.expect || {}, row.id.trim()) || Object.hasOwn(W.expect || {}, next)) {
+      try {
+        const renamed = renameEditorQuestion(W.questions, W.expect, i, next);
+        W.expect = renamed.expect;
+        row.id = renamed.rows[i].id;
+      } catch (error) {
+        // Keep the last valid id and its expectations while the user finishes typing.
+        row.pendingRename = { value: idInput.value, error: error.message };
+      }
+    } else row.id = idInput.value;
     copyButton.disabled = !String(row.id || "").trim();
     markBuildEdited();
   });

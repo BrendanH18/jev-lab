@@ -28,6 +28,7 @@ const S = {
   order: "",
   note: "",
   image: null,
+  upload: null,
   result: null,
   policy: {},
   policyRev: 0,
@@ -61,6 +62,7 @@ async function boot() {
 }
 
 function useExample(ex) {
+  S.upload = null;
   S.order = ex.order;
   S.note = ex.note;
   const sample = S.setup.samples.find((s) => s.name === ex.sample);
@@ -107,7 +109,8 @@ function renderForm() {
     {
       class: "dropzone",
       role: "button",
-      tabindex: "0",
+      tabindex: S.running ? "-1" : "0",
+      "aria-disabled": String(S.running),
       onclick: pick,
       onkeydown: (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -140,9 +143,11 @@ function renderForm() {
         {
           class: `thumb${S.image?.sample === s.name ? " active" : ""}`,
           title: s.about,
+          "aria-pressed": String(S.image?.sample === s.name),
           "aria-label": `Sample: ${s.about}`,
           disabled: S.running,
           onclick: () => {
+            S.upload = null;
             S.image = { sample: s.name, url: s.url, about: s.about };
             S.result = null;
             renderForm();
@@ -156,8 +161,10 @@ function renderForm() {
 
   const run = h(
     "button",
-    { class: "btn primary", id: "run", disabled: S.running },
-    S.running ? [h("span", { class: "spin" }), " Checking…"] : [icon("eye"), "Check claim"],
+    { class: "btn primary", id: "run", disabled: S.running || Boolean(S.upload) },
+    S.running
+      ? [h("span", { class: "spin" }), " Checking…"]
+      : [icon("eye"), S.upload ? "Preparing photo…" : "Check claim"],
   );
   run.addEventListener("click", check);
 
@@ -213,19 +220,29 @@ function renderForm() {
 }
 
 async function useFile(f) {
+  if (S.running) return;
+  const upload = {};
+  S.upload = upload;
+  renderForm();
   try {
     const img = await prepareImage(f);
+    if (S.upload !== upload) return;
     S.image = img;
     S.result = null;
-    renderForm();
     renderResult();
   } catch (e) {
-    toast(e.message || "Could not read that image.", "error");
+    if (S.upload === upload) toast(e.message || "Could not read that image.", "error");
+  } finally {
+    if (S.upload === upload) {
+      S.upload = null;
+      renderForm();
+    }
   }
 }
 
 // ---------- the call ----------
 async function check() {
+  if (S.running || S.upload) return;
   if (!S.image) return toast("Choose a photo first.");
   const submitted = S.image; // the answers belong to this picture, whatever is picked while the call runs
   const rev = S.policyRev;

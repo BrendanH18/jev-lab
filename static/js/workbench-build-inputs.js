@@ -58,12 +58,12 @@ function placeInState(ref) {
   const state = parseState(W.stateText);
   const isObject = state && typeof state === "object" && !Array.isArray(state);
   if (Array.isArray(state)) return "Put its reference in the state or a question.";
-  const obj = isObject ? state : String(state || "").trim() ? { text: state } : {};
+  const obj = isObject ? state : String(state ?? "").trim() ? { text: state } : {};
   let key = "photo";
   for (let n = 2; key in obj; n++) key = `photo_${n}`;
   obj[key] = ref;
   W.stateText = JSON.stringify(obj, null, 2);
-  return isObject || !String(state || "").trim()
+  return isObject || !String(state ?? "").trim()
     ? `Added \`${key}\` to the state.`
     : `Moved the text into \`text\` and added \`${key}\`.`;
 }

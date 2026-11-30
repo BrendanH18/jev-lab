@@ -83,7 +83,7 @@ const parseMaybeJson = (s) => {
   return s;
 };
 export const stringify = (v) => (typeof v === "string" ? v : v === null || v === undefined ? "" : JSON.stringify(v));
-export const parseState = (text) => parseBuildState(text);
+export const parseState = (text) => parseBuildState(text, W.loadedScalarState);
 
 export function toQuestions(rows) {
   // Rendering callers can keep the editor open while invalid keys are being fixed.
@@ -115,7 +115,8 @@ export function toQuestions(rows) {
 
 export const questionEditorError = (rows = W.questions) => editorQuestionError(rows);
 
-export const buildContext = () => buildEditorContext(W.stateText, [W.questions, buildRawText], imagesPayload());
+export const buildContext = () =>
+  buildEditorContext(W.stateText, [W.questions, buildRawText, W.loadedScalarState], imagesPayload());
 export const buildUnsaved = () => buildContextChanged(buildContext(), buildBaseline);
 export const buildResultStale = () => !!W.result && buildContextChanged(buildContext(), buildRunContext);
 
@@ -321,6 +322,7 @@ export function loadInto(
     return false;
   invalidateBuildRun();
   W.stateText = typeof state === "string" ? state : JSON.stringify(state, null, 2);
+  W.loadedScalarState = ["number", "boolean", "string"].includes(typeof state) ? state : undefined;
   W.questions = fromQuestions(questions);
   W.images = imagesFromSpecs(images);
   W.expect = expect || {};
@@ -357,7 +359,7 @@ export function applyBuildQuestions(questions) {
 
 function formatBuildStateText() {
   try {
-    const formatted = formatBuildState(W.stateText);
+    const formatted = formatBuildState(W.stateText, W.loadedScalarState);
     W.stateText = formatted.text;
     markBuildEdited();
     render();
@@ -409,6 +411,7 @@ function buildLabContexts() {
       rows: () => W.questions,
       expect: () => W.expect,
       stateText: () => W.stateText,
+      loadedScalarState: () => W.loadedScalarState,
       images: () => W.images,
       result: () => W.result,
       stale: () => buildResultStale(),

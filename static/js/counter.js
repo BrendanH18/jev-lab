@@ -1,4 +1,4 @@
-import { api, callStats, debounce, h, handleError, initChrome, inspect, mount } from "./common.js";
+import { $, api, callStats, debounce, h, handleError, initChrome, inspect, mount } from "./common.js";
 import { installLab } from "./lab/env.js";
 import { LAB } from "./lab/pages/counter.js";
 
@@ -16,10 +16,11 @@ const S = {
   draft: "",
 };
 
-function reset(sample) {
+function reset(sample, focus = true) {
   S.rev++;
   Object.assign(S, { transcript: [], turns: [], decisions: [], sample, note: "", draft: "" });
   render();
+  if (focus) $("#compose textarea").focus();
 }
 // The example chips, then "New chat".
 function renderSamples() {
@@ -56,29 +57,52 @@ function renderChat() {
     S.turns.map((_, i) => turnNode(i)),
   );
 }
+function stopReason() {
+  if (S.turns.at(-1)?.decisions.at(-1)?.action === "handoff")
+    return "This chat was handed to a person. Start a new chat.";
+  if (S.turns.length >= 20) return "This chat reached its 20-turn limit. Start a new chat.";
+  if (S.decisions.at(-1)?.action === "handoff")
+    return "The current policy hands this chat to a person. Adjust the policy or start a new chat.";
+  return "";
+}
+function syncCompose() {
+  const reason = stopReason();
+  const stopped = S.running || Boolean(reason);
+  $("#compose textarea").disabled = stopped;
+  $("#send-turn").disabled = stopped || !S.draft.trim();
+  const next = $("#sample-turn");
+  if (next) next.disabled = stopped;
+  $("#compose-hint").textContent =
+    reason || "Up to 20 customer turns, 2,000 characters each. Each send makes one live call.";
+}
 function renderCompose() {
-  const terminal = S.decisions.at(-1)?.action === "handoff"; // a closed chat may bring a new need; a handoff is final
-  const stopped = S.running || S.turns.length >= 20 || terminal;
-  const input = h("textarea", { class: "input", maxlength: 2000, "aria-label": "Customer message", disabled: stopped });
+  const input = h("textarea", {
+    class: "input",
+    maxlength: 2000,
+    "aria-label": "Customer message",
+    "aria-describedby": "compose-hint",
+  });
   input.value = S.draft;
   input.addEventListener("input", () => {
     S.draft = input.value;
+    syncCompose();
   });
   const send = h(
     "button",
-    { class: "btn primary", disabled: stopped, onclick: () => run(input.value, true) },
+    { id: "send-turn", class: "btn primary", onclick: () => run(input.value, true) },
     S.running ? "Reading…" : "Send customer turn",
   );
   const next = S.sample?.turns[S.turns.length];
   mount(
     "#compose",
-    h("p", { class: "muted" }, "Up to 20 customer turns, 2,000 characters each. Each send makes one live call."),
+    h("p", { class: "muted", id: "compose-hint" }),
     next
-      ? h("button", { class: "btn", disabled: stopped, onclick: () => run(next) }, `Next sample turn: ${next}`)
+      ? h("button", { class: "btn", id: "sample-turn", onclick: () => run(next) }, `Next sample turn: ${next}`)
       : null,
     input,
     send,
   );
+  syncCompose();
 }
 function render() {
   renderSamples();
@@ -87,7 +111,8 @@ function render() {
   renderResult();
 }
 async function run(text, typed = false) {
-  if (!text.trim() || S.running) return;
+  if (!text.trim() || S.running || stopReason()) return;
+  const rev = S.rev;
   S.running = true;
   render();
   const transcript = [...S.transcript, { speaker: "customer", text }];
@@ -102,13 +127,19 @@ async function run(text, typed = false) {
     S.transcript = [...transcript, { speaker: "bot", text: r.decisions.at(-1).text }];
     S.decisions = r.decisions;
     if (typed) S.draft = "";
+    const policyChanged = rev !== S.rev;
     S.rev++;
-    await decideAgain();
+    S.note = "";
+    if (policyChanged) await decideAgain();
   } catch (e) {
     handleError(e);
   } finally {
     S.running = false;
     render();
+    if (document.activeElement === document.body) {
+      const target = stopReason() ? $("#samples button:last-child") : $("#compose textarea");
+      target.focus();
+    }
   }
 }
 async function decideAgain() {
@@ -119,9 +150,11 @@ async function decideAgain() {
     if (rev !== S.rev) return;
     S.decisions = r.decisions;
     S.note = `Re-decided in ${r.compute_ms} ms · no Jev call`;
-    render();
+    renderChat();
+    renderResult();
+    syncCompose();
   } catch (e) {
-    handleError(e);
+    if (rev === S.rev) handleError(e);
   }
 }
 const redecide = debounce(decideAgain, 120);
@@ -130,7 +163,8 @@ function applyPolicy(next) {
   S.policy = { ...next };
   S.rev++;
   renderPolicy();
-  redecide();
+  $("#policy button").focus();
+  if (S.turns.length) redecide();
 }
 function renderPolicy() {
   const fields = [
@@ -147,6 +181,7 @@ function renderPolicy() {
     fields.map(([key, label, max, step]) => {
       const out = h("output", {}, String(S.policy[key]));
       const input = h("input", {
+        id: `policy-${key}`,
         type: "range",
         min: key.endsWith("turns") ? 1 : 0,
         max,
@@ -158,9 +193,9 @@ function renderPolicy() {
         S.policy[key] = Number(input.value);
         out.textContent = input.value;
         S.rev++;
-        redecide();
+        if (S.turns.length) redecide();
       });
-      return h("div", { class: "slider" }, h("label", {}, label), input, out);
+      return h("div", { class: "slider" }, h("label", { for: input.id }, label), input, out);
     }),
     h("button", { class: "btn sm", onclick: () => applyPolicy(S.setup.policy) }, "Reset policy"),
   );
@@ -240,7 +275,7 @@ async function boot() {
   installLab(LAB);
   S.setup = await api("/api/counter/setup");
   S.policy = { ...S.setup.policy };
-  reset(S.setup.examples[0]);
+  reset(S.setup.examples[0], false);
   renderPolicy();
 }
 boot().catch(handleError);
