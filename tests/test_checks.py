@@ -602,10 +602,10 @@ class ScriptTests(Temp):
         self.save()
         client = self.configured()
         unknown = "missing%\r\nname"
-        code, out = self.main(unknown, "--format", "github", client=client)
+        code, out = self.main("refunds", unknown, "--format", "github", client=client)
         self.assertEqual(code, 2, out)
         self.assertEqual(len(out.splitlines()), 1)
-        self.assertIn("missing%25%0D%0Aname", out)
+        self.assertIn("Not run: refunds, missing%25%0D%0Aname", out)
         code, out = self.main("refunds", unknown, "--format", "json", client=client)
         selection = json.loads(out)
         self.assertEqual((code, selection["unknown_ids"], selection["not_run"]), (2, [unknown], ["refunds", unknown]))
@@ -613,6 +613,9 @@ class ScriptTests(Temp):
         code, out = self.main("--format", "json", client=client)
         self.assertEqual(code, 2, out)
         self.assertEqual(json.loads(out)["error"], "missing_key")
+        code, out = self.main("--format", "github", client=client)
+        self.assertEqual(code, 2, out)
+        self.assertIn("Not run: refunds", out)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as err:
             self.main("--format", "json", "--estimate", client=client)
         self.assertEqual(err.exception.code, 2)
@@ -650,9 +653,10 @@ class ScriptTests(Temp):
                 report = json.loads(out)
                 self.assertEqual([r["id"] for r in report["checks"]], ids[:2])
                 self.assertEqual([r["status"] for r in report["checks"]], ["pass", "error"])
+                self.assertIs(report["checks"][1]["interrupted"], True)
                 self.assertEqual(report["not_run"], ["later"])
             else:
-                self.assertIn("interrupted: ERROR", out)
+                self.assertIn("interrupted: ERROR · interrupted by user", out)
                 self.assertIn("1 of 3 checks passed. Not run: later", out)
 
     def test_ci_describes_invalid_labels_without_printing_rows_or_label_values(self):
@@ -669,6 +673,27 @@ class ScriptTests(Temp):
         self.assertEqual(code, 2, out)
         self.assertEqual(json.loads(out)["checks"][0]["invalid_labels"], 1)
         self.assertNotIn("private invalid label", out)
+        self.assertNotIn(dataset["rows"][0]["text"], out)
+
+    def test_ci_slice_errors_explain_partial_and_entirely_unanswered_slices(self):
+        self.save()
+        rows = results([(0.98, True), (0.98, "private label"), (0.98, True), (0.98, True)])
+        for row in rows:
+            row["row"] = {"channel": "private selector"}
+        rows[2]["answers"] = {}
+        rows[3].pop("answers")
+        target = {"field": "channel", "value": "private selector", "min_accuracy": 1, "min_coverage": 1}
+        check = checks.validate_check(dict(CHECK, slice_targets=[target]), Q)
+        for sample, expected in [
+            (rows, "3 of 4 rows answered · rows with unreadable gated answers: 1 · rows with invalid labels: 1"),
+            (rows[3:], "0 of 1 rows answered · no fully labeled rows could be scored"),
+        ]:
+            report = dict(checks.evaluate(sample, check), id="refunds")
+            with patch.object(checks, "run", return_value=report):
+                code, out = self.main("refunds", "--format", "github", client=self.configured())
+            self.assertEqual(code, 2, out)
+            self.assertIn("required slice 1: ERROR · " + expected, out)
+            self.assertNotIn("private", out)
 
     def test_github_distinguishes_lower_bound_from_observed_accuracy(self):
         self.save(check=dict(CHECK, bound="lower"))

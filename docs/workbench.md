@@ -1263,7 +1263,9 @@ For another CI system, capture the structured summary:
 uv run --locked scripts/check.py review-topics --format json > check-summary.json
 ```
 
-Both formats preserve the check exit codes. The JSON summary covers status, counts, targets and
+Interrupting either CI format during a check prints a partial summary and exits 130. The summary
+identifies the interrupted check, completed checks and IDs still waiting to run.
+The JSON summary covers status, counts, targets and
 usage, with slice targets identified by position. The CI formats leave row inputs, labels, and
 answers out of their output. The default text report remains useful for a local investigation.
 
