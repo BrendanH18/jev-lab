@@ -4,7 +4,7 @@ import { comparePendingCalls, mergeCompareRetry } from "./compare-retry.js";
 import { PERTURBS, VARIANTS, parseVariantText, reverseOptions } from "./variants.js";
 import { confirmSpend, estimateLine } from "./estimate.js";
 import { W } from "./workbench-state.js";
-import { toQuestions } from "./workbench-build.js";
+import { questionEditorError, toQuestions } from "./workbench-build.js";
 import { render } from "./workbench.js";
 import { countRows, rowsPayload, syncAttachedSets } from "./workbench-bulk-inputs.js";
 import { loadModels } from "./workbench-models.js";
@@ -180,6 +180,10 @@ function variantPanel(i) {
 
 // The fill buttons: a variant gets Build's questions ("build"), the sample set ("sample") or its terse rewording ("terse").
 function cmpFill(i, from) {
+  if (from === "build") {
+    const error = questionEditorError();
+    if (error) return toast(error, "error");
+  }
   const questions =
     from === "build" ? toQuestions(W.questions) : from === "sample" ? W.bulk.sampleQuestions : W.compare.terse;
   W.compare.variants[i].text = JSON.stringify(questions, null, 2);
@@ -257,14 +261,13 @@ export function renderCompare() {
   const c = W.compare;
   const b = W.bulk;
   loadModels();
-  const count = h("h2", {}, `Rows · ${countRows(b.rowsText)}`);
+  const nRows = countRows(b.rowsText);
+  const count = h("h2", {}, `Rows · ${nRows}`);
   // Disabled from state, not on the button alone: a render during a run must not offer a second paid run.
   const runBtn = h(
     "button",
-    { class: "btn primary", id: "cmp-run", onclick: runCompare, disabled: c.running },
-    c.running === "compare"
-      ? [h("span", { class: "spin" }), " Running both variants…"]
-      : runLabel(countRows(b.rowsText)),
+    { class: "btn primary", id: "cmp-run", onclick: runCompare, disabled: !!c.running || !nRows },
+    c.running === "compare" ? [h("span", { class: "spin" }), " Running both variants…"] : runLabel(nRows),
   );
   const rows = h(
     "textarea",
@@ -276,7 +279,10 @@ export function renderCompare() {
     syncAttachedSets();
     const n = countRows(b.rowsText);
     count.textContent = `Rows · ${n}`;
-    if (!c.running) mount(runBtn, runLabel(n));
+    if (!c.running) {
+      runBtn.disabled = !n;
+      mount(runBtn, runLabel(n));
+    }
     updateCompareRetry();
   });
   return h(
@@ -341,11 +347,20 @@ export function renderCompare() {
             {},
             runBtn,
             " ",
-            estimateLine(h, api, "compare", () => ({ rows: rowsPayload(), variants: compareVariants() })),
+            estimateLine(h, api, "compare", () =>
+              countRows(b.rowsText) ? { rows: rowsPayload(), variants: compareVariants() } : null,
+            ),
           ),
         ),
       ),
     ),
+    c.result && !c.result.retry
+      ? h(
+          "p",
+          { id: "cmp-report-source", class: "muted", role: "status", hidden: compareDraftMatches(c.runRequest) },
+          "The report below uses the rows and variants from the last run. Run both variants to compare the edited inputs.",
+        )
+      : null,
     c.result ? renderCompareReport(compareRetryControls) : null,
     c.result && c.report ? renderCompareRows() : null,
   );
@@ -391,9 +406,11 @@ function compareRetryBody() {
 const compareRetryChanged = "Rows or variant settings changed. Restore the original inputs or run both variants again.";
 
 function updateCompareRetry(host = $("#compare-retry")) {
-  if (!host) return;
   const c = W.compare;
   const changed = !compareDraftMatches(c.runRequest);
+  const source = $("#cmp-report-source");
+  if (source) source.hidden = !changed;
+  if (!host) return;
   const count = compareRetryPositions().length;
   const button = $("#compare-retry-run", host);
   button.disabled = changed || !count || !!c.running;
@@ -555,8 +572,9 @@ async function retryCompare() {
     // The report and retry both belong to the same frozen request, even if the editor changed after dispatch.
     const result = mergeCompareRetry(previous, attempt);
     c.result = result;
-    if (!cmpQuestions(result).includes(c.qid)) c.qid = chooseCmpQuestion();
-    await rescoreCompare();
+    const sameQuestion = cmpQuestions(result).includes(c.qid);
+    if (!sameQuestion) c.qid = chooseCmpQuestion();
+    await rescoreCompare(sameQuestion && !!c.report?.cascade);
     if (result.stopped) toast(result.stopped, "error");
     if (result.retry_error) toast(result.retry_error, "error");
   } catch (e) {

@@ -32,3 +32,179 @@ test("choosing a sample supersedes a photo still decoding", async ({ page }) => 
     await app.close();
   }
 });
+
+function startClaimsApp() {
+  return startBrowserApp(({ questions }) => {
+    const answers = {};
+    for (const [id, q] of Object.entries(questions)) {
+      if (q.type === "choice") {
+        const choice = Object.keys(q.criteria)[0];
+        answers[id] = { type: "choice", choice, probabilities: { [choice]: 1 }, confidence: 1 };
+      } else if (q.type === "score") {
+        answers[id] = {
+          type: "score",
+          score: 2,
+          probabilities: { 2: 1 },
+          legend: Object.fromEntries(q.criteria.entries()),
+          confidence: 1,
+        };
+      } else if (q.type === "box") {
+        answers[id] = { type: "box", box: { left: 0.1, right: 0.8, top: 0.2, bottom: 0.7 }, confidence: 1 };
+      } else answers[id] = { type: "noul", noul: 0.9 };
+    }
+    return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 100, output_tokens: 10 } }];
+  });
+}
+
+test("Claims can retry a failed policy decision without paying to read the photo again", async ({ page }) => {
+  const app = await startClaimsApp();
+  try {
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.goto(`${app.base}/claims`);
+    let calls = 0;
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/claims/check")) calls++;
+    });
+    const note = page.getByRole("textbox", { name: "Customer's note" });
+    const run = page.getByRole("button", { name: "Check claim" });
+    await note.fill("🌱".repeat(2001));
+    await run.click();
+    await expect(note).toHaveJSProperty("validationMessage", "Use 2,000 characters or fewer for the customer’s note.");
+    expect(calls).toBe(0);
+    await note.fill("🌱".repeat(2000));
+    const checked = page.waitForResponse("**/api/claims/check");
+    await run.click();
+    expect((await checked).status()).toBe(200);
+    await expect(run).toBeFocused();
+    const decision = page.getByRole("heading", { name: "Claim decision" });
+    await expect(decision).toBeVisible();
+    let failDecision;
+    const fail = new Promise((resolve) => {
+      failDecision = resolve;
+    });
+    await page.route(
+      "**/api/claims/decide",
+      async (route) => {
+        await fail;
+        await route.fulfill({ status: 503, json: { error: "Replay unavailable" } });
+      },
+      { times: 1 },
+    );
+    const reset = page.getByRole("button", { name: "Reset to defaults" });
+    const pending = page.waitForRequest("**/api/claims/decide");
+    await reset.click();
+    await pending;
+    await expect(reset).toBeFocused();
+    await expect(run).toBeDisabled();
+    await run.evaluate((button) => button.click());
+    failDecision();
+    await expect(page.getByRole("alert")).toContainText("Replay unavailable");
+    await expect(decision).toHaveCount(0);
+    await expect(run).toBeDisabled();
+    await run.evaluate((button) => button.click());
+    await page.getByRole("button", { name: "Apply current policy without a Jev call" }).click();
+    await expect(decision).toBeVisible();
+    expect(calls).toBe(1);
+    await page.route(
+      "**/api/claims/decide",
+      (route) => route.fulfill({ status: 503, json: { error: "Policy still unavailable" } }),
+      { times: 1 },
+    );
+    await reset.click();
+    await expect(page.getByRole("alert").filter({ hasText: "Policy still unavailable" })).toBeVisible();
+    await expect(run).toBeDisabled();
+    await note.fill("The replacement bag arrived damaged.");
+    await expect(run).toBeEnabled();
+    const replacement = page.waitForResponse("**/api/claims/check");
+    await run.click();
+    expect((await replacement).status()).toBe(200);
+    await expect(decision).toBeVisible();
+    expect(calls).toBe(2);
+    const order = page.getByRole("combobox", { name: "Order" });
+    await order.selectOption({ index: 1 });
+    await expect(order).toBeFocused();
+    const sample = page.locator(".thumb").last();
+    await sample.press("Enter");
+    await expect(sample).toBeFocused();
+    await page.locator("#claim-form .chip").last().press("Enter");
+    await expect(note).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test("equivalent claim inputs preserve the saved answers and the free retry", async ({ page }) => {
+  const app = await startClaimsApp();
+  try {
+    await page.goto(`${app.base}/claims`);
+    let calls = 0;
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/claims/check")) calls++;
+    });
+    const run = page.getByRole("button", { name: "Check claim" });
+    const decision = page.getByRole("heading", { name: "Claim decision" });
+    const retry = page.getByRole("button", { name: "Apply current policy without a Jev call" });
+    const reset = page.getByRole("button", { name: "Reset to defaults" });
+    await page.route("**/api/claims/decide", (route) =>
+      route.fulfill({ status: 503, json: { error: "Replay unavailable" } }),
+    );
+    await run.click();
+    await expect(decision).toBeVisible();
+    await reset.click();
+    await expect(retry).toBeVisible();
+    await page.locator(".thumb[aria-pressed=true]").click();
+    await expect(retry).toBeVisible();
+    await expect(run).toBeDisabled();
+    const note = page.getByRole("textbox", { name: "Customer's note" });
+    await note.fill(` ${await note.inputValue()}\n`);
+    await page.locator("#claim-form .chip").first().click();
+    await expect(retry).toBeVisible();
+    await expect(run).toBeDisabled();
+    expect(calls).toBe(1);
+
+    const file = page.locator('input[type="file"]');
+    const path = fileURLToPath(new URL("../../static/img/samples/intact-bag.png", import.meta.url));
+    await file.setInputFiles(path);
+    await expect(page.locator(".picked")).toContainText("intact-bag.png");
+    await run.click();
+    await expect(decision).toBeVisible();
+    await reset.click();
+    await expect(retry).toBeVisible();
+    await file.setInputFiles(path);
+    await expect(page.getByRole("button", { name: "Preparing photo…" })).toHaveCount(0);
+    await expect(retry).toBeVisible();
+    await expect(run).toBeDisabled();
+    expect(calls).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test("finishing photo preparation preserves the customer's note selection", async ({ page }) => {
+  const app = await startBrowserApp(() => [500, {}]);
+  try {
+    await page.addInitScript(() => {
+      const decode = window.createImageBitmap.bind(window);
+      window.createImageBitmap = async (...args) => {
+        await new Promise((resolve) => {
+          window.releaseDecode = resolve;
+        });
+        return decode(...args);
+      };
+    });
+    await page.goto(`${app.base}/claims`);
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles(fileURLToPath(new URL("../../static/img/samples/intact-bag.png", import.meta.url)));
+    const note = page.getByRole("textbox", { name: "Customer's note" });
+    await note.fill("I found broken beans in the bag.");
+    await note.evaluate((el) => el.setSelectionRange(8, 14));
+    await page.evaluate(() => window.releaseDecode());
+    await expect(page.locator(".picked")).toContainText("intact-bag.png");
+    await expect(note).toBeFocused();
+    await expect(note).toHaveJSProperty("selectionStart", 8);
+    await expect(note).toHaveJSProperty("selectionEnd", 14);
+  } finally {
+    await app.close();
+  }
+});

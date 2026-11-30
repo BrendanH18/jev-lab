@@ -19,7 +19,7 @@ test.beforeAll(async () => {
       200,
       {
         model: "jev-1.14.0",
-        answers: { urgent: { type: "noul", noul: 0.8 } },
+        answers: { urgent: { type: "noul", noul: row === "disagreement" && variant === "B" ? 0.2 : 0.8 } },
         usage: { input_tokens: 100, output_tokens: 1 },
       },
     ];
@@ -56,7 +56,9 @@ test("a retry selection changed while Compare's spend confirmation is pending se
   await page.goto(`${app.base}/workbench#compare`);
   await page.getByLabel("Variant A questions as JSON").fill(JSON.stringify(question("A")));
   await page.getByLabel("Variant B questions as JSON").fill(JSON.stringify(question("B")));
-  const rows = ["row one", "row two", "row three"].map((text) => JSON.stringify({ text, _expect: { urgent: true } }));
+  const rows = ["row one", "row two", "row three"].map((text, i) =>
+    JSON.stringify({ text, channel: i ? "phone" : "email", _expect: { urgent: true } }),
+  );
   await page.getByLabel("Rows, shared with the Bulk tab").fill(rows.join("\n"));
 
   // A first run in which rows two and three fail on both variants: four unanswered calls.
@@ -105,6 +107,8 @@ test("a retry selection changed while Compare's spend confirmation is pending se
 
   // The changed selection runs only after another deliberate retry, and only for the calls it holds.
   await expect(retry).toHaveText("Retry 3 selected calls");
+  const cascade = page.locator("#cascade");
+  await cascade.getByRole("slider").fill("0.84");
   await retry.click();
   await expect(page.getByText("Choose from 1 unanswered call", { exact: true })).toBeVisible();
   expect(dialogs).toHaveLength(2);
@@ -113,13 +117,76 @@ test("a retry selection changed while Compare's spend confirmation is pending se
   expect(sent).toEqual(["row three A", "row two A", "row two B"]);
 
   // The report covers the two answered pairs. Changing the cascade uses those answers.
-  const cascade = page.locator("#cascade");
   await expect(cascade.getByRole("heading")).toContainText("2 labeled rows");
+  await expect(cascade.getByRole("slider")).toHaveValue("0.84");
   await cascade.getByLabel("Variant the cascade asks first").selectOption("B");
   await expect(cascade.locator("#cas-table tbody th").first()).toHaveText("B alone");
   await cascade.getByRole("slider").fill("0.92");
   await expect(cascade.locator("#cas-value")).toHaveText("0.92");
   await expect(cascade.locator("#cas-code")).toContainText(">= 0.92");
+  await page.getByLabel("Compare slice field").selectOption("channel");
+  await expect(page.getByRole("cell", { name: "phone", exact: true })).toBeVisible();
+  await expect(cascade.getByRole("slider")).toHaveValue("0.92");
+  await expect(cascade.locator("#cas-code")).toContainText(">= 0.92");
   expect(stub.calls).toHaveLength(3);
   expect(errors).toEqual([]);
+});
+
+test("Compare reports original row positions and distinguishes draft edits, failed calls and invalid labels", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${app.base}/workbench#compare`);
+  await page.getByLabel("Variant A questions as JSON").fill(JSON.stringify(question("A")));
+  await page.getByLabel("Variant B questions as JSON").fill(JSON.stringify(question("B")));
+  const rows = page.getByLabel("Rows, shared with the Bulk tab");
+  const run = page.locator("#cmp-run");
+  await rows.fill('[null, ""]');
+  await expect(run).toBeDisabled();
+  const input = JSON.stringify([
+    null,
+    { text: "held", _test: true },
+    { text: "disagreement", _expect: { urgent: "?" } },
+  ]);
+  await rows.fill(input);
+  await run.click();
+  const report = page.locator("#compare-report");
+  await expect(page.locator("#compare-rows tbody tr").first().locator("td").first()).toHaveText("3");
+  await expect(report.getByText(/labels ignored for A: row 3/)).toBeVisible();
+  await expect(report.getByText("No paired answers have a valid label for “urgent”.")).toBeVisible();
+  await rows.fill("different inputs");
+  await expect(page.locator("#cmp-report-source")).toBeVisible();
+  await rows.fill(input);
+  await expect(page.locator("#cmp-report-source")).toBeHidden();
+  stub.failing.add("disagreement");
+  try {
+    await run.click();
+    await expect(report.getByText("Neither variant returned an answer to “urgent” on these rows.")).toBeVisible();
+    await expect(report.getByRole("row", { name: /rows answered/ })).toContainText("0 of 1 · 1 failed");
+    await expect(report.getByRole("button", { name: "Retry 2 selected calls" })).toBeEnabled();
+  } finally {
+    stub.failing.clear();
+  }
+});
+
+test("the first paired answers after a retry initialize the cascade from the score report", async ({ page }) => {
+  await page.goto(`${app.base}/workbench#compare`);
+  await page.getByLabel("Variant A questions as JSON").fill(JSON.stringify(question("A")));
+  await page.getByLabel("Variant B questions as JSON").fill(JSON.stringify(question("B")));
+  await page
+    .getByLabel("Rows, shared with the Bulk tab")
+    .fill(JSON.stringify({ text: "unanswered", _expect: { urgent: true } }));
+  stub.failing.add("unanswered");
+  try {
+    await page.locator("#cmp-run").click();
+    await expect(page.locator("#compare-retry-run")).toHaveText("Retry 2 selected calls");
+    await expect(page.locator("#cascade")).toHaveCount(0);
+  } finally {
+    stub.failing.clear();
+  }
+  const score = page.waitForResponse((response) => response.url().endsWith("/api/workbench/compare/score"));
+  await page.locator("#compare-retry-run").click();
+  const { cascade } = await (await score).json();
+  const start = cascade.match?.escalated ? cascade.match : cascade.best;
+  await expect(page.locator("#cas-slider")).toHaveValue(String(start.threshold));
 });

@@ -19,6 +19,12 @@ export async function startBrowserApp(respond) {
     for await (const chunk of req) chunks.push(chunk);
     let raw = Buffer.concat(chunks);
     if (req.headers["content-encoding"] === "zstd") raw = zlib.zstdDecompressSync(raw); // the SDK on Python 3.14
+    const contentType = req.headers["content-type"];
+    if (contentType?.startsWith("multipart/form-data")) {
+      const form = await new Response(raw, { headers: { "Content-Type": contentType } }).formData();
+      const request = form.get("request");
+      raw = typeof request === "string" ? request : await request.text();
+    }
     send(...respond(JSON.parse(raw)));
   });
   stub.listen(0, "127.0.0.1");

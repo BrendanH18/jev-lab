@@ -230,7 +230,7 @@ def _read(qtype: str, answer: dict, signal: str) -> Tuple[Any, float, float]:
         top = probs[predicted]
     else:
         levels = {k: int(k) for k in probs}  # level keys must be whole numbers; ValueError otherwise
-        best = max(probs, key=probs.get)
+        best = min(probs, key=lambda key: (-probs[key], levels[key]))
         predicted, top = levels[best], probs[best]
     if signal == "confidence":
         stated = answer.get("confidence")
