@@ -1,5 +1,6 @@
 import {
   $,
+  $$,
   api,
   callStats,
   h,
@@ -15,7 +16,7 @@ import {
 import { installLab } from "./lab/env.js";
 import { LAB } from "./lab/pages/find.js";
 
-const S = { text: "", queries: [], editing: false, result: null, focus: 0 };
+const S = { text: "", queries: [], editing: false, result: null, focus: 0, revision: 0 };
 const MAX_Q = 8;
 
 async function boot() {
@@ -32,19 +33,21 @@ async function boot() {
   $("#doc-sample").addEventListener("click", () => {
     S.text = sample.text;
     S.editing = false;
-    S.result = null;
+    invalidateResults();
     renderDoc();
-    renderResults();
   });
   $("#doc-edit").addEventListener("click", toggleEdit);
   $("#q-add").addEventListener("click", () => {
     if (S.queries.length < MAX_Q) {
       S.queries.push("");
-      renderQueries(true);
+      renderQueries(S.queries.length - 1);
     }
   });
   $("#search").addEventListener("click", search);
-  window.addEventListener("jev:key", search);
+  window.addEventListener("jev:key", () => {
+    invalidateResults();
+    search();
+  });
   search();
 }
 
@@ -58,22 +61,35 @@ function lines() {
 function toggleEdit() {
   if (S.editing) {
     S.text = $("#doc textarea").value;
-    S.result = null;
-    renderResults();
   }
   S.editing = !S.editing;
+  if (S.editing) invalidateResults();
   renderDoc();
+  if (S.editing) $("#doc textarea").focus();
+}
+
+function invalidateResults() {
+  S.revision++;
+  if (!S.result) return;
+  S.result = null;
+  renderResults();
+  if (!S.editing) renderDoc();
 }
 
 // Focus one question's result, as clicking its card does: the document highlights its lines.
 function focusResult(qi) {
   S.focus = qi;
-  renderResults();
+  for (const [index, card] of $$("#results .result").entries()) {
+    card.classList.toggle("selected", index === qi);
+    $(".q", card).setAttribute("aria-pressed", String(index === qi));
+  }
   renderDoc();
 }
 
 function showLine(index) {
-  document.getElementById(`ln-${index}`)?.scrollIntoView({ block: "center" });
+  const line = document.getElementById(`ln-${index}`);
+  line?.focus({ preventScroll: true });
+  line?.scrollIntoView({ block: "center" });
 }
 
 // The document's lines: the first 255.
@@ -82,7 +98,8 @@ function renderDoc() {
   $("#doc-count").textContent = `${ls.length} lines${ls.length > 255 ? " (first 255 searched)" : ""}`;
   mount("#doc-edit", S.editing ? "Done" : "Edit");
   if (S.editing) {
-    mount("#doc", h("div", { class: "panel-body" }, h("textarea", { class: "input", spellcheck: "false" }, S.text)));
+    const editor = h("textarea", { class: "input", "aria-label": "Document text", spellcheck: "false" }, S.text);
+    mount("#doc", h("div", { class: "panel-body" }, editor));
     return;
   }
   const hits = new Map();
@@ -95,28 +112,42 @@ function renderDoc() {
     h(
       "div",
       { class: "doc" },
-      ls
-        .slice(0, 255)
-        .map((l, i) =>
-          h(
-            "div",
-            { class: `ln ${/^Section [A-Z]:/.test(l) ? "head" : ""} ${hits.get(i) || ""}`, id: `ln-${i}` },
-            h("span", { class: "id" }, `L${String(i).padStart(3, "0")}`),
-            h("span", {}, l),
-          ),
+      ls.slice(0, 255).map((l, i) =>
+        h(
+          "div",
+          {
+            class: `ln ${/^Section [A-Z]:/.test(l) ? "head" : ""} ${hits.get(i) || ""}`,
+            id: `ln-${i}`,
+            tabindex: -1,
+          },
+          h("span", { class: "id" }, `L${String(i).padStart(3, "0")}`),
+          h("span", {}, l),
         ),
+      ),
     ),
   );
 }
 
-function renderQueries(focusLast = false) {
+function updateQuestionCount() {
+  const count = S.queries.filter((query) => query.trim()).length;
+  $("#q-note").textContent = `${count} × 2 questions in one call`;
+}
+
+function renderQueries(focusIndex) {
   const rows = S.queries.map((q, i) => {
-    const input = h("input", { class: "input", value: q, placeholder: "Ask the document something…" });
+    const input = h("input", {
+      class: "input",
+      value: q,
+      "aria-label": `Question ${i + 1}`,
+      placeholder: "Ask the document something…",
+    });
     input.addEventListener("input", () => {
       S.queries[i] = input.value;
+      invalidateResults();
+      updateQuestionCount();
     });
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") search();
+      if (e.key === "Enter" && !e.isComposing) search();
     });
     return h(
       "div",
@@ -126,10 +157,11 @@ function renderQueries(focusLast = false) {
         "button",
         {
           class: "btn sm ghost",
-          "aria-label": "Remove",
+          "aria-label": `Remove question ${i + 1}`,
           onclick: () => {
             S.queries.splice(i, 1);
-            renderQueries();
+            if (input.value.trim()) invalidateResults();
+            renderQueries(Math.min(i, S.queries.length - 1));
           },
         },
         icon("x"),
@@ -137,28 +169,45 @@ function renderQueries(focusLast = false) {
     );
   });
   mount("#queries", rows);
-  $("#q-note").textContent = `${S.queries.length} × 2 questions in one call`;
-  if (focusLast) $$("#queries input").at(-1)?.focus();
+  updateQuestionCount();
+  const add = $("#q-add");
+  add.disabled = S.queries.length >= MAX_Q;
+  add.title = add.disabled ? `At most ${MAX_Q} questions per search` : "";
+  if (focusIndex !== undefined) ($$("#queries input")[focusIndex] || add).focus();
 }
-const $$ = (s) => [...document.querySelectorAll(s)];
+
+let activeRevision = null;
+let queuedRevision = null;
 
 async function search() {
+  const btn = $("#search");
   const queries = S.queries.map((q) => q.trim()).filter(Boolean);
   if (!queries.length) return toast("Add at least one question.");
   if (S.editing) toggleEdit();
-  const btn = $("#search");
+  const revision = S.revision;
+  if (activeRevision !== null) {
+    if (revision !== activeRevision) queuedRevision = revision;
+    return;
+  }
+  activeRevision = revision;
   btn.disabled = true;
   mount(btn, h("span", { class: "spin" }), " Searching…");
   try {
-    S.result = await api("/api/find", { text: S.text, queries });
+    const result = await api("/api/find", { text: S.text, queries });
+    if (revision !== S.revision) return;
+    S.result = result;
     S.focus = 0;
     renderResults();
     renderDoc();
   } catch (e) {
-    handleError(e);
+    if (revision === S.revision) handleError(e);
   } finally {
+    activeRevision = null;
     btn.disabled = false;
     mount(btn, icon("search"), "Search");
+    const repeat = queuedRevision === S.revision;
+    queuedRevision = null;
+    if (repeat) search();
   }
 }
 
@@ -192,18 +241,13 @@ function resultCard(res, qi) {
   return h(
     "div",
     {
-      class: `result panel-body${qi === S.focus ? "" : ""}`,
-      style: {
-        borderBottom: "1px solid var(--line)",
-        cursor: "pointer",
-        background: qi === S.focus ? "var(--panel-2)" : "",
-      },
+      class: `result panel-body${qi === S.focus ? " selected" : ""}`,
       onclick: () => focusResult(qi),
     },
     h(
       "div",
       { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
-      h("span", { class: "q" }, `“${res.query}”`),
+      h("button", { class: "q", "aria-pressed": String(qi === S.focus) }, `“${res.query}”`),
       h("div", { style: { flex: 1 } }),
       statusBadge(res.verdict),
       h(
@@ -219,7 +263,7 @@ function resultCard(res, qi) {
         .filter((hit, i) => i === 0 || hit.prob >= 0.01)
         .map((hit, i) =>
           h(
-            "div",
+            "button",
             {
               class: `hit${i === 0 ? " top" : ""}`,
               onclick: (e) => {
@@ -229,13 +273,13 @@ function resultCard(res, qi) {
               },
             },
             h(
-              "div",
+              "span",
               {},
-              h("div", { class: "p" }, pct(hit.prob)),
-              h("div", { class: "mini" }, h("i", { style: { width: pct(hit.prob, 1) } })),
+              h("span", { class: "p" }, pct(hit.prob)),
+              h("span", { class: "mini" }, h("i", { style: { width: pct(hit.prob, 1) } })),
             ),
             h(
-              "div",
+              "span",
               { class: "txt" },
               h("span", { class: "faint mono", style: { fontSize: "11px", marginRight: "6px" } }, hit.id),
               hit.text,

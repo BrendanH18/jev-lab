@@ -616,13 +616,18 @@ export function openSettings(reason = "") {
   const input = h("input", {
     class: "input mono",
     type: "password",
+    "aria-label": "TypeSafe API key",
     placeholder: "paste your TypeSafe API key",
     autocomplete: "new-password",
     spellcheck: "false",
   });
   const save = h("input", { type: "checkbox", checked: env.can_save });
   if (!env.can_save) save.disabled = true;
-  const error = h("p", { style: { color: "var(--critical-text)", minHeight: "18px", fontSize: "12.5px" } }, reason);
+  const error = h(
+    "p",
+    { role: "alert", style: { color: "var(--critical-text)", minHeight: "18px", fontSize: "12.5px" } },
+    reason,
+  );
   const connect = h("button", { class: "btn primary" }, icon("key"), "Validate & connect");
   const wrap = h("div", {
     class: "modal-wrap",
@@ -788,12 +793,18 @@ export function openSettings(reason = "") {
   );
 
   function close() {
-    if (!modalOpen) return;
+    if (!wrap.isConnected) return;
     wrap.remove();
     modalOpen = false;
     release();
   }
   async function submit() {
+    if (connect.disabled) return;
+    if (!input.value.trim()) {
+      error.textContent = "Enter a TypeSafe API key.";
+      input.focus();
+      return;
+    }
     connect.disabled = true;
     error.textContent = "";
     try {
@@ -825,7 +836,7 @@ export function openSettings(reason = "") {
   }
   connect.addEventListener("click", submit);
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") submit();
+    if (e.key === "Enter" && !e.isComposing) submit();
   });
   document.body.append(wrap);
   // The key field when there is one to fill in; otherwise Close, so focus is always inside the dialog.
@@ -912,7 +923,14 @@ function modelPicker() {
     .catch((e) => {
       note.textContent = `Could not list models: ${e.message}`;
     });
+  let switchingTo = null;
   select.addEventListener("change", async () => {
+    if (switchingTo !== null) {
+      select.value = switchingTo;
+      return;
+    }
+    switchingTo = select.value;
+    select.setAttribute("aria-busy", "true");
     try {
       status = await api("/api/model", { model: select.value });
       renderPill();
@@ -920,7 +938,11 @@ function modelPicker() {
       toast(`Using ${status.model}`);
       window.dispatchEvent(new CustomEvent("jev:status", { detail: status }));
     } catch (e) {
+      select.value = status.model;
       note.textContent = e.message;
+    } finally {
+      switchingTo = null;
+      select.removeAttribute("aria-busy");
     }
   });
   return h(

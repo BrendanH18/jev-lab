@@ -43,9 +43,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 import time
+from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -395,9 +395,8 @@ def run_upgrade(args, ids) -> int:
     return 1 if "stay" in verdicts else 0
 
 
-def drift_rows(args, with_checks: dict):
+def drift_rows(args: argparse.Namespace, ids: list[str], with_checks: dict) -> list | None:
     """The new rows in --drift FILE, or None after printing why there are none."""
-    ids = args.ids or sorted(with_checks)
     if len(ids) != 1:
         print("--drift compares new rows with one dataset. Name it: %s" % ", ".join(sorted(with_checks)))
         return None
@@ -413,26 +412,25 @@ def drift_rows(args, with_checks: dict):
         return None
 
 
-def usd_up(value: float) -> str:
+def usd_up(value: float | Decimal) -> str:
     """An upper bound in dollars, rounded up to two significant digits, so it never reads lower than it is."""
     if value <= 0:
         return "$0"
-    places = max(2, 1 - math.floor(math.log10(value)))
-    step = 10**-places
-    return "$%.*f" % (places, math.ceil(value / step - 1e-9) * step)
+    amount = Decimal(str(value))
+    step = Decimal(1).scaleb(min(-2, amount.adjusted() - 1))
+    return f"${amount.quantize(step, rounding=ROUND_CEILING):f}"
 
 
 def run_estimate(args, ids, with_checks: dict) -> int:
     """Print the calls each run would make and an upper bound on their cost. No model call, no key needed."""
     rows = None
     if args.drift is not None:
-        rows = drift_rows(args, with_checks)
+        rows = drift_rows(args, ids, with_checks)
         if rows is None:
             return 2
-        ids = args.ids or sorted(with_checks)
     client = JevClient()
     what = "drift" if rows is not None else "upgrade" if args.upgrade_to is not None else "check"
-    calls, usd, failed = 0, 0.0, False
+    calls, usd, failed = 0, Decimal(0), False
     for dataset_id in ids:
         try:
             if rows is not None:
@@ -445,7 +443,7 @@ def run_estimate(args, ids, with_checks: dict) -> int:
             print("%s\n  - %s\n  ERROR" % (dataset_id, err))
             failed = True
             continue
-        calls, usd = calls + rep["calls"], usd + rep["usd"]
+        calls, usd = calls + rep["calls"], usd + Decimal(str(rep["usd"]))
         held = rep.get("held_out") or 0
         print(
             "%s  %s: %d call%s, at most %s%s"
@@ -466,9 +464,15 @@ def run_estimate(args, ids, with_checks: dict) -> int:
         for note in rep["notes"]:
             if "budget" not in note:
                 print("  note: " + note)
+    if failed:
+        print(
+            "\nSubtotal for estimated checks: %d calls, at most %s. The full estimate is unavailable. "
+            "No model calls were made." % (calls, usd_up(usd))
+        )
+        return 2
     budget = client.guard.budget_usd
     if budget > 0:
-        fits = "fits" if usd <= budget + 1e-12 else "is MORE than"
+        fits = "fits" if Decimal(usd_up(usd)[1:]) <= Decimal(str(budget)) else "is MORE than"
         limit = "%s the $%.2f budget of one run (JEV_LAB_BUDGET_USD)" % (fits, budget)
     else:
         limit = "no budget set"
@@ -476,14 +480,17 @@ def run_estimate(args, ids, with_checks: dict) -> int:
         "\nTotal: %d call%s, at most %s, an upper bound, not a measured cost; %s. No model calls were made."
         % (calls, "" if calls == 1 else "s", usd_up(usd), limit)
     )
-    return 2 if failed else 0
+    return 0
 
 
-def run_drift(args, with_checks: dict) -> int:
-    rows = drift_rows(args, with_checks)
+def tuning_row_count(summary: dict) -> int:
+    return summary["rows"] - (summary.get("test") or {}).get("rows", 0)
+
+
+def run_drift(args: argparse.Namespace, ids: list[str], with_checks: dict) -> int:
+    rows = drift_rows(args, ids, with_checks)
     if rows is None:
         return 2
-    ids = args.ids or sorted(with_checks)
     client = JevClient()
     if not client.configured:
         print("No API key. Set TYPESAFE_API_KEY or add it to .env.")
@@ -491,7 +498,7 @@ def run_drift(args, with_checks: dict) -> int:
     dataset_id = ids[0]
     print(
         "%s: %d dataset rows and %d new rows, one call per row, via %s"
-        % (dataset_id, with_checks[dataset_id]["rows"], len(rows), client.backend)
+        % (dataset_id, tuning_row_count(with_checks[dataset_id]), len(rows), client.backend)
     )
     started = time.perf_counter()
     rep = None
@@ -538,7 +545,7 @@ def main(argv=None) -> int:
         parser.error("--format json and --format github apply only to ordinary saved-check reruns")
 
     with_checks = {d["id"]: d for d in checks.listed()}
-    ids = args.ids or sorted(with_checks)
+    ids = list(dict.fromkeys(args.ids)) if args.ids else sorted(with_checks)
     unknown = [i for i in ids if i not in with_checks]
     if unknown:
         return check_preflight_error(
@@ -566,7 +573,7 @@ def main(argv=None) -> int:
     if args.upgrade_to is not None:
         return run_upgrade(args, ids)
     if args.drift is not None:  # an empty path is an error, not a request for the ordinary check
-        return run_drift(args, with_checks)
+        return run_drift(args, ids, with_checks)
 
     client = JevClient()
     if not client.configured:
@@ -579,7 +586,7 @@ def main(argv=None) -> int:
 def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, client: JevClient) -> int:
     plain_text = args.format == "text"
     if plain_text:
-        rows = sum(with_checks[i]["rows"] for i in ids)
+        rows = sum(tuning_row_count(with_checks[i]) for i in ids)
         print(
             "%d check%s, %d rows, one call per row, via %s"
             % (len(ids), "" if len(ids) == 1 else "s", rows, client.backend)

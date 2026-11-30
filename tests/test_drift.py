@@ -516,6 +516,18 @@ class ScriptTests(Temp):
         path.write_text("\n".join(lines))
         return str(path)
 
+    def test_repeated_selection_compares_only_tuning_rows(self):
+        same = self.rows_file(["billing again %d" % i for i in range(12)])
+        dataset = workbench.load_dataset("tickets")
+        dataset["rows"][0]["_test"] = True
+        workbench.write_dataset(dataset)
+        client = self.configured()
+        code, out = self.main("tickets", "tickets", "--drift", same, client=client)
+        self.assertNotIn({"text": "billing 0"}, [state for state, _ in client.calls])
+        self.assertEqual(len(client.calls), 23)
+        self.assertEqual(code, 0, out)
+        self.assertIn("11 dataset rows and 12 new rows", out)
+
     def test_exit_status_follows_the_comparison(self):
         same = self.rows_file(["billing again %d" % i for i in range(12)])
         code, out = self.main("--drift", same, client=self.configured())
