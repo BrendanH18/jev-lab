@@ -412,7 +412,7 @@ def drift_rows(args: argparse.Namespace, ids: list[str], with_checks: dict) -> l
         return None
 
 
-def usd_up(value: float) -> str:
+def usd_up(value: float | Decimal) -> str:
     """An upper bound in dollars, rounded up to two significant digits, so it never reads lower than it is."""
     if value <= 0:
         return "$0"
@@ -430,7 +430,7 @@ def run_estimate(args, ids, with_checks: dict) -> int:
             return 2
     client = JevClient()
     what = "drift" if rows is not None else "upgrade" if args.upgrade_to is not None else "check"
-    calls, usd, failed = 0, 0.0, False
+    calls, usd, failed = 0, Decimal(0), False
     for dataset_id in ids:
         try:
             if rows is not None:
@@ -443,7 +443,7 @@ def run_estimate(args, ids, with_checks: dict) -> int:
             print("%s\n  - %s\n  ERROR" % (dataset_id, err))
             failed = True
             continue
-        calls, usd = calls + rep["calls"], usd + rep["usd"]
+        calls, usd = calls + rep["calls"], usd + Decimal(str(rep["usd"]))
         held = rep.get("held_out") or 0
         print(
             "%s  %s: %d call%s, at most %s%s"
@@ -472,7 +472,7 @@ def run_estimate(args, ids, with_checks: dict) -> int:
         return 2
     budget = client.guard.budget_usd
     if budget > 0:
-        fits = "fits" if usd <= budget + 1e-12 else "is MORE than"
+        fits = "fits" if Decimal(usd_up(usd)[1:]) <= Decimal(str(budget)) else "is MORE than"
         limit = "%s the $%.2f budget of one run (JEV_LAB_BUDGET_USD)" % (fits, budget)
     else:
         limit = "no budget set"

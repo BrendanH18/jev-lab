@@ -273,6 +273,15 @@ class EstimateTests(unittest.TestCase):
         self.assertIn("tuned on jev-1.14.0 already", text)
         self.assertIn("The full estimate is unavailable", text)
         self.assertNotIn("fits", text)
+        client.guard.budget_usd = 0.30
+        parts = [{"calls": 1, "usd": price, "parts": [], "notes": []} for price in (0.1, 0.2)]
+        with (
+            patch.object(check_script.checks, "listed", return_value=[{"id": "a"}, {"id": "b"}]),
+            patch.object(check_script.estimate, "for_check", side_effect=parts),
+        ):
+            code, text = main("--estimate")
+        self.assertEqual(code, 0)
+        self.assertIn("at most $0.30, an upper bound, not a measured cost; fits the $0.30 budget", text)
         client.guard.budget_usd = 1e-9
         code, text = main("tickets", "--estimate")
         self.assertIn("is MORE than the $0.00 budget", text)

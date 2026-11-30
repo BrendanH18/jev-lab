@@ -51,3 +51,23 @@ test("a disconnected playground opens quietly and validates the key field before
     await app.close();
   }
 });
+
+test("model switching preserves keyboard focus through a rejected request", async ({ page }) => {
+  const app = await startBrowserApp(() => [500, {}]);
+  try {
+    await page.route("**/api/models", (route) =>
+      route.fulfill({ json: { models: [{ name: "jev-1.14.0" }, { name: "alternate" }] } }),
+    );
+    await page.route("**/api/model", (route) => route.fulfill({ status: 400, json: { error: "Model unavailable" } }));
+    await page.goto(`${app.base}/workbench`);
+    await page.locator("#key-pill").click();
+    const select = page.getByRole("combobox", { name: "Model", exact: true });
+    await select.focus();
+    await select.selectOption("alternate");
+    await expect(page.getByText("Model unavailable", { exact: true })).toBeVisible();
+    await expect(select).toHaveValue("jev-1.14.0");
+    await expect(select).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});

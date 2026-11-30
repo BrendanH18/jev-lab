@@ -923,8 +923,14 @@ function modelPicker() {
     .catch((e) => {
       note.textContent = `Could not list models: ${e.message}`;
     });
+  let switchingTo = null;
   select.addEventListener("change", async () => {
-    select.disabled = true;
+    if (switchingTo !== null) {
+      select.value = switchingTo;
+      return;
+    }
+    switchingTo = select.value;
+    select.setAttribute("aria-busy", "true");
     try {
       status = await api("/api/model", { model: select.value });
       renderPill();
@@ -935,7 +941,8 @@ function modelPicker() {
       select.value = status.model;
       note.textContent = e.message;
     } finally {
-      select.disabled = false;
+      switchingTo = null;
+      select.removeAttribute("aria-busy");
     }
   });
   return h(
