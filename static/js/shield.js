@@ -580,6 +580,7 @@ async function scanAll() {
   mount("#scan-icon", h("span", { class: "spin" }));
   try {
     const res = await api("/api/shield/batch", { messages: S.inbox, weights: S.weights, policy: S.policy });
+    if (keyRev !== S.keyRev) return;
     for (const r of res.results) {
       S.results[r.id] = r.verdict
         ? { ...r, policyRev: rev }
@@ -605,7 +606,7 @@ async function scanAll() {
         : `Screened ${done} messages in ${ms(res.wall_ms)} for ${usd(res.total_cost_usd)}`,
     );
   } catch (e) {
-    if (keyRev !== S.keyRev && S.keyRetry) return;
+    if (keyRev !== S.keyRev) return;
     handleError(e);
     if (S.selected !== COMPOSE_ID) {
       const existing = S.results[S.selected];

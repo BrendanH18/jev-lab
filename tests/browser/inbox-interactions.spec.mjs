@@ -318,6 +318,30 @@ test("a queued Shield key refresh follows a switch to a previously screened mess
   await expect(second).toHaveAttribute("aria-pressed", "true");
 });
 
+test("Shield discards a successful inbox scan that finished under a superseded key", async ({ page }) => {
+  const batch = Promise.withResolvers();
+  const batchStarted = Promise.withResolvers();
+  await page.route("**/api/shield/batch", async (route) => {
+    batchStarted.resolve();
+    await batch.promise;
+    await route.continue();
+  });
+  await page.goto(`${app.base}/shield`);
+  const verdict = page.locator("#result-panel .verdict");
+  await expect(verdict).toBeVisible();
+  const unscreened = page.locator("#inbox button").first();
+  await expect(unscreened.locator(".badge")).toHaveCount(0);
+  await page.getByRole("button", { name: /Scan whole inbox/ }).click();
+  await batchStarted.promise;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("jev:key")));
+  const retry = page.waitForResponse("**/api/shield");
+  batch.resolve();
+  expect((await retry).ok()).toBe(true);
+  await expect(verdict).toBeVisible();
+  await expect(unscreened.locator(".badge")).toHaveCount(0);
+  await expect(page.locator("#batch-panel")).toBeHidden();
+});
+
 test("a Shield inbox scan preserves an in-flight draft and retries the latest selected inbox message", async ({
   page,
 }) => {
