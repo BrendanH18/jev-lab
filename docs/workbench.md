@@ -12,8 +12,8 @@ four Bulk rows, and rerunning the saved check take nine model calls in total.
 1. Open **Reviews**, pick a sample, and select **Triage review**. Open **Inspect JSON** on the result,
    then select **Open in Workbench**. In the new tab, **Build** shows the state and six questions the
    demo sent. The handoff carries the request. Build gets its own answers if you select **Run**.
-2. Open **Bulk** and replace the contents of **Rows** with the [labeled samples](#labeled-review-rows).
-   Keep **Current Build questions** selected so Bulk asks the Reviews questions. Name the dataset
+2. Open **Bulk** and choose **Load labeled review rows**. This fills **Rows** with the four
+   [labeled examples](#labeled-review-rows) and selects **Current Build questions**. Name the dataset
    `Review topics`, leave **Save the selected questions with the rows** checked, and select **Save rows
    and labels**. Check the spend preview and select **Run 4 rows**. The `_expect` fields hold your labels.
    Only `shop` and `review` are sent as state.
@@ -27,29 +27,26 @@ four Bulk rows, and rerunning the saved check take nine model calls in total.
    `review` using your Policy threshold. Return to **Save as a check** in Policy, choose minimum
    accuracy and automation targets, and select **Save check to review-topics**. This stores the
    configuration with the dataset so you can rerun it.
-5. Preview the check's spend and rerun it from the repository root. For the live rerun, save the
-   key to `.env` from the app or set `TYPESAFE_API_KEY` in the shell that runs the check.
+5. In **Datasets**, find **Review topics**, review its spend estimate, and choose **Run check**.
+   The check makes fresh model calls and reports accuracy and automation against your saved targets.
 
-   ```sh
-   uv run --locked scripts/check.py review-topics --estimate
-   uv run --locked scripts/check.py review-topics
-   ```
+You can also rerun the saved check from the repository root with `scripts/check.py`. Save the key
+to `.env` from the app or set `TYPESAFE_API_KEY` in the shell that runs the check.
 
-   The check makes fresh model calls. Read the accuracy and automation results against your
-   targets. Exit status `0` means both targets passed, `1` means a target missed, and `2` means
-   the check could not be judged. See [Keep a gate as a check](#keep-a-gate-as-a-check) for details.
+```sh
+uv run --locked scripts/check.py review-topics --estimate
+uv run --locked scripts/check.py review-topics
+```
+
+See [Keep a gate as a check](#keep-a-gate-as-a-check) for the command's exit statuses.
 
 Try **Autopilot** next to see how two question sets compose in one call. Inspect its request for
 the `shield.` and `dispatch.` question prefixes, then see how the two sets feed separate decisions.
 
 ### Labeled review rows
 
-```jsonl
-{"shop":"Harbor Coffee Co., a small coffee roaster with two cafés, an online shop, an app, and a bean subscription","review":{"channel":"Map listing","text":"The staff at Harbor Coffee helped us find a table and brought our drinks right away."},"_expect":{"topic":"cafe_service"}}
-{"shop":"Harbor Coffee Co., a small coffee roaster with two cafés, an online shop, an app, and a bean subscription","review":{"channel":"Website review","text":"My Harbor Coffee parcel arrived four days after the delivery date they promised."},"_expect":{"topic":"delivery_timing"}}
-{"shop":"Harbor Coffee Co., a small coffee roaster with two cafés, an online shop, an app, and a bean subscription","review":{"channel":"App store review","text":"Harbor Coffee charged me twice for this month's bean subscription. Please refund one charge."},"_expect":{"topic":"subscription_billing"}}
-{"shop":"Harbor Coffee Co., a small coffee roaster with two cafés, an online shop, an app, and a bean subscription","review":{"channel":"Website review","text":"The seal on my bag of Harbor Coffee beans split and beans spilled into the parcel."},"_expect":{"topic":"packaging_shipping"}}
-```
+The [sample file](../data/samples/reviews.jsonl) contains four fictional Harbor Coffee reviews,
+each labeled with its expected `topic`.
 
 ## Reference
 

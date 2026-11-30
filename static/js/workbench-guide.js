@@ -32,7 +32,7 @@ export function workflowSteps(snapshot = {}) {
       status: rowCount ? "Rows in editor" : "Add inputs",
       enabled: true,
       detail: reviewsHandoff
-        ? "Paste the four labeled review rows into Rows and select Current Build questions."
+        ? "In Rows, choose Load labeled review rows to add four examples and select Current Build questions."
         : "To try Bulk with labeled data, load the sample rows and select Sample: support triage. For your own questions, paste matching inputs, import CSV, or load a dataset.",
     },
     {
@@ -76,7 +76,7 @@ export function workflowSteps(snapshot = {}) {
       status: hasSavedCheck ? "Saved check available" : "Save a check from Policy",
       enabled: true,
       detail:
-        "Export a gate from Policy or a saved check. Use scripts/check.py to rerun the saved check after changing the model or data.",
+        "Export a gate from Policy or a saved check. In Datasets, choose Run check to rerun it against its saved targets.",
     },
   ];
 }
@@ -109,25 +109,7 @@ export function renderWorkbenchGuide(
             {},
             h("b", {}, step.title),
             h("span", { class: "faint" }, ` · ${step.status}`),
-            h(
-              "p",
-              { class: "muted" },
-              step.detail,
-              step.id === "rows" && snapshot.reviewsHandoff
-                ? [
-                    " ",
-                    h(
-                      "a",
-                      {
-                        href: "https://github.com/BrendanH18/jev-lab/blob/main/docs/workbench.md#labeled-review-rows",
-                        target: "_blank",
-                        rel: "noopener noreferrer",
-                      },
-                      "Get the labeled review rows (opens in a new tab)",
-                    ),
-                  ]
-                : null,
-            ),
+            h("p", { class: "muted" }, step.detail),
             h(
               "button",
               {

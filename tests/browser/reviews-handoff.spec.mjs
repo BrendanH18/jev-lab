@@ -42,6 +42,7 @@ test.afterAll(async () => {
 test("Reviews opens in Workbench and the tutorial produces an exported gate and a passing check", async ({
   context,
   page,
+  request,
 }) => {
   const errors = [];
   const watchErrors = (tab) => {
@@ -54,6 +55,21 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   context.on("page", watchErrors);
 
   await page.goto(`${app.base}/reviews`);
+  const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+  await expect(
+    await request.post(`${app.base}/api/workbench/datasets`, {
+      headers: { "X-Jev-Token": token },
+      data: {
+        name: "Support rules",
+        rows: [{ text: "The order arrived late" }],
+        questions: {
+          refund: { type: "noul", instructions: "Does the customer want a refund?" },
+          urgent: { type: "noul", instructions: "Does the message need a reply today?" },
+        },
+        rules: "if refund = yes then urgent = yes",
+      },
+    }),
+  ).toBeOK();
   const text = "The team at Harbor Coffee made a great cappuccino and found us a table.";
   await page.getByRole("textbox", { name: "Review", exact: true }).fill(text);
   await page.getByRole("button", { name: "Triage review" }).click();
@@ -88,21 +104,46 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   expect(calls[1]).toEqual(calls[0]);
   expect(Object.keys(calls[1].questions.topic.criteria)).toEqual(Object.keys(calls[0].questions.topic.criteria));
 
-  const guide = await readFile(new URL("../../docs/workbench.md", import.meta.url), "utf8");
-  const rows = guide.match(/```jsonl\r?\n([\s\S]*?)\r?\n```/)[1];
+  const rows = (await readFile(new URL("../../data/samples/reviews.jsonl", import.meta.url), "utf8")).trim();
   const inputs = rows.split("\n").map((row) => JSON.parse(row));
   topics = new Map(inputs.map((row) => [row.review.text, row._expect.topic]));
 
   const guidePanel = workbench.locator("#workbench-guide");
   await guidePanel.getByText(/Workbench guide · from questions/).click();
-  await expect(guidePanel.getByText(/Paste the four labeled review rows/)).toContainText("Current Build questions");
-  await expect(guidePanel.getByRole("link", { name: /^Get the labeled review rows/ })).toHaveAttribute(
-    "href",
-    /\/docs\/workbench\.md#labeled-review-rows$/,
-  );
+  await expect(guidePanel.getByText(/Load labeled review rows/)).toContainText("Current Build questions");
   await expect(guidePanel.getByText(/Sample: support triage/)).toHaveCount(0);
   await guidePanel.getByRole("button", { name: "Open rows", exact: true }).click();
-  await workbench.locator("#bulk-rows").getByRole("textbox").fill(rows);
+  const bulkRows = workbench.locator("#bulk-rows");
+  const editor = bulkRows.getByRole("textbox");
+  const loadSamples = bulkRows.getByRole("button", { name: "Load labeled review rows" });
+  const support = workbench.locator('[data-dataset-id="support-rules"]');
+  await support.getByRole("button", { name: "Load", exact: true }).click();
+  const supportQuestions = workbench.getByText(/^Saved with “Support rules”/).locator("input");
+  await expect(supportQuestions).toBeChecked();
+  await editor.fill("An unsaved review");
+  let replace = false;
+  const prompts = [];
+  const confirmReplacement = async (dialog) => {
+    const message = dialog.message();
+    prompts.push(message);
+    if (replace || message.includes("consistency rules")) await dialog.accept();
+    else await dialog.dismiss();
+  };
+  workbench.on("dialog", confirmReplacement);
+  await loadSamples.click();
+  await expect.poll(() => prompts.length).toBe(2);
+  expect(prompts[0]).toContain("clear the current consistency rules");
+  expect(prompts[1]).toContain("Rows and labels you have not saved will be lost");
+  await expect(editor).toHaveValue("An unsaved review");
+  await expect(supportQuestions).toBeChecked();
+  replace = true;
+  await loadSamples.click();
+  await expect(editor).toHaveValue(rows);
+  workbench.off("dialog", confirmReplacement);
+  await expect(
+    workbench.locator("label").filter({ hasText: "Current Build questions" }).locator("input"),
+  ).toBeChecked();
+  expect(calls).toHaveLength(2);
   await workbench.getByRole("textbox", { name: "Dataset name" }).fill("Review topics");
   await workbench.getByRole("button", { name: "Save rows and labels" }).click();
   const dataset = workbench.locator('[data-dataset-id="review-topics"]');
