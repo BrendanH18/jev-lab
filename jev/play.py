@@ -95,6 +95,7 @@ class Games:
             "over": False,
             "won": False,
             "started": time.time(),
+            "lock": threading.Lock(),
         }
         with self._lock:
             if len(self._games) >= MAX_GAMES:
@@ -111,20 +112,36 @@ class Games:
         return game
 
     def public(self, game: dict) -> dict:
-        out = {k: game[k] for k in ("id", "category", "turns", "over", "won")}
+        out = {k: game[k] for k in ("id", "category", "over", "won")}
+        out["turns"] = list(game["turns"])
         out["turns_left"] = MAX_TURNS - len(game["turns"])
         if game["over"]:
             out["secret"] = game["secret"]
-            out["traces"] = game["traces"]
+            out["traces"] = list(game["traces"])
         return out
 
-    def ask(self, game_id: str, text: str) -> dict:
+    def ask(self, game_id: str, text: str, expected_turn: Optional[int] = None) -> dict:
         game = self.get(game_id)
-        text = " ".join(text.split())[:200]
-        if game["over"]:
-            raise ValueError("This game is over. Start a new one.")
+        if not isinstance(text, str):
+            raise ValueError("The question must be text.")
+        text = " ".join(text.split())
         if not text:
             raise ValueError("Ask something first.")
+        if len(text) > 200:
+            raise ValueError("Use 200 characters or fewer.")
+        with game["lock"]:
+            if expected_turn is not None:
+                if type(expected_turn) is not int or not 1 <= expected_turn <= MAX_TURNS:
+                    raise ValueError("expected_turn must be a whole turn number from 1 to 20.")
+                if expected_turn <= len(game["turns"]) and game["turns"][expected_turn - 1]["text"] == text:
+                    return self.public(game)
+                if expected_turn != len(game["turns"]) + 1:
+                    raise ValueError("This turn is out of date.")
+            if game["over"]:
+                raise ValueError("This game is over. Start a new one.")
+            return self._take_turn(game, text)
+
+    def _take_turn(self, game: dict, text: str) -> dict:
         state = {"secret": game["secret"], "player_question": text}
         result = self.client.system_one(state, questions())
         a = {k: float(v["noul"]) for k, v in result.answers.items()}
@@ -152,5 +169,6 @@ class Games:
 
     def give_up(self, game_id: str) -> dict:
         game = self.get(game_id)
-        game["over"] = True
-        return self.public(game)
+        with game["lock"]:
+            game["over"] = True
+            return self.public(game)

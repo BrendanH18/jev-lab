@@ -1,8 +1,8 @@
-import { $, api, h, handleError, icon, initChrome, inspect, mount, ms, pct, toast, usd } from "./common.js";
+import { $, api, h, handleError, icon, initChrome, inspect, mount, ms, pct, usd } from "./common.js";
 import { installLab } from "./lab/env.js";
 import { LAB } from "./lab/pages/play.js";
 
-const S = { game: null, busy: false };
+const S = { game: null, pending: "", draft: "" };
 const SUGGESTIONS = [
   "Is it alive?",
   "Is it bigger than a car?",
@@ -15,43 +15,50 @@ const SUGGESTIONS = [
 async function boot() {
   await initChrome("/play");
   installLab(LAB);
-  render();
   await newGame();
 }
 
-async function newGame() {
-  try {
-    const next = await api("/api/play/new", {});
-    S.game = next;
-    render();
-    $("#ask-input")?.focus();
-  } catch (e) {
-    handleError(e);
-  }
+function newGame() {
+  return updateGame("new", {});
 }
 
-async function ask(text) {
-  text = (text || "").trim();
-  if (!text || S.busy || !S.game || S.game.over) return;
-  S.busy = true;
+// Python str.split() treats Unicode White_Space and the four information separators as whitespace.
+function normalizedQuestion(text) {
+  return text
+    .split(/[\p{White_Space}\u001c-\u001f]+/u)
+    .filter(Boolean)
+    .join(" ");
+}
+
+function ask(text) {
+  const question = normalizedQuestion(text);
+  if (!question || !S.game || S.game.over) return;
+  return updateGame("ask", { id: S.game.id, text: question, expected_turn: S.game.turns.length + 1 });
+}
+
+function giveUp() {
+  return updateGame("giveup", { id: S.game.id });
+}
+
+async function updateGame(action, payload) {
+  if (S.pending) return;
+  S.pending = action;
   render();
   try {
-    S.game = await api("/api/play/ask", { id: S.game.id, text });
+    S.game = await api(`/api/play/${action}`, payload);
+    if (action !== "ask" || S.game.over || normalizedQuestion(S.draft) === payload.text) S.draft = "";
+    const turn = S.game.turns.at(-1);
+    $("#game-status").textContent = S.game.over
+      ? `Game over. The secret was ${S.game.secret}.`
+      : turn
+        ? `Turn ${turn.n}. ${turn.reply} ${S.game.turns_left} questions left.`
+        : `New game. The category is ${S.game.category}.`;
   } catch (e) {
     handleError(e);
   } finally {
-    S.busy = false;
+    S.pending = "";
     render();
-    $("#ask-input")?.focus();
-  }
-}
-
-async function giveUp() {
-  try {
-    S.game = await api("/api/play/giveup", { id: S.game.id });
-    render();
-  } catch (e) {
-    handleError(e);
+    if (document.activeElement === document.body) $("#ask-input, #next-game")?.focus();
   }
 }
 
@@ -94,21 +101,43 @@ function renderTurns() {
 
 function render() {
   const g = S.game;
-  if (!g) return mount("#board", h("div", { class: "empty" }, h("span", { class: "spin" }), " Picking a secret…"));
+  if (!g) {
+    return mount(
+      "#board",
+      S.pending
+        ? h("div", { class: "empty", role: "status" }, h("span", { class: "spin" }), " Picking a secret…")
+        : h("button", { class: "btn primary", id: "next-game", onclick: newGame }, "Retry starting game"),
+    );
+  }
   const cost = g.turns.reduce((s, t) => s + (t.meta?.cost_usd || 0), 0);
   const avg = g.turns.length ? g.turns.reduce((s, t) => s + (t.meta?.latency_ms || 0), 0) / g.turns.length : 0;
   const input = h("input", {
     id: "ask-input",
     class: "input",
     placeholder: g.over ? "Game over" : "Ask a yes/no question, or name your guess…",
-    disabled: g.over || S.busy,
+    disabled: g.over || Boolean(S.pending),
     autocomplete: "off",
+    "aria-label": "Question or guess",
+    value: S.draft,
+  });
+  const submit = () => {
+    const tooLong = [...normalizedQuestion(input.value)].length > 200;
+    input.setCustomValidity(tooLong ? "Use 200 characters or fewer." : "");
+    if (input.reportValidity()) ask(input.value);
+  };
+  const send = h(
+    "button",
+    { class: "btn primary", disabled: Boolean(S.pending) || !normalizedQuestion(S.draft), onclick: submit },
+    S.pending === "ask" ? h("span", { class: "spin" }) : icon("send"),
+    S.pending === "ask" ? "Asking…" : "Ask",
+  );
+  input.addEventListener("input", () => {
+    S.draft = input.value;
+    input.setCustomValidity("");
+    send.disabled = !normalizedQuestion(S.draft);
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      ask(input.value);
-      input.value = "";
-    }
+    if (e.key === "Enter" && !e.isComposing) submit();
   });
   mount(
     "#board",
@@ -142,7 +171,12 @@ function render() {
           h(
             "div",
             { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-            h("button", { class: "btn primary", onclick: newGame }, icon("play"), "Play again"),
+            h(
+              "button",
+              { class: "btn primary", id: "next-game", disabled: Boolean(S.pending), onclick: newGame },
+              icon("play"),
+              S.pending ? "Picking a secret…" : "Play again",
+            ),
             g.traces?.length
               ? h(
                   "button",
@@ -156,29 +190,14 @@ function render() {
               : null,
           ),
         )
-      : h(
-          "div",
-          { class: "ask" },
-          input,
-          h(
-            "button",
-            {
-              class: "btn primary",
-              disabled: S.busy,
-              onclick: () => {
-                ask(input.value);
-                input.value = "";
-              },
-            },
-            S.busy ? h("span", { class: "spin" }) : icon("send"),
-            "Ask",
-          ),
-        ),
+      : h("div", { class: "ask" }, input, send),
     !g.over && g.turns.length === 0
       ? h(
           "div",
           { class: "chips" },
-          SUGGESTIONS.map((s) => h("button", { class: "chip", onclick: () => ask(s) }, s)),
+          SUGGESTIONS.map((s) =>
+            h("button", { class: "chip", disabled: Boolean(S.pending), onclick: () => ask(s) }, s),
+          ),
         )
       : null,
     h("div", { class: "turns", id: "turns" }),
@@ -186,8 +205,17 @@ function render() {
       ? h(
           "div",
           { style: { display: "flex", gap: "8px" } },
-          h("button", { class: "btn ghost sm", onclick: giveUp }, "Give up & reveal"),
-          h("button", { class: "btn ghost sm", onclick: newGame }, icon("reset"), "New game"),
+          h(
+            "button",
+            { class: "btn ghost sm", disabled: Boolean(S.pending), onclick: giveUp },
+            S.pending === "giveup" ? "Revealing…" : "Give up & reveal",
+          ),
+          h(
+            "button",
+            { class: "btn ghost sm", disabled: Boolean(S.pending), onclick: newGame },
+            icon("reset"),
+            S.pending === "new" ? "Picking a secret…" : "New game",
+          ),
         )
       : null,
   );

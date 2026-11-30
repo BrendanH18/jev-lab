@@ -38,8 +38,41 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(csvimport.parse('"a,b";c\n1;2')[1], ["a,b", "c"])  # a comma inside quotes does not count
         self.assertEqual(csvimport.parse("text\nhello")[0], ",")
 
+    def test_literal_punctuation_in_unquoted_headings(self):
+        parsed = csvimport.parse('id;size 6", width, depth\n1;small')
+        self.assertEqual(parsed, (";", ["id", 'size 6", width, depth'], [["1", "small"]]))
+
+    def test_delimiter_uses_later_records_to_break_header_and_first_row_tie(self):
+        text = "id;size, width, depth\n1;small, red, blue\n2;medium"
+        expected = (";", ["id", "size, width, depth"], [["1", "small, red, blue"], ["2", "medium"]])
+        self.assertEqual(csvimport.parse(text), expected)
+
+    def test_delimiter_keeps_trailing_blank_columns_with_punctuation_in_short_rows(self):
+        text = "text,note;detail,department\nhello,nothing;here\nbye,other;there"
+        self.assertEqual(
+            csvimport.parse(text),
+            (",", ["text", "note;detail", "department"], [["hello", "nothing;here", ""], ["bye", "other;there", ""]]),
+        )
+
+    def test_semicolon_rows_allow_a_missing_field_and_embedded_commas(self):
+        expected = (";", ["a", "b", "c,notes"], [["1", "2", "3,4"], ["5", "6,7", ""]])
+        self.assertEqual(csvimport.parse("a;b;c,notes\n1;2;3,4\n5;6,7"), expected)
+
     def test_a_blank_first_line_does_not_hide_the_delimiter(self):
         self.assertEqual(csvimport.parse("\n  \na;b\n1;2")[1:], (["a", "b"], [["1", "2"]]))
+
+    def test_carriage_return_records_only_count_delimiters_in_the_header(self):
+        self.assertEqual(
+            csvimport.parse('size 6";text\r1;two, three, four\r'),
+            (";", ['size 6"', "text"], [["1", "two, three, four"]]),
+        )
+
+    def test_delimiter_may_follow_a_quoted_multiline_heading(self):
+        self.assertEqual(csvimport.parse('"name,\nshown";value\na;b'), (";", ["name,\nshown", "value"], [["a", "b"]]))
+
+    def test_unclosed_quotes_report_the_last_line_instead_of_swallowing_rows(self):
+        with self.assertRaisesRegex(WorkbenchError, "line 3"):
+            csvimport.convert('text,department\n"first,billing\nsecond,shipping', QUESTIONS)
 
     def test_blank_and_repeated_names_stay_addressable_and_rows_fit_the_header(self):
         _, names, rows = csvimport.parse("text, ,text\n1\n1,2,3,4")
@@ -120,6 +153,17 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(csvimport.label_value(q, "BILLING"), (False, None))
         self.assertEqual(csvimport.label_value(q, "  "), (True, None))
 
+    def test_score_labels_are_exact_whole_levels(self):
+        for cell in ("1.00000000000000001", "1e-400", "-1e-400", "1__"):
+            with self.subTest(cell=cell):
+                self.assertEqual(csvimport.label_value(QUESTIONS["frustration"], cell), (False, None))
+        self.assertEqual(csvimport.label_value(QUESTIONS["frustration"], "20e-1"), (True, 2))
+
+    def test_unicode_case_matches_keep_the_original_question_and_option(self):
+        qs = {"Straße": {"type": "choice", "instructions": "Which drink?", "criteria": {"Maß": None}}}
+        report = csvimport.convert("text,STRASSE\nhello,MASS", qs)
+        self.assertEqual(report["rows"], [{"text": "hello", "_expect": {"Straße": "Maß"}}])
+
     def test_prefixed_label_columns_win_over_answer_columns(self):
         # The Workbench's own download: `row`, answer columns named by question, and `label:` columns.
         text = (
@@ -176,6 +220,14 @@ class ConvertTests(unittest.TestCase):
             "text,department\nhi,billing\n", QUESTIONS, {"text": "state", "department": "label:gone"}
         )
         self.assertEqual(uses(rep)["department"], "label:department")
+
+    def test_stale_label_selection_allows_a_new_column_to_take_over(self):
+        rep = csvimport.convert(
+            "text,department,team\nhi,shipping,billing",
+            QUESTIONS,
+            {"department": "label:gone", "team": "label:department"},
+        )
+        self.assertEqual(rep["rows"], [{"text": "hi", "_expect": {"department": "billing"}}])
 
     def test_chosen_uses_override_the_suggestion(self):
         text = "subject,body,department\nHelp,Charged twice,billing\n"

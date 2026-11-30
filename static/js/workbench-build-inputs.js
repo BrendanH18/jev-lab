@@ -100,35 +100,6 @@ function removeImage(ref) {
   render();
 }
 
-// Follow a backticked state path such as `photo`, `after.photo` or `frames[2].frame`.
-function lookup(state, path) {
-  if (state && typeof state === "object" && Object.hasOwn(state, path)) return state[path]; // a key with dots
-  let node = state;
-  for (const part of path
-    .replace(/\[(\d+)\]/g, ".$1")
-    .split(".")
-    .filter(Boolean)) {
-    if (node === null || typeof node !== "object" || !(part in node)) return undefined;
-    node = node[part];
-  }
-  return node;
-}
-
-// Which picture a Box question points at: one named by reference or by a backticked state path.
-// With several pictures and no match, return null rather than draw the box on a guessed picture.
-export function imageFor(question, state, images) {
-  const text =
-    typeof question.instructions === "string" ? question.instructions : JSON.stringify(question.instructions);
-  const byRef = images.find((i) => text.includes(i.ref));
-  if (byRef) return byRef;
-  for (const [, path] of text.matchAll(/`([^`]+)`/g)) {
-    const value = lookup(state, path.trim());
-    const img = images.find((i) => i.ref === value);
-    if (img) return img;
-  }
-  return images.length === 1 ? images[0] : null;
-}
-
 export function renderImages() {
   const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/*", class: "hidden" });
   file.addEventListener("change", async () => {
@@ -185,7 +156,9 @@ export function renderImages() {
                   h(
                     "span",
                     { class: "faint", style: { fontSize: "11.5px" } },
-                    img.sample ? `Sample drawing: ${img.about || img.sample}` : `${img.name || "Upload"} · JPEG`,
+                    img.sample
+                      ? `Sample drawing: ${img.about || img.sample}`
+                      : `${img.name || "Upload"} · ${img.format === "png" ? "PNG" : "JPEG"}`,
                   ),
                 ),
                 h(
