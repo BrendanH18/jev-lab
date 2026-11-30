@@ -120,6 +120,9 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   await support.getByRole("button", { name: "Load", exact: true }).click();
   const supportQuestions = workbench.getByText(/^Saved with “Support rules”/).locator("input");
   await expect(supportQuestions).toBeChecked();
+  const saveQuestionsLabel = workbench.getByText("Save the selected questions with the rows", { exact: true });
+  const saveQuestions = saveQuestionsLabel.locator("input");
+  await saveQuestionsLabel.click();
   await editor.fill("An unsaved review");
   let replace = false;
   const prompts = [];
@@ -136,9 +139,11 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   expect(prompts[1]).toContain("Rows and labels you have not saved will be lost");
   await expect(editor).toHaveValue("An unsaved review");
   await expect(supportQuestions).toBeChecked();
+  await expect(saveQuestions).not.toBeChecked();
   replace = true;
   await loadSamples.click();
   await expect(editor).toHaveValue(rows);
+  await expect(saveQuestions).toBeChecked();
   workbench.off("dialog", confirmReplacement);
   await expect(
     workbench.locator("label").filter({ hasText: "Current Build questions" }).locator("input"),
@@ -168,5 +173,24 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   await expect(dataset.getByText("Passed", { exact: true })).toBeVisible();
   expect(calls).toHaveLength(10);
   expect(calls.slice(6)).toEqual(expect.arrayContaining(calls.slice(2, 6)));
+
+  // A sample response arriving after a fresh Bulk run must leave that run's answers in place.
+  let releaseSample;
+  const delayedSample = new Promise((resolve) => {
+    releaseSample = resolve;
+  });
+  const sampleUrl = "**/api/workbench/bulk/sample/reviews";
+  await workbench.route(sampleUrl, async (route) => {
+    await delayedSample;
+    await route.continue();
+  });
+  await Promise.all([workbench.waitForRequest(sampleUrl), loadSamples.click()]);
+  const run = workbench.locator("#bulk-run");
+  await Promise.all([workbench.waitForResponse("**/api/workbench/bulk"), run.click()]);
+  await expect(run).toBeEnabled();
+  releaseSample();
+  await expect(workbench.getByText(/Bulk ran while the review rows were loading/)).toBeVisible();
+  await expect(policy.getByRole("heading", { name: "Policy", exact: true })).toBeVisible();
+  expect(calls).toHaveLength(14);
   expect(errors).toEqual([]);
 });

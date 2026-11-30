@@ -166,8 +166,8 @@ bug #91 and Dependabot PR #86.
 ### March: one path for newcomers (P1)
 
 - Choose one guided path and make it excellent: **Reviews → Inspect JSON → Open in Workbench → Bulk
-  over sample rows → Policy → export the gate → `scripts/check.py`**, with Autopilot as the next step
-  for composition.
+  over sample rows → Policy → export the gate → Run check**, with Autopilot as the next step
+  for composition. The walkthrough also shows how to rerun the saved check with `scripts/check.py`.
 - Add a Workbench **Basic** view showing the panels on that path (Build, Bulk, Policy, Export, Checks),
   with **Advanced** revealing the rest. Visibility only; no data or behavior changes.
 - Rewrite the README's Workbench section as five short steps. Fold the 16 `docs/*-improvements*.md`

@@ -151,10 +151,13 @@ export async function loadSampleRows() {
 }
 
 async function loadReviewRows() {
+  const b = W.bulk;
+  if (b.running) return toast("Wait for the Bulk run to finish before loading the review rows.", "error");
+  const previousResult = b.result;
   try {
     const { rows } = await api("/api/workbench/bulk/sample/reviews");
-    const b = W.bulk;
-    if (b.running) return toast("Wait for the Bulk run to finish before loading the review rows.", "error");
+    if (b.running || b.result !== previousResult)
+      return toast("Bulk ran while the review rows were loading. Load the review rows again when ready.", "error");
     if (
       preparedLabelsUnsaved() &&
       !confirm("Replace the rows with unapplied labeling drafts? Apply or download the drafts first to keep them.")
@@ -168,11 +171,16 @@ async function loadReviewRows() {
     if (!replaceRows(rowsText(rows), "the labeled review rows")) return;
     b.dataset.id = null;
     b.dataset.questions = null;
+    b.dataset.withQuestions = true;
+    b.checkSlices = { datasetId: null, targets: null };
     if (b.source !== "current") b.csv.columns = {};
     b.source = "current";
     b.rules = { ...b.rules, text: "", applied: "", checked: "", report: null, error: null };
     b.result = null;
     b.runText = null;
+    b.ranQuestions = null;
+    b.runModel = null;
+    b.runRequest = null;
     b.labels = {};
     b.testScore = null;
     b.gateExport = null;
