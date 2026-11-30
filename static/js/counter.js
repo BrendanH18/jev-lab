@@ -10,8 +10,6 @@ const S = {
   turns: [],
   decisions: [],
   sample: null,
-  sampleTurn: 0,
-  replay: "",
   running: false,
   rev: 0,
   note: "",
@@ -20,16 +18,7 @@ const S = {
 
 function reset(sample, focus = true) {
   S.rev++;
-  Object.assign(S, {
-    transcript: [],
-    turns: [],
-    decisions: [],
-    sample,
-    sampleTurn: 0,
-    replay: "",
-    note: "",
-    draft: "",
-  });
+  Object.assign(S, { transcript: [], turns: [], decisions: [], sample, note: "", draft: "" });
   render();
   if (focus) $("#compose textarea").focus();
 }
@@ -52,7 +41,7 @@ function turnNode(i) {
     h("p", {}, S.transcript[i * 2].text),
     h("b", {}, "Bot · fixed template"),
     h("p", {}, S.transcript[i * 2 + 1].text),
-    S.replay ? null : h("p", { class: "muted" }, `Current policy: ${S.decisions[i].action} · ${S.decisions[i].reason}`),
+    h("p", { class: "muted" }, `Current policy: ${S.decisions[i].action} · ${S.decisions[i].reason}`),
     callStats(t.meta, () => inspect(t.trace, `Counter · turn ${i + 1}`)),
   );
 }
@@ -72,39 +61,30 @@ function stopReason() {
   if (S.turns.at(-1)?.decisions.at(-1)?.action === "handoff")
     return "This chat was handed to a person. Start a new chat.";
   if (S.turns.length >= 20) return "This chat reached its 20-turn limit. Start a new chat.";
-  if (!S.replay && S.decisions.at(-1)?.action === "handoff")
+  if (S.decisions.at(-1)?.action === "handoff")
     return "The current policy hands this chat to a person. Adjust the policy or start a new chat.";
   return "";
 }
 function syncCompose() {
   const reason = stopReason();
   const stopped = S.running || Boolean(reason);
-  $("#compose textarea").disabled = Boolean(reason);
-  $("#send-turn").disabled = stopped || Boolean(S.replay) || !S.draft.trim();
+  $("#compose textarea").disabled = stopped;
+  $("#send-turn").disabled = stopped || !S.draft.trim();
   const next = $("#sample-turn");
-  if (next) next.disabled = stopped || Boolean(S.replay);
-  const replayHint =
-    S.replay === "failed"
-      ? "Retry the policy under Judgments over time before sending another turn."
-      : S.replay
-        ? "Checking previous turns against the current policy before another send."
-        : "";
+  if (next) next.disabled = stopped;
   $("#compose-hint").textContent =
-    reason || replayHint || "Up to 20 customer turns, 2,000 characters each. Each send makes one live call.";
+    reason || "Up to 20 customer turns, 2,000 characters each. Each send makes one live call.";
 }
 function renderCompose() {
-  const previous = $("#compose textarea");
-  const selection =
-    previous && document.activeElement === previous ? [previous.selectionStart, previous.selectionEnd] : null;
   const input = h("textarea", {
     class: "input",
+    maxlength: 2000,
     "aria-label": "Customer message",
     "aria-describedby": "compose-hint",
   });
   input.value = S.draft;
   input.addEventListener("input", () => {
     S.draft = input.value;
-    input.setCustomValidity("");
     syncCompose();
   });
   const send = h(
@@ -112,7 +92,7 @@ function renderCompose() {
     { id: "send-turn", class: "btn primary", onclick: () => run(input.value, true) },
     S.running ? "Reading…" : "Send customer turn",
   );
-  const next = S.sample?.turns[S.sampleTurn];
+  const next = S.sample?.turns[S.turns.length];
   mount(
     "#compose",
     h("p", { class: "muted", id: "compose-hint" }),
@@ -123,10 +103,6 @@ function renderCompose() {
     send,
   );
   syncCompose();
-  if (selection && !input.disabled) {
-    input.focus({ preventScroll: true });
-    input.setSelectionRange(...selection);
-  }
 }
 function render() {
   renderSamples();
@@ -135,12 +111,7 @@ function render() {
   renderResult();
 }
 async function run(text, typed = false) {
-  if (!text.trim() || S.running || S.replay || stopReason()) return;
-  if (typed) {
-    const input = $("#compose textarea");
-    input.setCustomValidity([...text].length > 2000 ? "Use 2,000 characters or fewer for this turn." : "");
-    if (!input.reportValidity()) return;
-  }
+  if (!text.trim() || S.running || stopReason()) return;
   const rev = S.rev;
   S.running = true;
   render();
@@ -155,15 +126,11 @@ async function run(text, typed = false) {
     S.turns.push(r);
     S.transcript = [...transcript, { speaker: "bot", text: r.decisions.at(-1).text }];
     S.decisions = r.decisions;
-    if (!typed) S.sampleTurn++;
-    else if (S.draft === text) S.draft = "";
+    if (typed) S.draft = "";
     const policyChanged = rev !== S.rev;
     S.rev++;
     S.note = "";
-    if (policyChanged) {
-      S.replay = "pending";
-      await decideAgain();
-    }
+    if (policyChanged) await decideAgain();
   } catch (e) {
     handleError(e);
   } finally {
@@ -182,38 +149,22 @@ async function decideAgain() {
     const r = await api("/api/counter/decide", { turn_answers: S.turns.map((t) => t.answers), policy: S.policy });
     if (rev !== S.rev) return;
     S.decisions = r.decisions;
-    S.replay = "";
     S.note = `Re-decided in ${r.compute_ms} ms · no Jev call`;
     renderChat();
     renderResult();
     syncCompose();
   } catch (e) {
-    if (rev !== S.rev) return;
-    S.replay = "failed";
-    renderResult();
-    syncCompose();
-    handleError(e);
+    if (rev === S.rev) handleError(e);
   }
 }
-const redecide = debounce((rev) => {
-  if (rev === S.rev) decideAgain();
-}, 120);
-
-function changedPolicy() {
-  S.rev++;
-  if (!S.turns.length) return;
-  S.replay = "pending";
-  renderChat();
-  renderResult();
-  syncCompose();
-  redecide(S.rev);
-}
+const redecide = debounce(decideAgain, 120);
 // Sets the whole policy (the Reset button) and re-decides, as moving the sliders does.
 function applyPolicy(next) {
   S.policy = { ...next };
+  S.rev++;
   renderPolicy();
   $("#policy button").focus();
-  changedPolicy();
+  if (S.turns.length) redecide();
 }
 function renderPolicy() {
   const fields = [
@@ -241,7 +192,8 @@ function renderPolicy() {
       input.addEventListener("input", () => {
         S.policy[key] = Number(input.value);
         out.textContent = input.value;
-        changedPolicy();
+        S.rev++;
+        if (S.turns.length) redecide();
       });
       return h("div", { class: "slider" }, h("label", { for: input.id }, label), input, out);
     }),
@@ -250,18 +202,6 @@ function renderPolicy() {
 }
 function renderResult() {
   if (!S.turns.length) return mount("#result", h("p", { class: "empty" }, "Judgments appear after your first call."));
-  if (S.replay)
-    return mount(
-      "#result",
-      h(
-        "p",
-        { role: "status" },
-        S.replay === "failed" ? "Could not apply the current policy." : "Applying the current policy…",
-      ),
-      S.replay === "failed"
-        ? h("button", { class: "btn", onclick: changedPolicy }, "Retry policy without a Jev call")
-        : null,
-    );
   const series = [
     ["asks_for_person", "Asks for a person", "person_at", 1, "#9966cc"],
     ["frustration", "Frustration / 4", "frustration_at", 4, "#d05a40"],
