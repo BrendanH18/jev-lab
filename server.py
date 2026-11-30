@@ -269,10 +269,11 @@ def api_shield_batch(body):
     started = time.perf_counter()
     stop = threading.Event()
     weights = body.get("weights")
+    policy = body.get("policy")
 
     def one(message):
         try:
-            return dict(api_shield({"message": message, "weights": weights}), id=message.get("id"))
+            return dict(api_shield({"message": message, "weights": weights, "policy": policy}), id=message.get("id"))
         except JevError as err:
             if err.status in (401, 402):
                 stop.set()

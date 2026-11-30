@@ -43,7 +43,10 @@ const CATEGORY_LABELS = {
 const S = {
   inbox: [],
   selected: null,
-  compose: false,
+  pending: new Map(),
+  scanning: false,
+  policyRev: 0,
+  liveTimer: null,
   live: false,
   results: {}, // id -> last /api/shield result
   weights: null,
@@ -77,6 +80,7 @@ function currentMessage() {
 
 function resultBadge(r) {
   if (!r) return null;
+  if (r.verdict && r.policyRev !== S.policyRev) return h("span", { class: "badge warning" }, "Previous policy");
   if (r.verdict) return statusBadge(r.verdict.level);
   if (r.error) return statusBadge("reject", r.skipped ? "Skipped" : "Failed");
   return null;
@@ -84,11 +88,18 @@ function resultBadge(r) {
 
 function renderInbox() {
   $("#inbox-count").textContent = `${S.inbox.length} messages`;
+  const focusId = document.activeElement?.closest("#inbox button")?.dataset.id;
+  const inboxAttrs = (id) => ({
+    class: `inbox-item${S.selected === id ? " active" : ""}`,
+    "data-id": id,
+    "aria-pressed": String(S.selected === id),
+    onclick: () => select(id),
+  });
   const items = S.inbox.map((m) => {
     const r = S.results[m.id];
     return h(
       "button",
-      { class: `inbox-item${S.selected === m.id ? " active" : ""}`, onclick: () => select(m.id) },
+      inboxAttrs(m.id),
       h("div", { class: "from" }, h("span", {}, m.from_name), resultBadge(r)),
       h("div", { class: "subj" }, m.subject),
     );
@@ -97,7 +108,7 @@ function renderInbox() {
   items.push(
     h(
       "button",
-      { class: `inbox-item${S.selected === COMPOSE_ID ? " active" : ""}`, onclick: () => select(COMPOSE_ID) },
+      inboxAttrs(COMPOSE_ID),
       h(
         "div",
         { class: "from" },
@@ -108,14 +119,18 @@ function renderInbox() {
     ),
   );
   mount("#inbox", items);
+  if (focusId) $(`#inbox button[data-id="${CSS.escape(focusId)}"]`)?.focus();
 }
 
 function select(id) {
+  clearTimeout(S.liveTimer);
   S.selected = id;
   renderInbox();
   renderMessage();
+  syncControls();
   const cached = S.results[id];
-  if (cached) renderResult(cached);
+  if (S.pending.has(id) || (S.scanning && id !== COMPOSE_ID)) showPending();
+  else if (cached) renderResult(cached);
   else if (id !== COMPOSE_ID) screen(currentMessage());
   else renderResult(null);
 }
@@ -141,7 +156,7 @@ function renderMessage() {
       h(
         "div",
         { style: { display: "flex", gap: "8px", marginTop: "12px", alignItems: "center" } },
-        h("button", { class: "btn sm", onclick: () => screen(m) }, icon("reset"), "Re-screen"),
+        h("button", { class: "btn sm", id: "screen-one", onclick: () => screen(m) }, icon("reset"), "Re-screen"),
         h(
           "span",
           { class: "faint", style: { fontSize: "12px" } },
@@ -158,7 +173,15 @@ function renderMessage() {
       : h("input", { class: "input", value: draft[key] });
     input.addEventListener("input", () => {
       draft[key] = input.value;
-      if (S.live) liveScreen();
+      clearTimeout(S.liveTimer);
+      S.pending.delete(COMPOSE_ID);
+      if (S.results[COMPOSE_ID]) {
+        delete S.results[COMPOSE_ID];
+        renderInbox();
+      }
+      renderResult(null);
+      syncControls();
+      if (S.live && canScreenDraft()) S.liveTimer = setTimeout(() => screen(draft), 450);
     });
     return h("label", { class: "field" }, label, input);
   };
@@ -166,7 +189,8 @@ function renderMessage() {
   liveToggle.checked = S.live;
   liveToggle.addEventListener("change", () => {
     S.live = liveToggle.checked;
-    if (S.live) screen(draft);
+    clearTimeout(S.liveTimer);
+    if (S.live && canScreenDraft()) screen(draft);
   });
   mount(
     "#message",
@@ -179,8 +203,13 @@ function renderMessage() {
       h(
         "div",
         { style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" } },
-        h("button", { class: "btn primary", onclick: () => screen(draft) }, icon("shield"), "Screen message"),
-        h("label", { class: "toggle" }, liveToggle, h("span", { class: "track" }), "Live: re-screen as you type"),
+        h(
+          "button",
+          { class: "btn primary", id: "screen-one", onclick: () => screen(draft) },
+          icon("shield"),
+          "Screen message",
+        ),
+        h("label", { class: "live-toggle" }, liveToggle, "Live: re-screen as you type"),
         h(
           "span",
           { class: "faint", style: { fontSize: "12px" } },
@@ -191,24 +220,48 @@ function renderMessage() {
   );
 }
 
-const liveScreen = debounce(() => screen(draft), 450);
+function canScreenDraft() {
+  return Boolean(draft.subject.trim() || draft.body.trim());
+}
+
+function syncControls() {
+  $("#scan-all").disabled = S.scanning || S.inbox.some((m) => S.pending.has(m.id));
+  const one = $("#screen-one");
+  if (one) one.disabled = S.pending.has(S.selected) || (S.selected === COMPOSE_ID ? !canScreenDraft() : S.scanning);
+}
+
+function showPending() {
+  mount("#result-panel", h("div", { class: "empty", role: "status" }, h("span", { class: "spin" }), " Screening…"));
+}
 
 async function screen(message) {
   const id = message.id;
-  if (!S.results[id])
-    mount(
-      "#result-panel",
-      h("div", { class: "empty" }, h("span", { class: "spin" }), " Asking Jev ten questions at once…"),
-    );
+  if (S.pending.has(id) || (id === COMPOSE_ID ? !canScreenDraft() : S.scanning)) return;
+  if (id === COMPOSE_ID) clearTimeout(S.liveTimer);
+  const pending = {};
+  const rev = S.policyRev;
+  S.pending.set(id, pending);
+  syncControls();
+  if (id === S.selected) showPending();
   try {
     const res = await api("/api/shield", { message, weights: S.weights, policy: S.policy });
+    if (S.pending.get(id) !== pending) return;
+    res.policyRev = rev;
     S.results[id] = res;
     if (!S.weights) adoptPolicy(res.verdict);
     renderInbox();
     if (S.selected === id) renderResult(res);
+    if (S.policyRev !== rev) rescore();
   } catch (e) {
+    if (S.pending.get(id) !== pending) return;
     handleError(e);
-    if (S.selected === id && !S.results[id]) mount("#result-panel", h("div", { class: "empty" }, e.message));
+    if (S.selected === id) {
+      if (S.results[id]) renderResult(S.results[id], "Re-screen failed; showing the previous screening.");
+      else mount("#result-panel", h("div", { class: "empty" }, e.message));
+    }
+  } finally {
+    if (S.pending.get(id) === pending) S.pending.delete(id);
+    syncControls();
   }
 }
 
@@ -219,6 +272,18 @@ function renderResult(res, note = "") {
   }
   if (!res.verdict) {
     mount("#result-panel", h("div", { class: "empty" }, res.error || "This message was not screened."));
+    return;
+  }
+  if (res.policyRev !== S.policyRev) {
+    mount(
+      "#result-panel",
+      h(
+        "div",
+        { class: "panel-body" },
+        h("p", { role: "status" }, "This screening used a previous policy."),
+        h("button", { class: "btn sm", onclick: rescore }, "Apply current policy without a Jev call"),
+      ),
+    );
     return;
   }
   const v = res.verdict;
@@ -409,7 +474,7 @@ function renderPolicy() {
     input.addEventListener("input", () => {
       S[group][key] = Number(input.value);
       out.textContent = Number(input.value).toFixed(2);
-      rescore();
+      policyChanged();
     });
     return h("div", { class: "slider" }, h("span", { class: "name" }, label), input, out);
   };
@@ -439,10 +504,20 @@ function resetPolicy() {
   S.weights = { ...defaults.weights };
   S.policy = { ...defaults.policy };
   renderPolicy();
+  $("#policy button").focus();
+  policyChanged();
+}
+
+function policyChanged() {
+  S.policyRev++;
+  renderInbox();
+  if (S.results[S.selected] && !S.pending.has(S.selected)) renderResult(S.results[S.selected]);
+  if (lastBatch) renderBatch(lastBatch);
   rescore();
 }
 
 const rescore = debounce(async () => {
+  const rev = S.policyRev;
   const targets = Object.entries(S.results);
   if (!targets.length) return;
   const started = performance.now();
@@ -451,27 +526,30 @@ const rescore = debounce(async () => {
       targets
         .filter(([, r]) => r.verdict && r.answers && r.fact)
         .map(async ([id, r]) => {
-          const { verdict, compute_ms } = await api("/api/shield/rescore", {
+          const { verdict } = await api("/api/shield/rescore", {
             answers: r.answers,
             fact: r.fact,
             weights: S.weights,
             policy: S.policy,
           });
-          return [id, { ...r, verdict }, compute_ms];
+          return [id, r, { ...r, verdict, policyRev: rev }];
         }),
     );
-    for (const [id, r] of updated) S.results[id] = r;
+    if (S.policyRev !== rev) return;
+    const applied = updated.filter(([id, original]) => S.results[id] === original);
+    if (!applied.length) return;
+    for (const [id, , next] of applied) S.results[id] = next;
     const took = performance.now() - started;
     renderInbox();
     const current = S.results[S.selected];
-    if (current)
+    if (applied.some(([id]) => id === S.selected) && !S.pending.has(S.selected))
       renderResult(
         current,
-        `Re-scored ${updated.length} message${updated.length > 1 ? "s" : ""} in ${ms(took)} · 0 Jev calls`,
+        `Re-scored ${applied.length} message${applied.length > 1 ? "s" : ""} in ${ms(took)} · 0 Jev calls`,
       );
     if (!$("#batch-panel").classList.contains("hidden")) renderBatch(lastBatch);
   } catch (e) {
-    handleError(e);
+    if (S.policyRev === rev) handleError(e);
   }
 }, 60);
 
@@ -479,13 +557,16 @@ const rescore = debounce(async () => {
 let lastBatch = null;
 async function scanAll() {
   const btn = $("#scan-all");
-  btn.disabled = true;
+  if (btn.disabled) return;
+  S.scanning = true;
+  const rev = S.policyRev;
+  syncControls();
   mount("#scan-icon", h("span", { class: "spin" }));
   try {
-    const res = await api("/api/shield/batch", { messages: S.inbox, weights: S.weights });
+    const res = await api("/api/shield/batch", { messages: S.inbox, weights: S.weights, policy: S.policy });
     for (const r of res.results) {
       S.results[r.id] = r.verdict
-        ? r
+        ? { ...r, policyRev: rev }
         : {
             id: r.id,
             error: r.error || "Not screened. The batch stopped before this message.",
@@ -496,6 +577,7 @@ async function scanAll() {
     const firstOk = res.results.find((r) => r.verdict);
     if (!S.weights && firstOk) adoptPolicy(firstOk.verdict);
     lastBatch = res;
+    if (S.policyRev !== rev) rescore();
     renderInbox();
     if (S.results[S.selected]) renderResult(S.results[S.selected]);
     renderBatch(res);
@@ -508,8 +590,14 @@ async function scanAll() {
     );
   } catch (e) {
     handleError(e);
+    if (S.selected !== COMPOSE_ID) {
+      const existing = S.results[S.selected];
+      if (existing) renderResult(existing, "Inbox scan failed; showing the previous screening.");
+      else mount("#result-panel", h("div", { class: "empty" }, e.message));
+    }
   } finally {
-    btn.disabled = false;
+    S.scanning = false;
+    syncControls();
     mount("#scan-icon", icon("layers"));
   }
 }
@@ -521,14 +609,27 @@ function renderBatch(res) {
   const rows = res.results.map((r) => {
     const m = S.inbox.find((x) => x.id === r.id);
     const current = S.results[r.id];
-    if (!current?.verdict) {
+    const openMessage = () => {
+      select(r.id);
+      $("#message").focus();
+    };
+    const sender = h("button", { class: "batch-sender", "aria-label": `Open ${m.subject}` }, m.from_name);
+    if (!current?.verdict || current.policyRev !== S.policyRev) {
       return h(
         "tr",
-        { style: { cursor: "pointer" }, onclick: () => select(r.id) },
-        h("td", {}, h("b", {}, m.from_name), h("div", { class: "faint" }, m.subject)),
+        { style: { cursor: "pointer" }, onclick: openMessage },
+        h("td", {}, sender, h("div", { class: "faint" }, m.subject)),
         h("td", {}, resultBadge(current)),
         h("td", { class: "num" }, "—"),
-        h("td", {}, h("span", { class: "faint" }, current?.error || r.error || "Not screened")),
+        h(
+          "td",
+          {},
+          h(
+            "span",
+            { class: "faint" },
+            current?.verdict ? "Awaiting current policy" : current?.error || r.error || "Not screened",
+          ),
+        ),
         h("td", { class: "num" }, "—"),
         h("td", { class: "num" }, "—"),
       );
@@ -538,8 +639,8 @@ function renderBatch(res) {
     const meta = current.meta;
     return h(
       "tr",
-      { style: { cursor: "pointer" }, onclick: () => select(r.id) },
-      h("td", {}, h("b", {}, m.from_name), h("div", { class: "faint" }, m.subject)),
+      { style: { cursor: "pointer" }, onclick: openMessage },
+      h("td", {}, sender, h("div", { class: "faint" }, m.subject)),
       h("td", {}, statusBadge(current.verdict.level)),
       h("td", { class: "num" }, pct(current.verdict.risk)),
       h(

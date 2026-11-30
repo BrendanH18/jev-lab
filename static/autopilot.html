@@ -25,6 +25,8 @@
     .row .cell > .badge { justify-self: start; }
     .row .from { font-weight: 600; font-size: 13px; }
     .row .subj { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mail-preview summary { cursor: pointer; }
+    .mail-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; font-size: 12.5px; }
     .row .addr { font: 11.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row .attachment { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 11.5px; }
     .row .attachment img { width: 56px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
@@ -90,7 +92,7 @@
         <div class="panel">
           <div class="panel-head"><h2>Per-email pipeline</h2></div>
           <div class="panel-body grid" style="gap:10px; font-size:12.5px">
-            <div class="pipeline"><span class="node hot">email</span>→<span class="node hot">1 Jev call · 21 questions</span>→<span class="node">Shield verdict</span>→<span class="node">typed call</span>→<span class="node">policy + sender checks</span>→<span class="node">run · ask · quarantine</span></div>
+            <div class="pipeline"><span class="node hot">email</span>→<span class="node hot">1 merged Jev call</span>→<span class="node">Shield verdict</span>→<span class="node">typed call</span>→<span class="node">policy + sender checks</span>→<span class="node">run · ask · quarantine</span></div>
             <p class="muted">Everything after the Jev call is ordinary, testable code. When an email lands in <b>Needs you</b>, the proposed action is already filled in, so approving it doesn't need another Jev call.</p>
           </div>
         </div>

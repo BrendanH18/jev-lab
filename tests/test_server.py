@@ -548,12 +548,13 @@ class HttpTests(unittest.TestCase):
         ]
 
         def fake(body):
+            self.assertEqual(body.get("policy"), {"review_at": 0.4})
             if body["message"]["id"] == "a":
                 raise JevError("slow down", status=429)
             return {"meta": {"cost_usd": 0.01, "input_tokens": 4}, "answers": {}, "fact": {}, "verdict": {}}
 
         with patch.object(server, "api_shield", side_effect=fake):
-            out = server.api_shield_batch({"messages": messages})
+            out = server.api_shield_batch({"messages": messages, "policy": {"review_at": 0.4}})
         self.assertEqual([r["id"] for r in out["results"]], ["a", "b"])
         self.assertEqual(out["results"][0]["status"], 429)
         self.assertEqual(out["completed"], 1)
