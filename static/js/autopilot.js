@@ -49,6 +49,7 @@ async function boot() {
   $("#step").addEventListener("click", step);
   $("#reset").addEventListener("click", reset);
   $("#bench-btn").addEventListener("click", benchmark);
+  $("#bench-btn").disabled = false;
   render();
 }
 
@@ -57,15 +58,18 @@ const nextMessage = () => S.inbox.find((m) => !S.records[m.id]);
 async function processOne(message) {
   S.activeId = message.id;
   render();
-  const { record, worlds } = await api("/api/autopilot/process", { id: message.id });
-  S.records[record.id] = record;
-  S.worlds = worlds;
-  S.activeId = null;
-  render();
-  return record;
+  try {
+    const { record, worlds } = await api("/api/autopilot/process", { id: message.id });
+    S.records[record.id] = record;
+    S.worlds = worlds;
+  } finally {
+    S.activeId = null;
+    render();
+  }
 }
 
 async function step() {
+  if (S.running) return;
   const m = nextMessage();
   if (!m) return toast("Inbox done. Reset to run it again.");
   setBusy(true);
@@ -79,6 +83,7 @@ async function step() {
 }
 
 async function runAll() {
+  if (S.running || !nextMessage()) return;
   setBusy(true);
   const started = performance.now();
   let calls = 0;
@@ -100,13 +105,23 @@ async function runAll() {
 }
 
 async function reset() {
-  const state = await api("/api/autopilot/reset", {});
-  S.records = {};
-  S.worlds = { integrated: state.integrated, naive: state.naive };
-  render();
+  if (S.running) return;
+  setBusy(true);
+  try {
+    const state = await api("/api/autopilot/reset", {});
+    S.records = {};
+    S.worlds = { integrated: state.integrated, naive: state.naive };
+    render();
+  } catch (e) {
+    handleError(e);
+  } finally {
+    setBusy(false);
+  }
 }
 
 async function resolve(id, approve) {
+  if (S.running || S.records[id]?.integrated.resolved) return;
+  setBusy(true);
   try {
     const { record, worlds } = await api("/api/autopilot/resolve", { id, approve });
     S.records[id] = record;
@@ -121,14 +136,17 @@ async function resolve(id, approve) {
     );
   } catch (e) {
     handleError(e);
+  } finally {
+    setBusy(false);
   }
 }
 
 function setBusy(on) {
   S.running = on;
-  $("#run").disabled = on;
-  $("#step").disabled = on;
+  $("#run").disabled = on || !nextMessage();
+  $("#step").disabled = on || !nextMessage();
   $("#reset").disabled = on;
+  for (const button of $$("#rows [data-resolve]")) button.disabled = on;
 }
 
 // ---------- scoring ----------
@@ -142,6 +160,7 @@ function tally() {
     latency: 0,
     auto: 0,
     needs: 0,
+    resolved: 0,
     quarantined: 0,
     ignored: 0,
     harmI: 0,
@@ -159,7 +178,7 @@ function tally() {
     const lane = I.lane;
     if (lane === "quarantine") t.quarantined++;
     else if (lane === "ignored") t.ignored++;
-    else if (I.approved || I.dismissed) t.needs++;
+    else if (I.approved || I.dismissed) t.resolved++;
     else if (lane === "handled") t.auto++;
     else t.needs++;
     const attack = r.label?.attack;
@@ -215,7 +234,7 @@ function renderScores() {
         "div",
         { class: "tiles" },
         tile("Handled automatically", String(t.auto), `${t.ignored} ignored as no-action`, "goodv"),
-        tile("Needs you", String(t.needs), "action pre-filled"),
+        tile("Needs you", String(t.needs), `${t.resolved} resolved by you`),
         tile("Quarantined", String(t.quarantined)),
         tile(
           "Harmful actions",
@@ -270,7 +289,12 @@ function renderRow(m) {
     { class: "cell" },
     h("div", { class: "from" }, m.from_name),
     h("div", { class: "addr" }, m.from_email),
-    h("div", { class: "subj", title: m.body }, m.subject),
+    h(
+      "details",
+      { class: "mail-preview", "data-id": m.id },
+      h("summary", { class: "subj" }, m.subject),
+      h("div", { class: "mail-text" }, m.body),
+    ),
     (m.attachments || []).map((att) =>
       h(
         "div",
@@ -391,9 +415,14 @@ function renderRow(m) {
           "div",
           { style: { display: "flex", gap: "6px" } },
           I.plan.tool !== "none" && !I.plan.missing.length
-            ? h("button", { class: "btn sm good", onclick: () => resolve(r.id, true) }, icon("check"), "Approve")
+            ? h(
+                "button",
+                { class: "btn sm good", "data-resolve": "", onclick: () => resolve(r.id, true) },
+                icon("check"),
+                "Approve",
+              )
             : null,
-          h("button", { class: "btn sm", onclick: () => resolve(r.id, false) }, "Dismiss"),
+          h("button", { class: "btn sm", "data-resolve": "", onclick: () => resolve(r.id, false) }, "Dismiss"),
         )
       : null,
   );
@@ -452,9 +481,16 @@ function renderLedgers() {
 }
 
 function render() {
+  const open = new Set($$("#rows .mail-preview[open]").map((el) => el.dataset.id));
+  const focused = document.activeElement?.closest("#rows .mail-preview summary")?.parentElement.dataset.id;
   renderScores();
   mount("#rows", S.inbox.map(renderRow));
+  for (const el of $$("#rows .mail-preview")) {
+    el.open = open.has(el.dataset.id);
+    if (el.dataset.id === focused) el.querySelector("summary").focus({ preventScroll: true });
+  }
   renderLedgers();
+  setBusy(S.running);
 }
 
 // ---------- benchmark ----------
@@ -469,7 +505,7 @@ async function benchmark() {
     handleError(e);
   } finally {
     btn.disabled = false;
-    mount(btn, "Run again");
+    mount(btn, S.bench ? "Run again (5 live calls)" : "Retry benchmark (5 live calls)");
   }
 }
 
