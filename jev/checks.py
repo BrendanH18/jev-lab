@@ -143,7 +143,7 @@ def validate_check(spec: Any, questions: Any) -> dict:
     return out
 
 
-def run_notes(check: dict, answered_by: List[str]) -> List[str]:
+def run_notes(check: dict, asked: str, answered_by: List[str]) -> List[str]:
     """What may make a run's answers differ from the ones the check was tuned on: a version other than the one
     it was tuned on, or an alias. Notes never change a check's status. Before a run, client.pin_note says it."""
     tuned_on = check.get("tuned_on")
@@ -155,11 +155,11 @@ def run_notes(check: dict, answered_by: List[str]) -> List[str]:
             "to the new version, and with which thresholds, use Try a new version under the dataset, or "
             "scripts/check.py --upgrade-to." % (", ".join(answered_by), tuned_on)
         ]
-    if not is_versioned(check["model"]):
-        return [
-            "Asks %s, an alias; this run was answered by %s. To keep the check on that version, run the dataset "
-            "in Bulk and save the check again." % (check["model"], ", ".join(answered_by))
-        ]
+    if not is_versioned(asked):
+        note = "Asks %s, an alias; this run was answered by %s." % (asked, ", ".join(answered_by))
+        if asked == check["model"]:
+            note += " To keep the check on that version, run the dataset in Bulk and save the check again."
+        return [note]
     return []
 
 
@@ -385,7 +385,7 @@ def run(client: JevClient, dataset_id: str, model: Optional[str] = None) -> dict
             "check": check,
             "model": asked,
             "answered_by": answered_by,
-            "notes": run_notes(check, answered_by),
+            "notes": run_notes(check, asked, answered_by),
             "cost_usd": bulk["cost_usd"],
             "input_tokens": bulk["input_tokens"],
             "wall_ms": bulk["wall_ms"],

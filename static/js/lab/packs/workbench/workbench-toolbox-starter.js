@@ -136,11 +136,12 @@ export default definePack({
       help: "After checking n rows and finding no mistakes, the highest error rate still consistent with that at the chosen confidence (one-sided). The rule of three, 3 ÷ n, is the 95% shortcut.",
       inputs: [COUNT("n", "Rows checked, all correct", { min: 1 }), LEVEL],
       compute: ({ n, level }) => {
-        const bound = 1 - (1 - Number(level)) ** (1 / n);
+        const logProbability = Math.log1p(-Number(level)) / n;
+        const bound = -Math.expm1(logProbability);
         return [
           ["Error rate is at most", bound],
           ["Accuracy is at least", 1 - bound],
-          ["Shortcut: −ln(1 − confidence) ÷ n", -Math.log(1 - Number(level)) / n],
+          ["Shortcut: −ln(1 − confidence) ÷ n", -logProbability],
         ];
       },
     },
@@ -234,10 +235,13 @@ export default definePack({
       inputs: [SHARE("rate", "Highest acceptable error rate (e.g. 0.01)"), LEVEL],
       compute: ({ rate, level }) => {
         need(rate > 0 && rate < 1, "The error rate must be between 0 and 1.");
-        const alpha = 1 - Number(level);
+        const logAlpha = Math.log1p(-Number(level));
+        const rows = Math.ceil(logAlpha / Math.log1p(-rate));
+        const shortcut = Math.ceil(-logAlpha / rate);
+        need(Number.isSafeInteger(rows), "This error rate needs too many rows to count exactly. Enter a higher rate.");
         return [
-          ["Rows that must all be right", ceilSafe(Math.log(alpha) / Math.log(1 - rate))],
-          ["Shortcut: −ln(1 − confidence) ÷ rate", ceilSafe(-Math.log(alpha) / rate)],
+          ["Rows that must all be right", rows],
+          ["Shortcut: −ln(1 − confidence) ÷ rate", Number.isSafeInteger(shortcut) ? shortcut : null],
         ];
       },
     },

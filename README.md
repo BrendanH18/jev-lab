@@ -105,7 +105,8 @@ conditions.
 ## Build with the Workbench
 
 1. Triage a sample in **Reviews**, then choose **Inspect JSON** and **Open in Workbench**.
-2. In **Bulk**, choose **Load labeled review rows** and run the current Build questions over the four examples.
+2. In **Bulk**, choose **Load labeled review rows**, name the dataset, and select **Save rows and labels**.
+   Select **Run 4 rows** to evaluate the current Build questions.
 3. In **Policy**, gate the `topic` answer and compare accuracy with the share of rows automated.
 4. **Export as a module** and save the thresholds with the dataset as a check.
 5. In **Bulk**, scroll to **Datasets** and select **Run check · 4 calls** on your saved dataset.

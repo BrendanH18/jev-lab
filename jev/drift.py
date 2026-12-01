@@ -748,7 +748,7 @@ def run(client: JevClient, dataset_id: str, rows: Any, model: Optional[str] = No
         side: sorted({r["meta"].get("model") for r in bulk["results"] if "answers" in r and r["meta"].get("model")})
         for side, bulk in (("reference", ref), ("new", new))
     }
-    notes = checks.run_notes(check, by["reference"])
+    notes = checks.run_notes(check, asked, by["reference"])
     if held_out:
         notes.append(
             "%d of the new rows %s test rows, left out so their answers stay hidden."

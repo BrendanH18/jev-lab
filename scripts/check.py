@@ -18,6 +18,7 @@ from an earlier run is reused.
 Exit status: 0 when every check passed, 1 when any failed, 2 when a check could not be judged (no key,
 budget or rate limit reached, rows without answers, no labeled rows) or no check was found.
 An interrupted JSON or GitHub check run emits its partial summary and exits 130.
+Failure to write the detailed report for an ordinary check run emits the summary and exits 2.
 
 --format json prints one aggregate report and --format github prints GitHub Actions annotations. These formats
 are for ordinary check reruns and omit row inputs, model answers and human labels. --out is a detailed export.
@@ -241,6 +242,8 @@ def print_ci_result(output_format: str, result: dict) -> None:
     total = f"{result['passed']} of {result['total']} checks passed"
     if result["not_run"]:
         total += ". Not run: " + ", ".join(result["not_run"])
+    if result.get("error") == "report_write_failed":
+        total += ". Could not write the detailed report."
     github_annotation(result["status"], total)
 
 
@@ -645,6 +648,7 @@ def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, clie
     started = time.perf_counter()
     reports = []
     interrupted = False
+    report_write_failed = False
     try:
         for dataset_id in ids:
             try:
@@ -675,24 +679,29 @@ def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, clie
                 % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)
             )
         if args.out:
-            Path(args.out).write_text(json.dumps(reports, indent=1, default=str))
+            try:
+                Path(args.out).write_text(json.dumps(reports, indent=1, default=str), encoding="utf-8")
+            except OSError as err:
+                report_write_failed = True
+                if plain_text:
+                    print(f"Could not write the detailed report: {err}", file=sys.stderr)
     statuses = [r["status"] for r in reports]
     passed = statuses.count("pass")
-    status = "error" if "error" in statuses else "fail" if "fail" in statuses else "pass"
+    status = "error" if report_write_failed or "error" in statuses else "fail" if "fail" in statuses else "pass"
     if plain_text:
         print("%d of %d checks passed" % (passed, len(ids)))
     else:
-        print_ci_result(
-            args.format,
-            {
-                "status": status,
-                "total": len(ids),
-                "passed": passed,
-                "not_run": ids[len(reports) :],
-                "checks": [check_summary(rep) for rep in reports],
-                "usage": {key: s[key] for key in ("live_calls", "input_tokens", "spent_usd")},
-            },
-        )
+        result = {
+            "status": status,
+            "total": len(ids),
+            "passed": passed,
+            "not_run": ids[len(reports) :],
+            "checks": [check_summary(rep) for rep in reports],
+            "usage": {key: s[key] for key in ("live_calls", "input_tokens", "spent_usd")},
+        }
+        if report_write_failed:
+            result["error"] = "report_write_failed"
+        print_ci_result(args.format, result)
     return 130 if interrupted else {"pass": 0, "fail": 1, "error": 2}[status]
 
 

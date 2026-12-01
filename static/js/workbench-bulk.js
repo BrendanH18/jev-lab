@@ -408,7 +408,7 @@ export function renderBulk() {
     const count = countRows(b.rowsText);
     $("#bulk-row-count").textContent = `Rows · ${count}`;
     if (!b.running) {
-      runBtn.disabled = !count;
+      runBtn.disabled = b.datasetSaveBusy || !count;
       mount(runBtn, icon("layers"), `Run ${Math.min(count, 200)} rows`);
     }
   }, 150);
@@ -431,7 +431,7 @@ export function renderBulk() {
   };
   const runBtn = h(
     "button",
-    { class: "btn primary", id: "bulk-run", disabled: !!b.running || !nRows, onclick: runBulk },
+    { class: "btn primary", id: "bulk-run", disabled: !!b.running || b.datasetSaveBusy || !nRows, onclick: runBulk },
     icon("layers"),
     `Run ${Math.min(nRows, 200)} rows`,
   );
@@ -566,7 +566,7 @@ export function renderBulk() {
 }
 
 async function runBulk() {
-  if (W.bulk.running) return;
+  if (W.bulk.running || W.bulk.datasetSaveBusy) return;
   W.bulk.running = true;
   try {
     const error = W.bulk.source === "current" ? questionEditorError() : null;
@@ -656,7 +656,7 @@ async function runBulk() {
     W.bulk.running = false;
     const runButton = $("#bulk-run");
     if (runButton) {
-      runButton.disabled = !countRows(W.bulk.rowsText);
+      runButton.disabled = W.bulk.datasetSaveBusy || !countRows(W.bulk.rowsText);
       mount(runButton, icon("layers"), `Run ${Math.min(countRows(W.bulk.rowsText), 200)} rows`);
     }
     updateBulkRetry();
@@ -708,7 +708,7 @@ async function retryBulk() {
   } finally {
     b.running = false;
     const button = $("#bulk-run");
-    if (button) button.disabled = !countRows(b.rowsText);
+    if (button) button.disabled = b.datasetSaveBusy || !countRows(b.rowsText);
     updateBulkRetry();
   }
 }

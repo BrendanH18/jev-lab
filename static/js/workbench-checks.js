@@ -304,12 +304,15 @@ export async function runCheck(id) {
   const b = W.bulk;
   const run = b.checkRuns[id];
   if (!run || run.running || run.drift.running || run.drift.busy || run.upgrade.running) return;
-  if (!(await confirmSpend(api, "check", { id, model: run.model.trim() || undefined }))) return;
+  const body = { id, model: run.model.trim() || undefined };
+  if (!(await confirmSpend(api, "check", body))) return;
+  if (b.checkRuns[id] !== run || (run.model.trim() || undefined) !== body.model)
+    return toast("The saved check or model changed. Run again to preview the current request.", "error");
   run.running = true;
   run.report = null;
   render();
   try {
-    run.report = await api("/api/workbench/checks/run", { id, model: run.model.trim() || undefined });
+    run.report = await api("/api/workbench/checks/run", body);
   } catch (e) {
     handleError(e);
   }
@@ -393,13 +396,16 @@ async function runUpgrade(id) {
   const run = W.bulk.checkRuns[id];
   if (!run || run.running || run.drift.running || run.drift.busy || run.upgrade.running) return;
   const u = run.upgrade;
-  if (!u.model.trim()) return toast("Name the version to try, such as jev-latest or jev-1.15.0", "error");
-  if (!(await confirmSpend(api, "upgrade", { id, model: u.model.trim() }))) return;
+  const body = { id, model: u.model.trim() };
+  if (!body.model) return toast("Name the version to try, such as jev-latest or jev-1.15.0", "error");
+  if (!(await confirmSpend(api, "upgrade", body))) return;
+  if (W.bulk.checkRuns[id] !== run || u.model.trim() !== body.model)
+    return toast("The saved check or model changed. Compare again to preview the current request.", "error");
   u.running = true;
   u.report = null;
   render();
   try {
-    u.report = await api("/api/workbench/checks/upgrade", { id, model: u.model.trim() });
+    u.report = await api("/api/workbench/checks/upgrade", body);
   } catch (e) {
     handleError(e);
   }
@@ -746,7 +752,7 @@ function checkVerdict(rep, bound, form) {
     h("span", { class: `badge ${accOk ? "good" : "critical"}` }, accOk ? "meets" : "misses"),
     ` · ${pct(rep.coverage)} automated `,
     h("span", { class: `badge ${covOk ? "good" : "critical"}` }, covOk ? "meets" : "misses"),
-    accOk && covOk ? "" : ". A check that fails on the run it comes from will fail when you rerun it.",
+    accOk && covOk ? "" : ". This run missed a target. Rerunning the saved check uses fresh answers.",
   ];
 }
 

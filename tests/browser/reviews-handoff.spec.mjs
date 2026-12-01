@@ -150,10 +150,26 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   ).toBeChecked();
   expect(calls).toHaveLength(2);
   await workbench.getByRole("textbox", { name: "Dataset name" }).fill("Review topics");
-  await workbench.getByRole("button", { name: "Save rows and labels" }).click();
+  const saveUrl = "**/api/workbench/datasets/preview";
+  let finishSave;
+  const saving = new Promise((resolve) => {
+    finishSave = resolve;
+  });
+  await workbench.route(saveUrl, async (route) => {
+    await saving;
+    await route.continue();
+  });
+  const run = workbench.getByRole("button", { name: "Run 4 rows", exact: true });
+  try {
+    await workbench.getByRole("button", { name: "Save rows and labels" }).click();
+    await expect(workbench.getByRole("button", { name: "Saving rows and labels…" })).toBeDisabled();
+    await expect(run).toBeDisabled();
+  } finally {
+    finishSave();
+  }
   const dataset = workbench.locator('[data-dataset-id="review-topics"]');
   await expect(dataset.getByText("loaded", { exact: true })).toBeVisible();
-  await workbench.getByRole("button", { name: "Run 4 rows", exact: true }).click();
+  await run.click();
   const policy = workbench.locator("#policy");
   await expect(policy.getByRole("heading", { name: "Policy", exact: true })).toBeVisible();
   await expect(policy.locator(".pol-gate input:checked")).toHaveCount(1);
@@ -185,7 +201,6 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
     await route.continue();
   });
   await Promise.all([workbench.waitForRequest(sampleUrl), loadSamples.click()]);
-  const run = workbench.locator("#bulk-run");
   await Promise.all([workbench.waitForResponse("**/api/workbench/bulk"), run.click()]);
   await expect(run).toBeEnabled();
   releaseSample();

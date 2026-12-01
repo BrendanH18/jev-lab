@@ -1228,7 +1228,8 @@ have their own options.
 It makes paid calls with the configured key and prints one report per check. It exits 0 when every
 check passed, 1 when any failed, and 2 when a check could not be judged or none was found. `--out
 report.json` writes the reports, which include rows and answers, so review the file before sharing
-it. Saved checks live in their datasets under the gitignored `data/workbench/datasets/` directory.
+it. If the detailed report cannot be written, a check rerun still prints its summary and exits 2.
+Saved checks live in their datasets under the gitignored `data/workbench/datasets/` directory.
 Jev Lab maintainers run live checks manually on Boat using the `jev-lab-live` environment and
 synthetic or approved datasets. Jev Lab's GitHub Actions runs offline tests with stubbed model
 responses. See [the live-run instructions](../AGENTS.md#cloud-sandboxes-boat).
