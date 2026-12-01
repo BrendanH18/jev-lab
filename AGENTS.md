@@ -33,9 +33,8 @@ uv run --locked server.py                # http://127.0.0.1:8321
 uv run --locked python -m unittest discover tests
 uv run --locked python -m unittest tests.test_workbench -v
 uv run --locked python -m unittest tests.test_workbench.ItemTests.test_save_list_run_delete
-uv run --locked node --test tests/js/*.test.mjs tests/js/lab/*.test.mjs
+uv run --locked node --test tests/js/*.test.mjs
 npx playwright test                      # headless Chromium, real app and loopback model stub
-node scripts/lab_inventory.mjs           # regenerate JavaScript Lab page indexes
 uv run --locked ruff check && uv run --locked ruff format --check
 npm run lint                             # Biome
 uv run --locked ruff format && npm run format
@@ -57,11 +56,9 @@ Python 3.10–3.14.
   each call may resume the sandbox.
 - Python: `uv run --locked python -m unittest tests.test_<module>` for each affected module, plus
   `uv run --locked ruff check && uv run --locked ruff format --check`.
-- JavaScript, CSS and JSON: `uv run --locked node --test tests/js/<area>.test.mjs` (or
-  `tests/js/lab/*.test.mjs` for Lab) and `npm run --silent lint`. After changing Lab packs or
-  surfaces, run `node scripts/lab_inventory.mjs` in the worktree so the regenerated indexes are part
-  of the change. Files a check writes on Boat never come back. For changed browser modules, also run
-  `node --input-type=module --check < static/js/<file>.js`.
+- JavaScript, CSS and JSON: `uv run --locked node --test tests/js/<area>.test.mjs` and
+  `npm run --silent lint`. For changed browser modules, also run
+  `node --input-type=module --check < static/js/<file>.js`. Files a check writes on Boat never come back.
 - Browser flows: `npx playwright test tests/browser/<flow>.spec.mjs` for the flows a change touches.
   The warm snapshot has Chromium. A cold sandbox needs `npx playwright install --with-deps chromium`.
 - Sample pictures: after changing `scripts/draw_samples.py` or `static/img/samples`, run
@@ -214,24 +211,17 @@ changing these workflows.
 - Keep imports and handoffs within their documented field allowlists. Preserve independent blind
   audits and reveal only audit measures supported by the sample.
 
-## Lab packs
+## Offline Workbench tools
 
-- Lab is frozen under the [roadmap](docs/roadmap.md). Fix or delete existing packs and features.
-  Adding packs or features is outside the freeze.
-- JavaScript packs default-export `definePack` from `static/js/lab/kit.js`. The kit and Lab
-  libraries are their only imports. Packs reach the page solely through the `ctx` described by
-  `static/js/lab/surfaces/`. Do not expose the DOM, storage, network or paid actions through it.
-  Pages use `W.lab` or their generated `LAB`. An unrefined list must retain its baseline behavior.
-- Python packs use `jev/lab/kit.py` and never import `jev.client` or use the network. They add
-  only question checks, health findings and Bulk preflight notes, kept in the report's `lab`
-  field. Lab preflight notes never trigger a run confirmation.
-- Lab never calls the model or spends budget, including indirectly through page commands. Pure
-  rescoring and replanning are allowed. Its filters, sorts, drafts, previews and tools stay in the
-  page session. Chrome stores only the theme preference. Exports follow the Workbench boundaries.
-- Verify retained quantitative tools with independent reference values. `tests/js/lab/registry.test.mjs` and
-  `tests/js/lab/surface-no-model-calls.test.mjs` enforce pack and surface isolation.
-- Run `node scripts/lab_inventory.mjs` after changing JavaScript packs or surfaces. Never edit generated
-  `static/js/lab/pages/*.js`. Biome skips these files and the JS tests check the generated indexes.
+- Follow the [roadmap](docs/roadmap.md) freeze on feature breadth. Fix, consolidate or remove
+  existing controls. Keep additional feature-count batches out of the Workbench.
+- Checkpoints, Rule effects, Identical inputs, Toolbox and Commands use local data and guarded edits
+  without contacting the model or spending budget. Keep their drafts and results in the page session.
+  Exports follow the Workbench boundaries. Chrome persists the theme preference. Keep deferred
+  tools off the startup path.
+- Advisory question checks, dataset health findings and Bulk preflight notes use local data.
+  Keep them separate from built-in counts and run confirmations. Verify retained quantitative
+  tools with independent reference values.
 
 ## Conventions
 

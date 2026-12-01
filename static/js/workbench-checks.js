@@ -7,14 +7,7 @@ import { W, canon } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";
 import { driftForm, pval, driftReport } from "./workbench-drift.js";
-import {
-  newQueue,
-  queueForm,
-  queueView,
-  auditReport,
-  confirmReviewDiscard,
-  reviewQueueLab,
-} from "./workbench-review.js";
+import { newQueue, queueForm, queueView, auditReport, confirmReviewDiscard } from "./workbench-review.js";
 import { withCI } from "./workbench-evaluation-ui.js";
 import { attachedSetsPayload, attachedSetsText } from "./workbench-calibrate.js";
 import { activeGates, policyRules } from "./workbench-policy.js";
@@ -175,7 +168,7 @@ export function checkItem(x) {
     run.drift.open ? driftForm(x, run) : null,
     run.drift.report ? driftReport(x, run) : null,
     run.queue.open ? queueForm(x, run.queue) : null,
-    run.queue.open && run.queue.report ? queueView(x, run.queue, reviewQueueLab(x)) : null,
+    run.queue.open && run.queue.report ? queueView(x, run.queue) : null,
     run.queue.audit_report ? auditReport(run.queue.audit_report) : null,
   );
 }

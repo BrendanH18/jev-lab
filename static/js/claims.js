@@ -21,8 +21,7 @@ import {
   statusBadge,
   toast,
 } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/claims.js";
+import { installPalette } from "./palette.js";
 
 const S = {
   setup: null,
@@ -53,7 +52,7 @@ const KIND_LABELS = {
 
 async function boot() {
   await initChrome("/claims");
-  installLab(LAB);
+  installPalette();
   S.setup = await api("/api/claims/setup");
   S.policy = { ...S.setup.policy };
   useExample(S.setup.examples[0], false);

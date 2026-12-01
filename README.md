@@ -115,7 +115,7 @@ Use **Basic** for this path and **Advanced** to find the other Workbench tools. 
 next to see how one request combines two sets of judgments. For exact steps and the other
 workflows, see the [Workbench guide](docs/workbench.md).
 
-## Lab tools
+## Offline tools
 
 - **Build** has in-session question checkpoints. Compare edits and preview a restore before applying it.
 - **Policy** reports which consistency rules sent rows to review and what those rules caught. **Review** flags
@@ -124,8 +124,7 @@ workflows, see the [Workbench guide](docs/workbench.md).
 - **Commands** in the top bar, or Ctrl/Cmd+K, opens app navigation and keyboard help. Workbench also has commands
   for its tabs and guide.
 
-Python packs also add question checks, dataset health findings and Bulk input notes. Lab tools run locally and make
-no model calls.
+Question checks, dataset health findings and Bulk input notes also run locally without a model call.
 
 ## Configuration
 
@@ -165,11 +164,10 @@ uv run --locked python -m unittest discover -v tests
 No API key or external API access is needed for the tests. SDK tests use an in-memory transport;
 HTTP tests start a temporary loopback server. CI tests the locked dependencies on Python
 3.10–3.14. CI also runs JavaScript syntax and module tests
-(`uv run --locked node --test tests/js/*.test.mjs tests/js/lab/*.test.mjs`), and checks that the committed
+(`uv run --locked node --test tests/js/*.test.mjs`), and checks that the committed
 sample pictures match their script, and browser tests (`npx playwright test`) drive the real pages in headless
 Chromium against a model stub on loopback.
-Regenerate the Lab page indexes with `node scripts/lab_inventory.mjs` after removing a JavaScript pack or moving a
-surface module. A separate workflow audits `uv.lock` for known vulnerabilities on pull requests and weekly.
+A separate workflow audits `uv.lock` for known vulnerabilities on pull requests and weekly.
 
 The sample pictures in `static/img/samples/` are drawn by a standard-library script. After changing
 a scene, regenerate them and commit the PNGs with the script:

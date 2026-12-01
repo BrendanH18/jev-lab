@@ -6,6 +6,7 @@ requires that none of them, and none of the examples, has a problem: a backticke
 two questions that ask the same thing, or options the model cannot tell apart.
 """
 
+import ast
 import sys
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import server  # noqa: E402
 from helpers import fake_answers  # noqa: E402
-from jev import counter, examples, lint, reviews, workbench  # noqa: E402
+from jev import counter, examples, lint, lint_wording, reviews, workbench  # noqa: E402
 from jev.client import SpendGuard, choice, noul, score  # noqa: E402
 from jev.scenarios import INBOX  # noqa: E402
 
@@ -216,6 +217,45 @@ class ReportTests(unittest.TestCase):
         for body in ({"state": "torn", "questions": {}}, {"state": "", "questions": q}):
             with self.subTest(body=body), self.assertRaises(workbench.WorkbenchError):
                 server.api_wb_lint(body)
+
+
+class AdvisoryCheckTests(unittest.TestCase):
+    def test_one_failed_check_leaves_the_remaining_findings_available(self):
+        def broken_check(state, questions, refs):
+            yield "team", "Incomplete finding."
+            raise ValueError("Check failed")
+
+        q = {"team": choice("Which team handles `missing`?", {"billing": "Charges and refunds"})}
+        with patch.dict(lint_wording.CHECKS, {"vague_amount": (broken_check, "advice", lint_wording.STRUCTURE)}):
+            report = server.api_wb_lint({"state": {"text": "My order arrived late."}, "questions": q})
+        self.assertEqual({item["code"] for item in report["findings"]}, {"missing_path"})
+        self.assertEqual(report["counts"], {"problem": 1, "advice": 0})
+        codes = {item["code"] for item in report["advisory"]["findings"]}
+        self.assertIn("lint-criteria/single_option", codes)
+        self.assertNotIn("lint-wording/vague_amount", codes)
+        self.assertGreaterEqual(report["advisory"]["counts"]["problem"], 1)
+
+    def test_advisory_checks_use_local_helpers_only(self):
+        local_helpers = {
+            "lint_criteria": {"lint"},
+            "lint_wording": {"lint"},
+            "health_labels": {"calibrate", "decisions", "health", "holdout", "testsplit", "workbench"},
+            "preflight_secrets": {"lint"},
+        }
+        standard_library = {"__future__", "itertools", "json", "re", "typing", "unicodedata"}
+        for name, helpers in local_helpers.items():
+            source = Path(lint.__file__).with_name(name + ".py")
+            for node in ast.walk(ast.parse(source.read_text())):
+                with self.subTest(module=name, line=getattr(node, "lineno", None)):
+                    if isinstance(node, ast.Import):
+                        self.assertTrue(all(alias.name in standard_library for alias in node.names))
+                    elif isinstance(node, ast.ImportFrom):
+                        if node.level:
+                            self.assertEqual(node.level, 1)
+                            imported = {node.module} if node.module else {alias.name for alias in node.names}
+                            self.assertLessEqual(imported, helpers)
+                        else:
+                            self.assertIn(node.module, standard_library)
 
 
 class BuiltInRequestTests(unittest.TestCase):

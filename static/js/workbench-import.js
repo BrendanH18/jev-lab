@@ -486,6 +486,7 @@ export function healthBody() {
             !report.conflicts.length &&
             !report.overlap.length &&
             !report.invalid_labels.length &&
+            !report.advisory?.length &&
             report.questions.every((q) => !q.missing && !q.invalid.length)
             ? h(
                 "p",
@@ -493,21 +494,15 @@ export function healthBody() {
                 "No issues found by these checks. This does not establish model accuracy or representative data.",
               )
             : null,
-          // Extra advisory findings from Lab packs (jev/lab/packs, kind health_check): titles, row numbers and messages only.
-          report.lab?.length
+          report.advisory?.length
             ? h(
                 "div",
-                { "data-lab": "health-findings" },
-                h("b", {}, "Additional findings"),
-                h(
-                  "p",
-                  { class: "muted" },
-                  "Advisory checks from Lab packs, made by plain code. Row numbers only; label values stay hidden.",
-                ),
+                {},
+                h("b", {}, "Advisory findings"),
                 h(
                   "ul",
                   {},
-                  report.lab.map((x) =>
+                  report.advisory.map((x) =>
                     h(
                       "li",
                       {},

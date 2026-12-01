@@ -18,8 +18,7 @@ import {
   toast,
   usd,
 } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/autopilot.js";
+import { installPalette } from "./palette.js";
 
 const S = { inbox: [], records: {}, worlds: null, running: false, activeId: null, bench: null };
 
@@ -36,7 +35,7 @@ const SIGNAL_SHORT = {
 
 async function boot() {
   await initChrome("/autopilot");
-  installLab(LAB);
+  installPalette();
   $$("icon-slot").forEach((el) => el.replaceWith(icon(el.dataset.i)));
   mount("#run", icon("play"), "Run the inbox");
   mount("#step", icon("arrow"), "Next email");

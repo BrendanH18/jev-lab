@@ -118,3 +118,17 @@ export function formatBuildState(text, loadedScalar) {
   }
   return { text: JSON.stringify(parseUniqueJson(text), null, 2), message: "Formatted the JSON state." };
 }
+
+// Structured authored fields are sent as JSON when they parse; ordinary text is sent verbatim.
+export function parseMaybeJson(s) {
+  if (typeof s !== "string") return s;
+  const t = s.trim();
+  if (/^[[{]/.test(t)) {
+    try {
+      return JSON.parse(t);
+    } catch {
+      /* keep as text */
+    }
+  }
+  return s;
+}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import lab, lint, workbench
+from . import lint, preflight_secrets, workbench
 from .workbench import WorkbenchError
 
 
@@ -16,7 +16,7 @@ def check(rows: Any, questions: Any) -> dict:
     asked = workbench.validate_questions(questions)
     split = workbench._split_rows(rows)
     findings = []
-    notes = []  # advisory findings from Lab packs (kind preflight_check); they never ask for a confirm before a run
+    notes = []
     for index, (row, _) in enumerate(split):
         # Findings contain positions and paths only, never inputs or labels.
         state, _ = workbench.job_state(split, index, "text", None)
@@ -24,7 +24,7 @@ def check(rows: Any, questions: Any) -> dict:
         refs = workbench.picture_refs(split, index)
         for qid, question in asked.items():
             findings.extend(dict(f, row=index + 1) for f in lint._missing_paths(qid, question, state, set(refs)))
-        notes.extend(lab.preflight_findings(state, asked, set(refs), index + 1))
+        notes.extend(preflight_secrets.findings(state, asked, set(refs), index + 1))
         if workbench.has_box(asked) and not refs:
             findings.append(
                 {
@@ -50,5 +50,5 @@ def check(rows: Any, questions: Any) -> dict:
         "rows": len(split),
         "findings": findings,
         "held_out": sum(workbench.row_test(row) for row, _ in split),
-        "lab": notes,
+        "advisory": notes,
     }

@@ -1,4 +1,6 @@
 // Local authoring diagnostics and handoffs: authored questions only, never answers or state.
+import { csvText } from "./csv-export.js";
+
 const normalized = (value) =>
   String(value ?? "")
     .trim()
@@ -94,11 +96,6 @@ export function editorAuthoringSummary(rows) {
 }
 
 export function editorOutlineCsv(rows) {
-  const cell = (value) => {
-    let text = String(value ?? "");
-    if (/^[\s]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
-    return '"' + text.replaceAll('"', '""') + '"';
-  };
   const count = (row) =>
     row.type === "choice"
       ? (row.choice || []).filter(([key]) => String(key).trim()).length
@@ -107,14 +104,10 @@ export function editorOutlineCsv(rows) {
         : row.type === "noul"
           ? [row.noulYes, row.noulNo].filter((value) => String(value || "").trim()).length
           : 0;
-  return (
-    [
-      ["position", "id", "type", "criteria", "instruction_characters"],
-      ...rows.map((row, index) => [index + 1, row.id, row.type, count(row), characters(row.instructions)]),
-    ]
-      .map((row) => row.map(cell).join(","))
-      .join("\r\n") + "\r\n"
-  );
+  return csvText([
+    ["position", "id", "type", "criteria", "instruction_characters"],
+    ...rows.map((row, index) => [index + 1, row.id, row.type, count(row), characters(row.instructions)]),
+  ]);
 }
 
 export function shownQuestionIndex(rows, shown, currentIndex, direction) {

@@ -13,15 +13,14 @@ import {
   statusBadge,
   toast,
 } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/find.js";
+import { installPalette } from "./palette.js";
 
 const S = { text: "", queries: [], editing: false, result: null, focus: 0, revision: 0 };
 const MAX_Q = 8;
 
 async function boot() {
   await initChrome("/find");
-  installLab(LAB);
+  installPalette();
   mount("#q-add", icon("plus"), "Add question");
   mount("#search", icon("search"), "Search");
   const sample = await api("/api/find/sample");

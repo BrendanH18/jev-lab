@@ -1,8 +1,5 @@
-// The pure core of the shared page chrome (static/js/common.js, static/js/lab/env.js): the nav links, the theme
-// preference, the status snapshot Lab packs may read, local-path, page-link and official-link checks, the keyboard
-// help rows, the stack of open layers that Escape closes one at a time, and the Tab wrap for dialogs. No DOM, no
-// network and no storage of its own: storage, the <html> element, the Lab host and the focusable elements are passed
-// in, so tests/js/chrome.test.mjs runs all of it under Node.
+// Shared page chrome helpers for navigation, themes, connection status, keyboard commands,
+// and modal focus. Callers supply browser state and actions, so the helpers can run under Node.
 
 export const NAV_LINKS = Object.freeze(
   [
@@ -64,12 +61,7 @@ export function applyTheme(root, preference) {
   return theme;
 }
 
-// The scheme a preference shows: its own, or the device's when it is "system".
-export const effectiveTheme = (preference, systemLight) => {
-  const theme = normalizeTheme(preference);
-  return theme === "system" ? (systemLight ? "light" : "dark") : theme;
-};
-
+// The next choice in the theme menu.
 export const nextTheme = (preference) => THEMES[(THEMES.indexOf(normalizeTheme(preference)) + 1) % THEMES.length];
 
 // ---------- navigation ----------
@@ -79,7 +71,7 @@ export const nextTheme = (preference) => THEMES[(THEMES.indexOf(normalizeTheme(p
 export function localPath(path) {
   const text = typeof path === "string" ? path : "";
   if (!/^\/(?!\/)/.test(text) || /[\\\s\u0000-\u001f\u007f]/.test(text))
-    throw new Error("Lab can only open a page of this app (a path that starts with /).");
+    throw new Error("Choose a page of this app (a path that starts with /).");
   return text;
 }
 
@@ -108,7 +100,7 @@ export function externalUrl(url) {
     parsed.password ||
     parsed.port
   ) {
-    throw new Error("Lab only opens official TypeSafe pages in a new tab.");
+    throw new Error("Only official TypeSafe pages can open in a new tab.");
   }
   return parsed.href;
 }
@@ -150,28 +142,6 @@ export const BUILT_IN_SHORTCUTS = Object.freeze([
   }),
 ]);
 
-// The commands of the mounted Lab surfaces as [{ key, title, keys, group, surface }], in palette order (each
-// surface in mount order, then its packs' order). keys is null for a command without a shortcut; a key mounted on
-// two surfaces is listed once. `lab` is what createLab() returns.
-export function commandRows(lab) {
-  const out = [];
-  const seen = new Set();
-  for (const id of lab?.mountedIds?.() || []) {
-    for (const [key, command] of lab.entries(id, "command")) {
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({
-        key,
-        title: String(command.title),
-        keys: typeof command.keys === "string" && command.keys ? command.keys : null,
-        group: typeof command.group === "string" && command.group ? command.group : null,
-        surface: id,
-      });
-    }
-  }
-  return out;
-}
-
 // What the keyboard help lists: the built-in shortcuts, then every command with a shortcut, then every command
 // reachable only from the palette (keys null). Rows are { keys, title, group, key }; key is null for built-ins.
 export function keyboardHelp(commands) {
@@ -183,7 +153,7 @@ export function keyboardHelp(commands) {
     keys: typeof row.keys === "string" && row.keys ? row.keys : null,
     title: row.title,
     group: typeof row.group === "string" && row.group ? row.group : null,
-    key: typeof row.key === "string" ? row.key : null,
+    key: typeof row.id === "string" ? row.id : null,
   });
   return [...rows, ...list.filter((row) => row.keys).map(shaped), ...list.filter((row) => !row.keys).map(shaped)];
 }
@@ -203,9 +173,8 @@ const text = (value) => (typeof value === "string" && value !== "" ? value : nul
 const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const flag = (value) => (typeof value === "boolean" ? value : null);
 
-// What Lab packs may read of GET /api/status, by allow-list: a field this function does not name never reaches a
-// pack, so nothing key-shaped can leak through it (the server never sends the key to the browser in the first
-// place). `loaded` is false until the first status answer of this page load; every other field is then null.
+// Fields the connection commands may read from GET /api/status. `loaded` is false until the first status answer
+// of this page load. The summary never reads keys or diagnostic paths.
 // `spend.remaining_usd` is budget - spent - reserved, floored at 0, or null when no budget is set (0 or less).
 export function statusSnapshot(status) {
   const raw = status && typeof status === "object" ? status : {};
@@ -295,4 +264,263 @@ export function trapFocus(list, active, backward = false) {
   if (index < 0) return backward ? list[list.length - 1] : list[0];
   if (backward) return index === 0 ? list[list.length - 1] : null;
   return index === list.length - 1 ? list[0] : null;
+}
+
+// ---------- command palette ----------
+
+const MODIFIERS = ["Mod", "Ctrl", "Meta", "Alt", "Shift"];
+
+// "Mod+Shift+K" -> { key: "k", mod, ctrl, meta, alt, shift }. Mod is Ctrl or Cmd. One chord, no sequences.
+export function parseKeys(keys) {
+  const parts = String(keys || "")
+    .split("+")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return null;
+  const key = parts[parts.length - 1];
+  const flags = parts.slice(0, -1);
+  if (MODIFIERS.includes(key) || flags.some((flag) => !MODIFIERS.includes(flag))) return null;
+  return {
+    key: key.length === 1 ? key.toLowerCase() : key,
+    mod: flags.includes("Mod"),
+    ctrl: flags.includes("Ctrl"),
+    meta: flags.includes("Meta"),
+    alt: flags.includes("Alt"),
+    shift: flags.includes("Shift"),
+    bare: !flags.some((flag) => flag !== "Shift"),
+  };
+}
+
+// The letter or digit of the physical key ("KeyN" -> "n", "Digit2" -> "2"), or null.
+function physicalKey(event) {
+  const code = String(event.code || "");
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  return null;
+}
+
+// Whether a keydown event is exactly this chord. A one-character symbol such as "?" matches whatever Shift state
+// the keyboard layout needs to type it. With Alt (Option on a Mac) held, macOS types a composed character such as
+// "˜" for Option+Shift+N, so a letter or digit chord with Alt also matches its physical key.
+export function keysMatch(event, keys) {
+  const chord = typeof keys === "string" ? parseKeys(keys) : keys;
+  if (!chord || !event || typeof event.key !== "string") return false;
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (key !== chord.key && !(chord.alt && /^[a-z0-9]$/.test(chord.key) && physicalKey(event) === chord.key))
+    return false;
+  const ctrl = !!event.ctrlKey,
+    meta = !!event.metaKey;
+  if (chord.mod ? !(ctrl || meta) : ctrl !== chord.ctrl || meta !== chord.meta) return false;
+  if (!!event.altKey !== chord.alt) return false;
+  const symbol = chord.key.length === 1 && !/[a-z0-9]/.test(chord.key);
+  return symbol || !!event.shiftKey === chord.shift;
+}
+
+// Typing targets swallow chords that have no Ctrl, Cmd or Alt, so a shortcut never eats a typed character.
+export function typingTarget(target) {
+  const tag = String(target?.tagName || "").toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable === true;
+}
+
+function availableCommand(command) {
+  try {
+    return command.when?.() !== false;
+  } catch {
+    return false;
+  }
+}
+
+export function shortcutCommand(commands, event) {
+  return commands.find((command) => {
+    const chord = parseKeys(command.keys);
+    return chord && !(chord.bare && typingTarget(event.target)) && keysMatch(event, chord) && availableCommand(command);
+  });
+}
+
+// Every word must appear in the title or group. Prefer title prefixes, then word starts, then other matches.
+export function searchCommands(commands, query = "") {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const ranked = [];
+  for (const command of commands) {
+    if (!availableCommand(command)) continue;
+    const title = command.title.toLowerCase();
+    const haystack = `${title} ${(command.group || "").toLowerCase()}`;
+    if (!words.every((word) => haystack.includes(word))) continue;
+    const tokens = title.split(/[^a-z0-9]+/);
+    const rank = !words.length
+      ? 2
+      : title.startsWith(words[0])
+        ? 0
+        : words.every((word) => tokens.some((token) => token.startsWith(word)))
+          ? 1
+          : 2;
+    ranked.push({ command, rank });
+  }
+  return ranked.sort((a, b) => a.rank - b.rank).map(({ command }) => command);
+}
+
+const THEME_NAMES = { system: "System (follows your device)", light: "Light", dark: "Dark" };
+
+const dollars = (value) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? `$${value >= 1 ? value.toFixed(2) : value.toFixed(4)}`
+    : "unknown";
+const whole = (value) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.round(value).toLocaleString("en-US") : "unknown";
+const KEY_SOURCES = {
+  env: "the TYPESAFE_API_KEY environment variable",
+  file: ".env in the project folder",
+  memory: "this server's memory (until restart)",
+};
+
+// The connection summary: model, backend and the spend guard's measured counts for this server run. The status
+// snapshot never holds the key, and neither does this text.
+export function connectionSummary(status) {
+  if (!status?.loaded) return null;
+  const lines = ["Jev Lab connection (this server run)"];
+  lines.push(
+    status.configured
+      ? `Key: connected, from ${KEY_SOURCES[status.key_source] || "an unknown source"}`
+      : "Key: not connected",
+  );
+  if (status.model) {
+    lines.push(
+      status.model_source === "selected"
+        ? `Model: ${status.model} (selected for this run; a restart returns to ${status.default_model || "the default"})`
+        : `Model: ${status.model} (the default)`,
+    );
+  }
+  if (status.supports_box !== null)
+    lines.push(`Box questions: ${status.supports_box ? "answered by this model" : "not answered by this model"}`);
+  if (status.backend) lines.push(`Backend: ${status.backend}`);
+  const spend = status.spend;
+  if (spend) {
+    const budget = typeof spend.budget_usd === "number" && spend.budget_usd > 0;
+    lines.push(
+      budget
+        ? `Spent: ${dollars(spend.spent_usd)} of a ${dollars(spend.budget_usd)} budget (${dollars(spend.remaining_usd)} left), measured`
+        : `Spent: ${dollars(spend.spent_usd)}, measured (no budget set)`,
+    );
+    lines.push(
+      `Live calls: ${whole(spend.live_calls)} · input tokens: ${whole(spend.input_tokens)} · local cap ${whole(spend.rpm)}/min`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function themeMessage(preference, kept) {
+  return `Theme: ${THEME_NAMES[preference] || preference}${kept === false ? ". This browser did not keep the choice, so it lasts for this page only." : ""}`;
+}
+
+// The browser supplies explicit actions for these page-wide commands. Status and links are read only on demand.
+export function chromeCommands({
+  path,
+  url,
+  status,
+  theme,
+  go,
+  openSettings,
+  setTheme,
+  copy,
+  openHelp,
+  focusMain,
+  openOfficial,
+  toast,
+}) {
+  const changeTheme = (preference) => toast(themeMessage(preference, setTheme(preference)));
+  const connection = () => statusSnapshot(status());
+  return [
+    ...NAV_LINKS.map(([href, label]) => ({
+      id: `go_${href.slice(1) || "overview"}`,
+      title: `Go to ${label}`,
+      group: "Go to",
+      when: () => !pageLinks([[href, label]], path())[0].current,
+      run: () => go(localPath(href)),
+    })),
+    {
+      id: "go_build",
+      title: "Open the Workbench Build tab",
+      group: "Go to",
+      run: () => go(localPath("/workbench#build")),
+    },
+    { id: "open_settings", title: "Open API key and safety settings", group: "Settings", run: openSettings },
+    ...THEMES.map((preference) => ({
+      id: `theme_${preference}`,
+      title: `Use the ${preference} theme`,
+      group: "Theme",
+      when: () => theme() !== preference,
+      run: () => changeTheme(preference),
+    })),
+    {
+      id: "cycle_theme",
+      title: "Cycle the theme: system, light, dark",
+      group: "Theme",
+      run: () => changeTheme(nextTheme(theme())),
+    },
+    {
+      id: "copy_link",
+      title: "Copy this page's link",
+      group: "Page",
+      when: () => pageUrl(url()) !== null,
+      run: () => {
+        const link = pageUrl(url());
+        if (link) return copy(link);
+        throw new Error("This page has no link to copy.");
+      },
+    },
+    { id: "keyboard_help", title: "Show keyboard shortcuts", group: "Help", keys: "?", run: openHelp },
+    {
+      id: "focus_main",
+      title: "Skip to the page content",
+      group: "Page",
+      run: () => {
+        if (!focusMain()) throw new Error("This page has no main content to move to.");
+      },
+    },
+    {
+      id: "open_console",
+      title: "Open the TypeSafe console to create an API key",
+      group: "TypeSafe",
+      run: () => openOfficial(externalUrl("https://console.typesafe.ai/settings/keys")),
+    },
+    {
+      id: "open_docs",
+      title: "Open the TypeSafe docs",
+      group: "TypeSafe",
+      run: () => openOfficial(externalUrl("https://docs.typesafe.ai/")),
+    },
+    {
+      id: "copy_status",
+      title: "Copy the connection summary (model, backend, measured spend)",
+      group: "Settings",
+      when: () => connection().loaded,
+      run: () => {
+        const summary = connectionSummary(connection());
+        if (summary) return copy(summary);
+        throw new Error("The connection status has not loaded yet.");
+      },
+    },
+    {
+      id: "budget_left",
+      title: "Show the budget left for this server run",
+      group: "Settings",
+      when: () => {
+        const { loaded, spend } = connection();
+        return loaded && spend !== null;
+      },
+      run: () => {
+        const { spend } = connection();
+        if (!spend) throw new Error("The spend guard has not reported yet.");
+        if (!(spend.budget_usd > 0))
+          toast(`No budget is set for this server run. Measured spend so far: ${dollars(spend.spent_usd)}.`);
+        else if (spend.remaining_usd === null)
+          toast(`Budget for this server run: ${dollars(spend.budget_usd)}. Measured spend has not been reported yet.`);
+        else
+          toast(
+            `Budget left this server run: ${dollars(spend.remaining_usd)} of ${dollars(spend.budget_usd)} (measured; calls in flight count as spent).`,
+            spend.remaining_usd === 0 ? "error" : "",
+          );
+      },
+    },
+  ];
 }

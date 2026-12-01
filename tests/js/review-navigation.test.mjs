@@ -92,6 +92,7 @@ test("filtered view keeps blind audit answers hidden and Add counts all ready ro
     "render",
     "nextQueueRow",
     "addQueued",
+    "reviewCopiesDisclosure",
     `${functions}; return queueView;`,
   )(
     { bulk: { pictures: {} } },
@@ -105,6 +106,7 @@ test("filtered view keeps blind audit answers hidden and Add counts all ready ro
     () => {},
     () => {},
     () => {},
+    () => null,
   );
   const tree = view({ id: "tickets" }, q);
   assert.match(textOf(tree), /2 of 3 rows ready · 1 incomplete · showing 1/);

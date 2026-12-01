@@ -1,12 +1,19 @@
 // Workbench entry point: boots the page, switches tabs and renders the current one. The panels live in the
 // workbench-*.js modules it imports; they share the page state through W (workbench-state.js) and call render()
 // from here. Modules only declare functions and constants at load time, so their import cycles are safe.
-import { $, api, debounce, h, handleError, icon, initChrome, mount, toast } from "./common.js";
+import { searchCommands } from "./chrome.js";
+import { $, api, copyText, debounce, h, handleError, initChrome, mount, toast } from "./common.js";
 import { readHandoff } from "./handoff.js";
-import { renderWorkbenchGuide, tabForKey, workflowSteps } from "./workbench-guide.js";
+import { downloadText, installPalette, registerCommands } from "./palette.js";
+import {
+  renderWorkbenchGuide,
+  tabForKey,
+  workbenchChecklist,
+  workbenchCommands,
+  workbenchMetrics,
+  workbenchSummary,
+} from "./workbench-guide.js";
 import { W } from "./workbench-state.js";
-import { LAB } from "./lab/pages/workbench.js";
-import { installLab, labEnv } from "./lab/env.js";
 import { buildUnsaved, loadInto, renderBuild } from "./workbench-build.js";
 import {
   rowsText,
@@ -17,10 +24,6 @@ import {
   syncAttachedSets,
 } from "./workbench-bulk-inputs.js";
 
-// Lab (static/js/lab): this page's packs, the ctx builders of its surfaces (W.lab.builders) and the env they act
-// through. Kept on W, like the guidelines, so a view rendered without it (tests/js) simply shows no Lab tools.
-W.lab = LAB;
-W.labEnv = labEnv;
 const TABS = [
   ["build", "Build"],
   ["tests", "Tests"],
@@ -60,24 +63,41 @@ const panelDefinitions = {
       };
     },
   },
+  toolbox: {
+    async load() {
+      const { renderToolbox, hasTool } = await import("./workbench-toolbox.js");
+      return {
+        render: () => renderToolbox({ key: hasTool(toolboxKey) ? toolboxKey : "", selectTool: selectToolboxTool }),
+        update() {
+          if (!toolboxFocus) return;
+          toolboxFocus = false;
+          if (hasTool(toolboxKey)) {
+            const form = $("#toolbox-panel [data-toolbox-form]");
+            (form?.querySelector("input, select, textarea") || form?.querySelector("button"))?.focus();
+          } else {
+            toolboxKey = "";
+            toast("This tool is unavailable. Choose another tool from the Toolbox.");
+          }
+        },
+      };
+    },
+  },
 };
 const deferredPanels = new Map(Object.entries(panelDefinitions));
-// Lab surfaces of the page shell and the Toolbox tab (contract: static/js/lab/surfaces/workbench-shell.js). The shell's
-// ctx is built once and mounted on every render, so its commands reach every tab. Page code reaches Lab only through
-// W, so views rendered in tests/js see no Lab.
-const SHELL_LAB = "workbench.shell";
-const TOOLBOX_LAB = "workbench.toolbox";
 const TOOL_HASH = "#toolbox/";
+let toolboxKey = "";
+let toolboxFocus = false;
 let wbShellReady = false; // boot() has loaded the page's data
 let wbShellRenderedTab = null; // the tab the last render showed
-let wbShellPreviousTab = null; // the tab shown before that one, for data.previousTab
-let wbShellCtx = null;
+let wbShellPreviousTab = null; // the tab shown before that one
+let pageToolsOpen = false;
+let pageCommands = [];
 let sectionTarget = null;
 
 // ---------- boot ----------
 async function boot() {
   await initChrome("/workbench");
-  installLab(LAB);
+  installPalette();
   const [ex, sample, pics, sets] = await Promise.all([
     api("/api/workbench/examples"),
     api("/api/workbench/bulk/sample"),
@@ -103,6 +123,21 @@ async function boot() {
   $("#workbench-basic").addEventListener("click", () => setWorkbenchMode(false));
   $("#workbench-advanced").addEventListener("click", () => setWorkbenchMode(true));
   wbShellReady = true;
+  pageCommands = workbenchCommands(TABS, {
+    tab: () => W.tab,
+    previousTab: () => wbShellPreviousTab,
+    snapshot: guideSnapshot,
+    unsaved: unsavedWorkbench,
+    openTab: openWorkbenchTab,
+    goToStep: navigateGuideStep,
+    toggleGuide: () => {
+      W.guideOpen = !W.guideOpen;
+      renderGuide();
+    },
+    focusTabs: () => $("#tabs .tab.active")?.focus(),
+    toast,
+  });
+  registerCommands("workbench", pageCommands);
   const first = W.examples[0];
   let handed = null;
   try {
@@ -136,11 +171,19 @@ function setWorkbenchMode(advanced) {
 // Shows a tab exactly as a click on the tab bar does. Switching keeps every editor, queue and draft (they live in W).
 function openWorkbenchTab(tab) {
   if (tab === "toolbox" && W.tab === tab && location.hash.startsWith(TOOL_HASH)) return;
-  const key = tab === "toolbox" && W.lab.view(TOOLBOX_LAB).tool.key;
-  const hash = key ? TOOL_HASH + key : "#" + tab;
+  const key = tab === "toolbox" && toolboxKey;
+  const hash = key ? `${TOOL_HASH}${key}` : `#${tab}`;
   if (location.hash !== hash) history.pushState(null, "", hash);
   W.tab = tab;
   render();
+}
+
+function selectToolboxTool(key) {
+  toolboxKey = key;
+  toolboxFocus = true;
+  const hash = TOOL_HASH + key;
+  if (location.hash !== hash) history.pushState(null, "", hash);
+  renderView();
 }
 
 // What a guide step's button does: open its tab and scroll to its area. Navigation only.
@@ -172,86 +215,125 @@ function guideSnapshot() {
   };
 }
 
-// The "workbench.shell" ctx, built once (null until the page index holds its builder).
-function shellLabCtx() {
-  if (wbShellCtx) return wbShellCtx;
-  const build = W.lab?.builders?.shellCtx;
-  if (typeof build !== "function") return null;
-  wbShellCtx = build({
-    tab: () => W.tab,
-    tabs: () => TABS,
-    previousTab: () => wbShellPreviousTab,
-    guideOpen: () => W.guideOpen,
-    steps: () => workflowSteps(guideSnapshot()),
-    workspace: () => (wbShellReady ? guideSnapshot() : null),
-    counts: () =>
-      wbShellReady
-        ? {
-            savedTests: W.items?.length ?? null,
-            examples: W.examples.length,
-            datasets: W.bulk.datasets.length,
-            checks: W.bulk.datasets.filter((d) => d.check).length,
-          }
-        : null,
-    unsaved: unsavedWorkbench,
-    openTab: openWorkbenchTab,
-    goToStep: navigateGuideStep,
-    setGuideOpen: (open) => {
-      W.guideOpen = open;
-      renderGuide();
+function pageSummary() {
+  return workbenchSummary(
+    W.tab,
+    {
+      savedTests: W.items?.length ?? null,
+      examples: W.examples.length,
+      datasets: W.bulk.datasets.length,
+      checks: W.bulk.datasets.filter((d) => d.check).length,
     },
-    focusTabs: () => {
-      $("#tabs .tab.active")?.focus();
-    },
-    refresh: () => render(),
-  });
-  wbShellCtx.env = W.labEnv;
-  return wbShellCtx;
+    guideSnapshot(),
+    unsavedWorkbench(),
+  );
 }
 
-// The Toolbox tab: Lab's tools for the "workbench.toolbox" surface, computed in the browser from what is typed.
-function renderToolbox() {
-  const build = W.lab?.builders?.shellToolboxCtx;
-  const ctx =
-    typeof build === "function"
-      ? build({
-          imageLimits: () => W.imageLimits,
-          prices: () => W.bulk.costs,
-          tabs: () => TABS,
-          openTab: openWorkbenchTab,
-          refresh: () => render(),
-        })
-      : null;
-  const section = ctx
-    ? W.lab.section(W.labEnv, TOOLBOX_LAB, ctx, {
-        flat: true,
-        toolLink: (key) => `${location.origin}${location.pathname}${TOOL_HASH}${key}`,
-        onSelectTool: (key) => {
-          const hash = TOOL_HASH + key;
-          if (location.hash !== hash) history.pushState(null, "", hash);
-        },
-      })
-    : null;
-  return h(
-    "div",
-    { class: "panel", id: "toolbox-panel" },
-    h("div", { class: "panel-head" }, icon("sparkle"), h("h2", {}, "Toolbox")),
+function pageToolsContent() {
+  const metrics = workbenchMetrics(pageSummary());
+  const files = [
+    [
+      "Guide checklist (Markdown)",
+      "workbench-checklist.md",
+      "text/markdown",
+      () => workbenchChecklist(guideSnapshot()),
+    ],
+    [
+      "Workspace summary (JSON)",
+      "workbench-workspace.json",
+      "application/json",
+      () => JSON.stringify(pageSummary(), null, 2),
+    ],
+  ];
+  return [
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "12px" } },
+      { class: "scroll" },
       h(
-        "p",
-        { class: "muted" },
-        "Calculate confidence intervals and plan audit sample sizes from the values you enter. Nothing is sent anywhere.",
+        "table",
+        { class: "table" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Metric"), h("th", { class: "num" }, "Value"), h("th", {}, "Notes"))),
+        h(
+          "tbody",
+          {},
+          metrics.map(([label, value, detail]) =>
+            h("tr", {}, h("td", {}, label), h("td", { class: "num" }, value), h("td", { class: "faint" }, detail)),
+          ),
+        ),
       ),
-      section || h("p", { class: "empty", role: "status" }, "No tools are loaded on this page yet."),
     ),
+    h(
+      "div",
+      { class: "chips" },
+      h(
+        "button",
+        {
+          class: "btn sm ghost",
+          onclick: () => copyText(metrics.map(([label, value]) => `${label}\t${value}`).join("\n")),
+        },
+        "Copy metrics",
+      ),
+    ),
+    ...files.map(([label, filename, mime, build]) =>
+      h(
+        "div",
+        { class: "chips" },
+        h("span", {}, label),
+        h(
+          "button",
+          { class: "btn sm ghost", "aria-label": `Copy: ${label}`, onclick: () => copyText(build()) },
+          "Copy",
+        ),
+        h(
+          "button",
+          {
+            class: "btn sm ghost",
+            "aria-label": `Download: ${label}`,
+            onclick: () => downloadText(filename, build(), mime),
+          },
+          "Download",
+        ),
+      ),
+    ),
+    h(
+      "details",
+      {},
+      h("summary", {}, "Commands"),
+      h(
+        "div",
+        { class: "chips" },
+        searchCommands(pageCommands).map((command) =>
+          h(
+            "button",
+            { class: "btn sm ghost", onclick: () => command.run() },
+            command.title,
+            command.keys ? h("kbd", {}, command.keys) : null,
+          ),
+        ),
+      ),
+    ),
+  ];
+}
+
+function renderPageTools() {
+  const body = h("div", { class: "grid", style: { gap: "8px", marginTop: "8px" } });
+  return h(
+    "details",
+    {
+      open: pageToolsOpen,
+      ontoggle: (event) => {
+        if (!event.target.isConnected) return;
+        pageToolsOpen = event.target.open;
+        if (pageToolsOpen) mount(body, pageToolsContent());
+      },
+    },
+    h("summary", {}, "Page tools"),
+    body,
   );
 }
 
 // ---------- render ----------
 export function renderGuide() {
-  const ctx = shellLabCtx();
   mount(
     "#workbench-guide",
     renderWorkbenchGuide(h, guideSnapshot(), navigateGuideStep, {
@@ -259,7 +341,7 @@ export function renderGuide() {
       onToggle: (open) => {
         W.guideOpen = open;
       },
-      extra: ctx ? W.lab?.section(W.labEnv, SHELL_LAB, ctx, { title: "Page tools" }) : null,
+      extra: renderPageTools(),
     }),
   );
 }
@@ -276,9 +358,6 @@ export function render() {
     button?.setAttribute("aria-pressed", String(selected));
   }
   syncAttachedSets();
-  LAB.unmountAll(["chrome"]); // only the surfaces rendered below stay reachable from the command palette
-  const shell = shellLabCtx();
-  if (shell) W.lab?.mount(SHELL_LAB, shell);
   if (wbShellRenderedTab !== null && wbShellRenderedTab !== W.tab) {
     wbShellPreviousTab = wbShellRenderedTab;
     if (wbShellRenderedTab === "tests") W.openingTest = null;
@@ -403,10 +482,8 @@ function renderView() {
     case "tests":
     case "compare":
     case "examples":
-      view = renderDeferredPanel(W.tab, deferredPanels.get(W.tab));
-      break;
     case "toolbox":
-      view = renderToolbox();
+      view = renderDeferredPanel(W.tab, deferredPanels.get(W.tab));
       break;
     default:
       view = renderBuild();
@@ -430,40 +507,20 @@ function renderView() {
   }
 }
 
-// Browser history and fresh links use the same registered pack/tool keys as the Toolbox picker.
+// Browser history and fresh links use the same calculator keys as the Toolbox picker.
 function applyWorkbenchHash(previousHash = "") {
   const hash = location.hash;
   if (hash.startsWith(TOOL_HASH)) {
-    if (!W.lab.surface(TOOLBOX_LAB)) {
-      W.tab = "toolbox";
-      render();
-      W.lab.load().then(
-        () => {
-          if (location.hash === hash) applyWorkbenchHash(previousHash);
-        },
-        () => {
-          // The Toolbox shows the load error in its panel.
-        },
-      );
-      return;
-    }
-    const key = hash.slice(TOOL_HASH.length);
-    const found = W.lab.entries(TOOLBOX_LAB, "tool").some(([id]) => key === id);
-    const state = W.lab.view(TOOLBOX_LAB).tool;
-    Object.assign(state, { key: found ? key : "", group: "", query: "", result: null, error: "" });
+    toolboxKey = hash.slice(TOOL_HASH.length);
+    toolboxFocus = true;
     W.tab = "toolbox";
     render();
-    if (found) {
-      const form = $("#toolbox-panel .lab-tool-form");
-      (form?.querySelector("input, select, textarea") || form?.querySelector("button"))?.focus();
-    } else {
-      toast("This tool is unavailable. Choose another tool from the Toolbox.");
-    }
     return;
   }
   const tab = hash.slice(1) || "build";
   if (tab === "toolbox" && previousHash.startsWith(TOOL_HASH)) {
-    Object.assign(W.lab.view(TOOLBOX_LAB).tool, { key: "", result: null, error: "" });
+    toolboxKey = "";
+    toolboxFocus = false;
   } else if (tab === W.tab || !TABS.some(([id]) => tab === id)) return;
   W.tab = tab;
   render();

@@ -30,6 +30,9 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   };
   watchErrors(page);
   context.on("page", watchErrors);
+  const copiesModule = "/js/workbench-review-copies.js";
+  const requests = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
 
   // Set up the saved check and use its exported provenance in the synthetic decisions file.
   const workbench = `${app.base}/workbench#bulk`;
@@ -91,6 +94,10 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   await page.getByRole("button", { name: "Read decisions", exact: true }).click();
   await expect(reviewRow(page).getByText("held: urgent")).toBeVisible();
   await expect(auditRow(page)).toHaveCount(1);
+  expect(requests).not.toContain(copiesModule);
+  await page.getByText("Identical inputs", { exact: true }).click();
+  await expect(page.getByText("No inputs are repeated in this queue.")).toBeVisible();
+  expect(requests.filter((path) => path === copiesModule)).toHaveLength(1);
   const sampledLine = await auditRow(page)
     .getByText(/^line [23]$/)
     .textContent();

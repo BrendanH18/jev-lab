@@ -1,6 +1,5 @@
 import { $, api, callStats, debounce, h, handleError, initChrome, inspect, mount } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/counter.js";
+import { installPalette } from "./palette.js";
 
 // draft: the customer message being typed. It survives re-renders and failed sends; a sent turn or a new chat clears it.
 const S = {
@@ -272,7 +271,7 @@ function renderResult() {
 }
 async function boot() {
   await initChrome("/counter");
-  installLab(LAB);
+  installPalette();
   S.setup = await api("/api/counter/setup");
   S.policy = { ...S.setup.policy };
   reset(S.setup.examples[0], false);

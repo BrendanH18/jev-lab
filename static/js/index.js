@@ -14,8 +14,7 @@ import {
   mount,
   openSettings,
 } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/index.js";
+import { installPalette } from "./palette.js";
 
 let seq = 0;
 let examples = [];
@@ -23,7 +22,7 @@ let examples = [];
 async function boot() {
   $$(".ic[data-i]").forEach((el) => el.append(icon(el.dataset.i)));
   const status = await initChrome("/");
-  installLab(LAB);
+  installPalette();
   const input = $("#play-text");
   try {
     examples = (await api("/api/scenarios")).hello_examples;

@@ -1,6 +1,5 @@
 import { $, api, h, handleError, icon, initChrome, inspect, mount, ms, pct, usd } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/play.js";
+import { installPalette } from "./palette.js";
 
 const S = { game: null, pending: "", draft: "" };
 const SUGGESTIONS = [
@@ -14,7 +13,7 @@ const SUGGESTIONS = [
 
 async function boot() {
   await initChrome("/play");
-  installLab(LAB);
+  installPalette();
   await newGame();
 }
 

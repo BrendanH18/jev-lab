@@ -112,6 +112,9 @@ Score level changes its numeric meaning. Expectations stay keyed to the question
 remove** restores the last removed question and its expectations unless that ID has been reused.
 **Collapse** hides a question's controls while keeping its edits; **Expand** brings them back.
 
+Open **Question diff and checkpoints** to compare authored questions as you edit. Save a checkpoint,
+then preview and apply a restore when needed. Checkpoints last for the current page session.
+
 **Format JSON** indents object/array state and leaves plain text unchanged. Valid JSON with
 duplicate keys is rejected before running, checking, exporting, or saving, so parsing cannot
 silently throw away inputs. The request summary shows counts by question type, UTF-8 state-text
@@ -153,7 +156,8 @@ sends again. A test in `tests/test_lint.py` requires that no demo or example req
 `POST /api/workbench/lint` takes `state`, `questions`, and optional `images`, the Build tab's pictures
 keyed by reference. It returns `findings`, each with its `level` (`problem` or `advice`), `code`,
 `question` (or `null` for the state), `message`, and `guide` link, problems first; `counts` per level;
-and `guide`. It makes no model call.
+and `guide`. The `advisory` object has additional findings and its own counts. Checking questions
+makes no model call.
 
 ### Add images
 
@@ -941,6 +945,10 @@ the `rules` that read it, and the `off` and `dropped` outcomes, `dropped` being 
 `unused` (each `qid`, `type`, and `share`), and `chars`, the request's question text in characters. An outcome has
 `gates` (`null` when no thresholds reach the target), `labeled`, `automated`, `coverage`, and `accuracy` with `low`
 and `high`.
+
+Open **Rule effects** in Policy to see which rules held tuning rows, including which rules caught
+mistakes that cleared every gate. The panel estimates coverage and accuracy with gates alone and
+lets you download a per-rule CSV. It uses the current Policy report without another model call.
 
 ### Accuracy by slice
 
@@ -1914,7 +1922,7 @@ labeling panel or its CSV/draft handoff uses the full eligible snapshot rather t
 | Endpoint | Request | Result |
 | --- | --- | --- |
 | `POST /api/workbench/draft/validate` | `state`, `questions`, `images` | Validated question/picture counts; no writes |
-| `POST /api/workbench/preflight` | `rows`, `questions` | Row/path/picture findings, with no label values |
+| `POST /api/workbench/preflight` | `rows`, `questions` | Row/path/picture findings and `advisory` input notes, with no label values |
 | `POST /api/workbench/dataset-edits/prepare` | `rows`, optional `questions` | Eligible tuning repairs, cleanup positions, snapshot `context` |
 | `POST /api/workbench/dataset-edits/preview` | Same source, `context`, `action` (`repair` or `deduplicate`), `items` (index/labels) | Counts/positions and preview `token` |
 | `POST /api/workbench/dataset-edits/apply` | Same preview request plus `token` | Edited rows for the browser, never saved |
