@@ -38,6 +38,7 @@ function harness({ approve = true, onPreview, onSave } = {}) {
   };
   const fn = new Function(
     "W",
+    "$",
     "api",
     "slugOf",
     "toast",
@@ -51,6 +52,7 @@ function harness({ approve = true, onPreview, onSave } = {}) {
     body("datasetChangeMessage") + "\n" + body("saveDataset") + "; return saveDataset;",
   )(
     W,
+    () => null,
     api,
     () => "tickets",
     () => {},

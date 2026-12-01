@@ -181,7 +181,7 @@ test("edits during drift spend preview keep the queue and make no paid compariso
       lineCount: () => 1,
       rowsPayload: (text) => text,
       confirm: () => true,
-      confirmSpend: () => waiting,
+      confirmSavedSpend: () => waiting,
       api: () => assert.fail("changed labels/inputs must not start a paid run"),
     });
     const pending = run("coffee");
@@ -189,7 +189,7 @@ test("edits during drift spend preview keep the queue and make no paid compariso
     else if (change === "inputs") s.d.text = "Different traffic";
     else if (change === "model") s.run.model = "jev-latest";
     else s.W.bulk.checkRuns.coffee = { drift: {} };
-    finish(true);
+    finish("current-revision");
     await pending;
     assert.equal(s.d.report, report);
     assert.notEqual(s.d.running, true);

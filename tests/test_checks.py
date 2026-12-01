@@ -457,8 +457,13 @@ class RunTests(Temp):
         client.model = "jev-1.14.0"
         [note] = checks.run(client, "refunds")["notes"]
         self.assertIn("Asks jev-latest, an alias; this run was answered by jev-1.14.0", note)
+        self.assertEqual(checks.run(client, "refunds", "jev-1.14.0")["notes"], [])
         self.save(check=dict(CHECK, model="jev-1.14.0", tuned_on="jev-1.14.0"))
         self.assertEqual(checks.run(client, "refunds")["notes"], [])
+        self.assertEqual(
+            checks.run(client, "refunds", "jev-latest")["notes"],
+            ["Asks jev-latest, an alias; this run was answered by jev-1.14.0."],
+        )
 
     def test_run_without_a_check(self):
         self.save(check=None)
@@ -594,6 +599,30 @@ class ScriptTests(Temp):
                 "::error title=Jev Workbench check::0 of 1 checks passed",
             ],
         )
+
+    def test_unwritable_detailed_report_preserves_the_check_results(self):
+        self.save()
+        destination = self.dir / "private-report-directory"
+        destination.mkdir()
+        for output_format in ("text", "json", "github"):
+            with self.subTest(output_format=output_format), redirect_stderr(io.StringIO()) as err:
+                code, out = self.main("--format", output_format, "--out", str(destination), client=self.configured())
+                self.assertEqual(code, 2, out)
+                if output_format == "json":
+                    report = json.loads(out)
+                    self.assertEqual((report["status"], report["error"]), ("error", "report_write_failed"))
+                    self.assertEqual(report["passed"], 1)
+                    self.assertEqual(report["checks"][0]["status"], "pass")
+                elif output_format == "github":
+                    self.assertIn("::notice title=Jev Workbench check::refunds: PASS", out)
+                    self.assertIn(
+                        "::error title=Jev Workbench check::1 of 1 checks passed. Could not write the detailed report.",
+                        out,
+                    )
+                else:
+                    self.assertIn("1 of 1 checks passed", out)
+                    self.assertIn("Could not write the detailed report", err.getvalue())
+                self.assertNotIn(destination.name, out)
 
     def test_ci_preflight_errors_and_mode_validation_make_no_model_calls(self):
         code, out = self.main("--format", "json")

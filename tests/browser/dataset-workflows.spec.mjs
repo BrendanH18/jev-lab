@@ -69,3 +69,92 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
     await app.close();
   }
 });
+
+test("saved checks and version comparisons require a fresh spend preview after a model edit", async ({
+  page,
+  request,
+}) => {
+  const calls = [];
+  const app = await startBrowserApp(({ model }) => {
+    calls.push(model);
+    return [
+      200,
+      {
+        model,
+        answers: { refund: { type: "noul", noul: 0.9 } },
+        usage: { input_tokens: 100, output_tokens: 1 },
+      },
+    ];
+  });
+  try {
+    await page.goto(`${app.base}/workbench#bulk`);
+    const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+    const post = (path, data) => request.post(`${app.base}${path}`, { data, headers: { "X-Jev-Token": token } });
+    await expect(
+      await post("/api/workbench/datasets", {
+        name: "Refund checks",
+        rows: [{ text: "Please refund the charge", _expect: { refund: true } }],
+        questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
+      }),
+    ).toBeOK();
+    await expect(
+      await post("/api/workbench/checks", {
+        id: "refund-checks",
+        check: { gates: { refund: 0.8 }, model: "jev-1.14.0", min_accuracy: 0.9 },
+      }),
+    ).toBeOK();
+    await page.reload();
+
+    const dataset = page.locator('[data-dataset-id="refund-checks"]');
+    const estimate = "**/api/workbench/estimate";
+    for (const kind of ["check", "upgrade"]) {
+      const upgrade = kind === "upgrade";
+      if (upgrade) await dataset.getByRole("button", { name: "Try a new version" }).click();
+      const model = dataset.getByLabel(upgrade ? /^Model to try for/ : /^Model to ask for/);
+      const button = dataset.getByRole("button", { name: upgrade ? "Compare · 2 calls" : "Run check · 1 call" });
+      await model.fill("jev-1.13.1");
+      await expect(dataset.getByText(upgrade ? /^2 calls · ≤/ : /^1 call · ≤/)).toBeVisible();
+
+      let release;
+      const delayed = new Promise((resolve) => {
+        release = resolve;
+      });
+      const isOriginalPreview = (req) => {
+        const body = req.postDataJSON();
+        return body.kind === kind && body.model === "jev-1.13.1";
+      };
+      await page.route(estimate, async (route) => {
+        if (isOriginalPreview(route.request())) await delayed;
+        await route.continue();
+      });
+      const before = calls.length;
+      try {
+        await Promise.all([
+          page.waitForRequest((req) => req.url().endsWith("/estimate") && isOriginalPreview(req)),
+          button.click(),
+        ]);
+        await model.fill("jev-1.13.0");
+      } finally {
+        release();
+      }
+      const retry = upgrade ? "Compare again" : "Run again";
+      await expect(
+        page.getByRole("alert").filter({ hasText: `The saved check or model changed. ${retry}` }),
+      ).toBeVisible();
+      expect(calls).toHaveLength(before);
+      await page.unroute(estimate);
+
+      const path = upgrade ? "/api/workbench/checks/upgrade" : "/api/workbench/checks/run";
+      const [response] = await Promise.all([page.waitForResponse((res) => res.url().endsWith(path)), button.click()]);
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toEqual({
+        id: "refund-checks",
+        model: "jev-1.13.0",
+        preview_revision: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+      expect(calls.slice(before)).toEqual(upgrade ? ["jev-1.14.0", "jev-1.13.0"] : ["jev-1.13.0"]);
+    }
+  } finally {
+    await app.close();
+  }
+});

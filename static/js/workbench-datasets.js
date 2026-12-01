@@ -74,6 +74,13 @@ async function saveDataset() {
   const snapshot = JSON.stringify([spec, b.rowsText, b.labelsDirty]);
   const current = () => snapshot === JSON.stringify([currentSpec(), b.rowsText, b.labelsDirty]);
   b.datasetSaveBusy = true;
+  const runButton = $("#bulk-run");
+  if (runButton) runButton.disabled = true;
+  const saveButton = $("#dataset-save");
+  if (saveButton) {
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving rows and labels…";
+  }
   try {
     const preview = await api("/api/workbench/datasets/preview", spec);
     if (!current())
@@ -279,7 +286,15 @@ export function renderDatasets() {
           h("span", { class: "track" }),
           "Save the selected questions with the rows",
         ),
-        h("div", {}, h("button", { class: "btn sm", onclick: saveDataset }, icon("check"), "Save rows and labels")),
+        h(
+          "div",
+          {},
+          h(
+            "button",
+            { class: "btn sm", id: "dataset-save", disabled: b.datasetSaveBusy, onclick: saveDataset },
+            b.datasetSaveBusy ? "Saving rows and labels…" : [icon("check"), "Save rows and labels"],
+          ),
+        ),
       ),
       h(
         "p",

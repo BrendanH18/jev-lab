@@ -293,6 +293,12 @@ class RunTests(Temp):
         self.assertTrue(rep["questions"][0]["mix_shifted"])
         self.assertEqual(rep["thin_total"], 10, "no labeled row answered tech")
 
+    def test_alias_note_uses_the_model_override(self):
+        fake = self.client()
+        fake.model = "jev-1.14.0"
+        rep = drift.run(fake, "tickets", "billing again", model="jev-latest")
+        self.assertEqual(rep["notes"], ["Asks jev-latest, an alias; this run was answered by jev-1.14.0."])
+
     def test_versions_that_differ_between_the_runs_are_noted(self):
         fake = self.client()
         answered = iter(["jev-1.14.0"] * 12 + ["jev-1.15.0"] * 3)

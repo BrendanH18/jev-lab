@@ -164,6 +164,7 @@ def for_check(client: JevClient, dataset_id: str, model: Optional[str] = None) -
         "check",
         [_part("dataset rows", asked, _rows_cost(split, questions, asked))],
         id=dataset_id,
+        preview_revision=checks.spend_revision(dataset),
         rows=len(split),
         held_out=len(dataset["rows"]) - len(tuning),
     )
@@ -185,6 +186,7 @@ def for_drift(client: JevClient, dataset_id: str, rows: Any, model: Optional[str
         "drift",
         parts,
         id=dataset_id,
+        preview_revision=checks.spend_revision(dataset),
         rows=len(ref) + len(new),
         held_out=(len(dataset["rows"]) - len(tuning)) + held_out,
     )
@@ -201,7 +203,13 @@ def for_upgrade(client: JevClient, dataset_id: str, candidate: Any) -> dict:
         _part("candidate", candidate, _rows_cost(split, questions, candidate)),
     ]
     return summarize(
-        client, "upgrade", parts, id=dataset_id, rows=len(split), held_out=len(dataset["rows"]) - len(tuning)
+        client,
+        "upgrade",
+        parts,
+        id=dataset_id,
+        preview_revision=checks.spend_revision(dataset),
+        rows=len(split),
+        held_out=len(dataset["rows"]) - len(tuning),
     )
 
 

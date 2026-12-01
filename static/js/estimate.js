@@ -72,14 +72,12 @@ export function errorMessage(e) {
   );
 }
 
-// Ask for a fresh preview just before a paid run. Resolves true to go ahead: the run fits, or the user confirmed,
-// including after a failed preview, whose error is shown so the user can cancel and retry. ask: window.confirm in the
-// page; tests pass their own.
-// One at a time: a second paid click while a preview is on its way resolves false, so a double click cannot start
-// two runs before the first one marks itself running.
+const askSpend = (message) => globalThis.confirm(message);
+
+// A double click cannot start two runs before the first one marks itself running.
 let confirming = false;
-export async function confirmSpend(api, kind, body, ask = (m) => globalThis.confirm(m)) {
-  if (confirming) return false;
+async function confirmedPreview(api, kind, body, ask, requireRevision = false) {
+  if (confirming) return null;
   confirming = true;
   cache.clear(); // the run changes what is left; every line asks again
   compareRetryCache.clear();
@@ -88,12 +86,24 @@ export async function confirmSpend(api, kind, body, ask = (m) => globalThis.conf
     try {
       est = await api(ENDPOINT, { ...body, kind });
     } catch (e) {
-      return Boolean(ask(errorMessage(e)));
+      if (requireRevision) throw e;
+      return ask(errorMessage(e)) ? {} : null;
     }
-    return needsConfirm(est) ? Boolean(ask(confirmMessage(est))) : true;
+    if (requireRevision && !est?.preview_revision) throw new Error("Could not confirm the saved dataset revision.");
+    return needsConfirm(est) && !ask(confirmMessage(est)) ? null : est;
   } finally {
     confirming = false;
   }
+}
+
+// Ordinary spend previews let the user explicitly accept an estimate error.
+export async function confirmSpend(api, kind, body, ask = askSpend) {
+  return Boolean(await confirmedPreview(api, kind, body, ask));
+}
+
+// The server reloads saved datasets by id. Require the revision from this exact spend preview.
+export async function confirmSavedSpend(api, kind, body, ask = askSpend) {
+  return (await confirmedPreview(api, kind, body, ask, true))?.preview_revision;
 }
 
 // ---------- live lines ----------

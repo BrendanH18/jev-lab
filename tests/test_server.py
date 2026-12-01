@@ -830,6 +830,42 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(forged, 403, "a POST needs the session token")
             self.assertEqual(server.client.guard.snapshot(), before)
 
+    def test_saved_spend_preview_rejects_a_replaced_dataset(self):
+        questions = {"refund": {"type": "noul", "instructions": "Wants money back?"}}
+        spec = {"name": "Refunds", "rows": [{"text": "refund me"}], "questions": questions}
+
+        def post(path, body):
+            status, _, raw = self.request("POST", path, json.dumps(body), self.post_headers())
+            return status, json.loads(raw)
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected paid call")) as call,
+        ):
+            server.workbench.save_dataset(spec)
+            server.checks.save_check("refunds", {"gates": {"refund": 0.8}, "model": "jev-1.14.0", "min_accuracy": 0.9})
+            body = {"id": "refunds", "model": "jev-1.13.0"}
+            requests = {
+                "check": ("run", body),
+                "drift": ("drift", dict(body, rows="refund again")),
+                "upgrade": ("upgrade", body),
+            }
+            revisions = {}
+            for kind, (_, payload) in requests.items():
+                status, result = post("/api/workbench/estimate", dict(payload, kind=kind))
+                self.assertEqual(status, 200, result)
+                revisions[kind] = result["preview_revision"]
+            server.workbench.save_dataset(dict(spec, rows=[{"text": "refund another order"}, {"text": "thanks"}]))
+            for kind, (route, payload) in requests.items():
+                with self.subTest(kind=kind):
+                    status, result = post(
+                        f"/api/workbench/checks/{route}", dict(payload, preview_revision=revisions[kind])
+                    )
+                    self.assertEqual(status, 400, result)
+                    self.assertIn("changed after the spend preview", result["error"])
+            call.assert_not_called()
+
     def test_checks_over_http(self):
         questions = {"refund": {"type": "noul", "instructions": "Wants money back?"}}
         fake = FakeClient(lambda state, qs: {"refund": 0.98 if "refund" in state["text"] else 0.05})
