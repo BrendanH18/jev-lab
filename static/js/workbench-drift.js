@@ -1,6 +1,6 @@
 // Drift (jev/drift.py): compare unlabeled new rows with a check's dataset, and label the new traffic it found.
 import { api, h, handleError, icon, mount, pct, photoView, stat, toast, usd } from "./common.js";
-import { confirmSpend, estimateLine } from "./estimate.js";
+import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
 import { render } from "./workbench.js";
@@ -289,7 +289,8 @@ async function runDrift(id) {
     return;
   const snapshot = JSON.stringify([driftEditContext(d), d.text, run.model]);
   const body = { id, rows: rowsPayload(d.text), model: run.model.trim() || undefined };
-  if (!(await confirmSpend(api, "drift", body))) return;
+  const revision = await confirmSavedSpend(api, "drift", body).catch(handleError);
+  if (!revision) return;
   if (W.bulk.checkRuns[id] !== run || snapshot !== JSON.stringify([driftEditContext(d), d.text, run.model])) {
     return toast("Traffic inputs or labels changed. Compare again to preview the current request.", "error");
   }
@@ -300,7 +301,7 @@ async function runDrift(id) {
   d.sessionPreview = null;
   render();
   try {
-    const report = await api("/api/workbench/checks/drift", body);
+    const report = await api("/api/workbench/checks/drift", { ...body, preview_revision: revision });
     if (W.bulk.checkRuns[id] !== run) return;
     d.report = report;
     await loadPictureUrls(report.labeling?.items || []);

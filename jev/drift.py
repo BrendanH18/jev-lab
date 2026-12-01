@@ -706,10 +706,10 @@ def _incomplete(bulk: dict, what: str) -> List[str]:
     return out
 
 
-def prepare(dataset_id: str, rows: Any, model: Optional[str] = None) -> tuple:
+def prepare(dataset_id: str, rows: Any, model: Optional[str] = None, *, preview_revision: Any = None) -> tuple:
     """(dataset, check, new rows to send, new rows left out as test rows, questions, model asked) for a drift run.
     The run sends the dataset's tuning rows, then these new rows, one call per row each."""
-    dataset, check = checks.load(dataset_id)
+    dataset, check = checks.load(dataset_id, preview_revision=preview_revision)
     fresh = new_rows(rows)
     held_keys = {driftsession.input_key(row) for row in dataset["rows"] if workbench.row_test(row)}
     available = [row for row in fresh if not workbench.row_test(row) and driftsession.input_key(row) not in held_keys]
@@ -721,11 +721,15 @@ def prepare(dataset_id: str, rows: Any, model: Optional[str] = None) -> tuple:
     return dataset, check, fresh, held_out, questions, checks.asked_model(check, model)
 
 
-def run(client: JevClient, dataset_id: str, rows: Any, model: Optional[str] = None) -> dict:
+def run(
+    client: JevClient, dataset_id: str, rows: Any, model: Optional[str] = None, *, preview_revision: Any = None
+) -> dict:
     """Send the saved dataset's rows, then the new rows, to the model with the dataset's questions, and compare
     them through its check's gate. The dataset run is also judged as a check run is, so the report says whether
     the gate still holds on the rows it was tuned on. model: ask this model instead of the one the check names."""
-    dataset, check, fresh, held_out, questions, asked = prepare(dataset_id, rows, model)
+    dataset, check, fresh, held_out, questions, asked = prepare(
+        dataset_id, rows, model, preview_revision=preview_revision
+    )
     ref = workbench.run_bulk(client, workbench.tuning_rows(dataset), questions, model=asked)
     if ref["stopped"]:  # a missing key or the budget: the new rows would stop too
         new = {

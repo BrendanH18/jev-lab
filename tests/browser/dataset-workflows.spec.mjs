@@ -147,7 +147,11 @@ test("saved checks and version comparisons require a fresh spend preview after a
       const path = upgrade ? "/api/workbench/checks/upgrade" : "/api/workbench/checks/run";
       const [response] = await Promise.all([page.waitForResponse((res) => res.url().endsWith(path)), button.click()]);
       expect(response.ok()).toBe(true);
-      expect(response.request().postDataJSON()).toEqual({ id: "refund-checks", model: "jev-1.13.0" });
+      expect(response.request().postDataJSON()).toEqual({
+        id: "refund-checks",
+        model: "jev-1.13.0",
+        preview_revision: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
       expect(calls.slice(before)).toEqual(upgrade ? ["jev-1.14.0", "jev-1.13.0"] : ["jev-1.13.0"]);
     }
   } finally {

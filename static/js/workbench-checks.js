@@ -2,7 +2,7 @@
 // model upgrade (jev/upgrade.py) and Policy's "Save as a check" form.
 import { $, api, copyText, h, handleError, icon, mount, pct, stat, toast, usd } from "./common.js";
 import { loadModels } from "./workbench-models.js";
-import { confirmSpend, estimateLine } from "./estimate.js";
+import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W, canon } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";
@@ -305,14 +305,15 @@ export async function runCheck(id) {
   const run = b.checkRuns[id];
   if (!run || run.running || run.drift.running || run.drift.busy || run.upgrade.running) return;
   const body = { id, model: run.model.trim() || undefined };
-  if (!(await confirmSpend(api, "check", body))) return;
+  const revision = await confirmSavedSpend(api, "check", body).catch(handleError);
+  if (!revision) return;
   if (b.checkRuns[id] !== run || (run.model.trim() || undefined) !== body.model)
     return toast("The saved check or model changed. Run again to preview the current request.", "error");
   run.running = true;
   run.report = null;
   render();
   try {
-    run.report = await api("/api/workbench/checks/run", body);
+    run.report = await api("/api/workbench/checks/run", { ...body, preview_revision: revision });
   } catch (e) {
     handleError(e);
   }
@@ -398,14 +399,15 @@ async function runUpgrade(id) {
   const u = run.upgrade;
   const body = { id, model: u.model.trim() };
   if (!body.model) return toast("Name the version to try, such as jev-latest or jev-1.15.0", "error");
-  if (!(await confirmSpend(api, "upgrade", body))) return;
+  const revision = await confirmSavedSpend(api, "upgrade", body).catch(handleError);
+  if (!revision) return;
   if (W.bulk.checkRuns[id] !== run || u.model.trim() !== body.model)
     return toast("The saved check or model changed. Compare again to preview the current request.", "error");
   u.running = true;
   u.report = null;
   render();
   try {
-    u.report = await api("/api/workbench/checks/upgrade", body);
+    u.report = await api("/api/workbench/checks/upgrade", { ...body, preview_revision: revision });
   } catch (e) {
     handleError(e);
   }

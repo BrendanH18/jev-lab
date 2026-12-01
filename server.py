@@ -1005,14 +1005,16 @@ def api_wb_check_run(body):
     model = str(body.get("model") or "").strip()
     if model:
         check_model(model)
-    return checks.run(client, str(body.get("id", "")), model or None)
+    return checks.run(client, str(body.get("id", "")), model or None, preview_revision=body.get("preview_revision"))
 
 
 def api_wb_check_drift(body):
     model = str(body.get("model") or "").strip()
     if model:
         check_model(model)
-    return drift.run(client, str(body.get("id", "")), body.get("rows"), model or None)
+    return drift.run(
+        client, str(body.get("id", "")), body.get("rows"), model or None, preview_revision=body.get("preview_revision")
+    )
 
 
 def api_wb_drift_add(body):
@@ -1052,7 +1054,7 @@ def api_wb_test_score(body):
 def api_wb_check_upgrade(body):
     model = str(body.get("model") or "").strip()
     check_model(model)
-    return upgrade.run(client, str(body.get("id", "")), model)
+    return upgrade.run(client, str(body.get("id", "")), model, preview_revision=body.get("preview_revision"))
 
 
 def api_wb_decisions(body):

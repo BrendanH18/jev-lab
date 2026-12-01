@@ -231,10 +231,10 @@ def _side(bulk: dict, asked: str) -> dict:
     }
 
 
-def prepare(dataset_id: str, candidate: Any) -> tuple:
+def prepare(dataset_id: str, candidate: Any, *, preview_revision: Any = None) -> tuple:
     """(dataset, check, tuned-on version, candidate, questions) for an upgrade run, which asks both versions every
     tuning row of the dataset."""
-    dataset, check = checks.load(dataset_id)
+    dataset, check = checks.load(dataset_id, preview_revision=preview_revision)
     candidate = candidate.strip() if isinstance(candidate, str) else ""
     if not candidate or len(candidate) > checks.MAX_MODEL_CHARS:
         raise WorkbenchError("Name the model to try, such as jev-1.15.0 or jev-latest")
@@ -244,9 +244,9 @@ def prepare(dataset_id: str, candidate: Any) -> tuple:
     return dataset, check, current, candidate, workbench.bulk_questions(dataset["questions"])
 
 
-def run(client: JevClient, dataset_id: str, candidate: Any) -> dict:
+def run(client: JevClient, dataset_id: str, candidate: Any, *, preview_revision: Any = None) -> dict:
     """Ask the check's tuned-on version and `candidate` every row of the dataset, and say whether the check can move."""
-    dataset, check, current, candidate, questions = prepare(dataset_id, candidate)
+    dataset, check, current, candidate, questions = prepare(dataset_id, candidate, preview_revision=preview_revision)
     ran = {"current": workbench.run_bulk(client, workbench.tuning_rows(dataset), questions, model=current)}
     if ran["current"]["stopped"]:  # a missing key or the budget: the candidate would stop too
         ran["candidate"] = {

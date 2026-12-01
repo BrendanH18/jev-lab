@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import {
   confirmMessage,
+  confirmSavedSpend,
   confirmSpend,
   estimateDetail,
   estimateLine,
@@ -136,6 +137,29 @@ test("a second paid click while a preview is on its way does not start a second 
   );
 });
 
+test("saved-data runs require a successful preview and keep its revision after confirmation", async () => {
+  const body = { id: "tickets" };
+  const rejectFallback = () => assert.fail("saved-data runs cannot start from a failed preview");
+  await assert.rejects(
+    confirmSavedSpend(async () => est(), "check", body, rejectFallback),
+    /dataset revision/,
+  );
+  await assert.rejects(
+    confirmSavedSpend(
+      async () => {
+        throw new Error("Dataset unavailable");
+      },
+      "check",
+      body,
+      rejectFallback,
+    ),
+    /Dataset unavailable/,
+  );
+  const preview = async () => est({ fits: false, remaining_usd: 0, preview_revision: "current-revision" });
+  assert.equal(await confirmSavedSpend(preview, "check", body, () => false), undefined);
+  assert.equal(await confirmSavedSpend(preview, "check", body, () => true), "current-revision");
+});
+
 test("Compare retry previews retain only the latest selection and confirm on a fresh estimate", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const requests = [];
@@ -191,7 +215,7 @@ test("every paid Workbench run asks confirmSpend before its paid request", () =>
     ["runTests", "items", "/api/workbench/items/run"],
   ]) {
     const text = body(fn);
-    const confirmAt = text.indexOf(`confirmSpend(api, "${kind}"`);
+    const confirmAt = text.search(new RegExp(`confirm(?:Saved)?Spend\\(api, "${kind}"`));
     assert.ok(confirmAt >= 0, `${fn} asks for a spend preview`);
     assert.ok(confirmAt < text.indexOf(`api("${path}"`), `${fn} confirms before it spends`);
     assert.ok(source.includes(`estimateLine(h, api, "${kind}"`), `a preview line sits next to the ${kind} button`);

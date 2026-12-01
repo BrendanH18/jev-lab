@@ -1,5 +1,5 @@
 // Confidence intervals and sample sizes for planning and evaluating a gate in the Toolbox.
-import { definePack } from "../../kit.js";
+import { definePack, formatValue } from "../../kit.js";
 
 const G = {
   intervals: "Proportions and intervals",
@@ -138,9 +138,10 @@ export default definePack({
       compute: ({ n, level }) => {
         const logProbability = Math.log1p(-Number(level)) / n;
         const bound = -Math.expm1(logProbability);
+        const accuracy = 1 - bound;
         return [
           ["Error rate is at most", bound],
-          ["Accuracy is at least", 1 - bound],
+          ["Accuracy is at least", formatValue(accuracy) === "1" ? `1 − ${formatValue(bound)}` : accuracy],
           ["Shortcut: −ln(1 − confidence) ÷ n", -logProbability],
         ];
       },

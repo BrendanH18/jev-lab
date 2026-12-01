@@ -12,11 +12,11 @@ four Bulk rows, and rerunning the saved check take nine model calls in total.
 1. Open **Reviews**, pick a sample, and select **Triage review**. Open **Inspect JSON** on the result,
    then select **Open in Workbench**. In the new tab, **Build** shows the state and six questions the
    demo sent. The handoff carries the request. Build gets its own answers if you select **Run**.
-2. Open **Bulk** and choose **Load labeled review rows**. This fills **Rows** with the four
-   [labeled examples](#labeled-review-rows) and selects **Current Build questions**. Name the dataset
-   `Review topics`, leave **Save the selected questions with the rows** checked, and select **Save rows
-   and labels**. Check the spend preview and select **Run 4 rows**. The `_expect` fields hold your labels.
-   Only `shop` and `review` are sent as state.
+2. Open **Bulk** and choose **Load labeled review rows**. Wait for **Rows · 4** and verify that
+   **Current Build questions** is selected. Name the dataset `Review topics`, leave **Save the selected
+   questions with the rows** checked, and select **Save rows and labels**. When saving finishes, check
+   the spend preview and select **Run 4 rows**. The four [labeled examples](#labeled-review-rows)
+   hold human labels in `_expect`. Only `shop` and `review` are sent as state.
 3. In **Policy**, leave `topic` as the only selected gate. The threshold controls which `topic` answers go
    to automation. Read **automated** for the share of labeled rows that clear the gate and
    **accuracy** for the fraction of those answers that match their label. Try a tuned threshold
@@ -24,8 +24,9 @@ four Bulk rows, and rerunning the saved check take nine model calls in total.
    use [held-out rows](#hold-out-test-rows) before relying on the gate.
 4. Select **Export as a module**, choose **Python**, and select **Download gate.py**. Its
    [`decide(state)`](#export-a-gate-as-code) sends the Reviews questions and returns `auto` or
-   `review` using your Policy threshold. Return to **Save as a check** in Policy, choose minimum
-   accuracy and automation targets, and select **Save check to review-topics**. This stores the
+   `review` using your Policy threshold. Use the **Close** button on the export panel, then return to
+   **Save as a check** in Policy. Choose minimum accuracy and automation targets and select
+   **Save check to review-topics**. This stores the
    configuration with the dataset so you can rerun it.
 5. Scroll back to the **Datasets** section in **Bulk**. Find **Review topics**, review its spend
    estimate, and select **Run check · 4 calls**. The check makes fresh model calls and reports

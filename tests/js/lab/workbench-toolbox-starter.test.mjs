@@ -118,7 +118,10 @@ checkPack(
         {
           // With t = ln(20) / 10^12, the bound is t − t²/2 to within 5e-36.
           values: { n: 1e12 },
-          expect: ({ rows }) => assert.ok(Math.abs(rows[0][1] - 2.9957322735495038e-12) < 1e-26),
+          expect: ({ rows }) => {
+            assert.ok(Math.abs(rows[0][1] - 2.9957322735495038e-12) < 1e-26);
+            assert.equal(rows[1][1], "1 − 2.996e-12");
+          },
         },
       ],
       invalid: [{ n: 0 }],

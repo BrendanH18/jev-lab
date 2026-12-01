@@ -29,6 +29,10 @@ model-list lookup, and never reserve or record budget. Always show estimates as 
 rounded up, using "≤", "at most" or "upper bound". Require explicit confirmation before a run
 whose bound exceeds the budget left.
 
+Saved checks, drift and version comparisons bind the spend preview to the saved dataset snapshot.
+The browser needs a successful preview, and the server verifies its revision against the dataset it
+will use for the run. A replacement needs a new preview.
+
 Bulk retries are explicit paid runs of unanswered original row indices only, with matching spend
 previews. Preserve successful session answers, human labels, duplicate positions, pictures and test
 markers. Combine only an unchanged request and compatible model version. Freeze the requested model
