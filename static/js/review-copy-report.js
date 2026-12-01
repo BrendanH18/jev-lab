@@ -5,10 +5,10 @@ const present = (value) => value !== null && value !== undefined;
 
 function reviewInputIdentity(row) {
   // Mirror decisions._key: text and {text}, ignored top-level marks, sorted nested keys, retained picture names.
-  const input =
-    typeof row === "string"
-      ? { text: row }
-      : Object.fromEntries(Object.entries(row).filter(([key]) => key !== "_test" && key !== "_expect"));
+  let input = row;
+  if (typeof row === "string") input = { text: row };
+  else if (row && typeof row === "object" && !Array.isArray(row))
+    input = Object.fromEntries(Object.entries(row).filter(([key]) => key !== "_test" && key !== "_expect"));
   return JSON.stringify(input, (_key, value) =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(

@@ -101,3 +101,14 @@ test("Review ignores row marks and field order while retaining the picture name"
     ],
   );
 });
+
+test("Review preserves scalar and array input types when grouping copies", () => {
+  const rows = [1, 2, true, {}, [1], { 0: 1 }, 1, [1]].map((row, index) => input(index + 1, "review", row, null, null));
+  assert.deepEqual(
+    reviewCopyReport(rows, gates).groups.map(({ lines }) => lines),
+    [
+      [1, 7],
+      [5, 8],
+    ],
+  );
+});
