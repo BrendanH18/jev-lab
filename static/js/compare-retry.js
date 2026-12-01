@@ -1,5 +1,5 @@
 // Merge sparse Compare retries in the browser, where the original answers already live.
-import { median } from "./lab/lib/math.js";
+import { median } from "./stats.js";
 
 const usage = ["input_tokens", "output_tokens", "cost_usd"];
 

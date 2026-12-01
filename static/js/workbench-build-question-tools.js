@@ -41,14 +41,8 @@ export function visibleBuildQuestions() {
       idCounts.set(id, (idCounts.get(id) || 0) + 1);
     }
   }
-  // Lab filters count like the page's own (reached through W; absent in tests and before the Lab index exists).
-  const labCtx = W.lab?.active?.("workbench.build.questions") ? W.buildLabCtx?.questions : null;
-  const labItems = labCtx ? labCtx.items() : null;
   return W.questions.filter(
-    (row, index) =>
-      index === focusedIndex ||
-      (matchesEditorQuestion(row, { ...buildQuestionView, idCounts }, W.expect) &&
-        (!labItems || W.lab.matches("workbench.build.questions", labItems[index], labCtx))),
+    (row, index) => index === focusedIndex || matchesEditorQuestion(row, { ...buildQuestionView, idCounts }, W.expect),
   );
 }
 
@@ -60,9 +54,8 @@ export function refreshQuestionVisibility() {
       card.hidden = !shown.has(W.questions[Number(card.dataset.questionIndex)]);
     });
   const count = $("#build-question-count");
-  const labActive = W.lab?.active?.("workbench.build.questions") || 0;
   if (count)
-    count.textContent = `${shown.size} of ${W.questions.length} questions shown. Run and export include every question.${labActive ? ` ${labActive} Lab setting${labActive === 1 ? "" : "s"} active.` : ""}`;
+    count.textContent = `${shown.size} of ${W.questions.length} questions shown. Run and export include every question.`;
   for (const id of [
     "build-copy-shown",
     "build-duplicate-shown",
@@ -90,7 +83,6 @@ export function questionFocusOut(event) {
 
 export function renderQuestionTools() {
   const shown = visibleBuildQuestions().length;
-  const labActive = W.lab?.active?.("workbench.build.questions") || 0;
   return h(
     "div",
     { class: "grid", style: { gap: "8px" } },
@@ -321,7 +313,6 @@ export function renderQuestionTools() {
           onclick: () => {
             for (const key of Object.keys(buildQuestionView)) delete buildQuestionView[key];
             Object.assign(buildQuestionView, { query: "", type: "all" });
-            W.lab?.reset?.("workbench.build.questions");
             render();
           },
         },
@@ -347,7 +338,7 @@ export function renderQuestionTools() {
     h(
       "span",
       { class: "faint", id: "build-question-count", "aria-live": "polite" },
-      `${shown} of ${W.questions.length} questions shown. Run and export include every question.${labActive ? ` ${labActive} Lab setting${labActive === 1 ? "" : "s"} active.` : ""}`,
+      `${shown} of ${W.questions.length} questions shown. Run and export include every question.`,
     ),
     h(
       "p",

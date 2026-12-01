@@ -14,6 +14,13 @@ const report = {
   overlap: [{ training: [1], test: [2] }],
   questions: [{ qid: "urgent", labeled: 1, missing: 1, missing_rows: [2], invalid: [] }],
   invalid_labels: [],
+  advisory: [
+    {
+      title: "Questions with too few tuning labels for cross-validation",
+      rows: [1],
+      message: "Checking a gate on unseen rows needs at least 10 labels.",
+    },
+  ],
 };
 
 function harness(api, settle = () => true) {
@@ -83,6 +90,8 @@ test("inspects current rows and questions, and shows row numbers without label v
     "Tuning / test overlap",
     "Missing",
     "Row numbers",
+    "Advisory findings",
+    "Questions with too few tuning labels for cross-validation · rows 1",
   ]) {
     assert.ok(text.includes(message), message);
   }

@@ -14,8 +14,7 @@ import {
   statusBadge,
   toast,
 } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/reviews.js";
+import { installPalette } from "./palette.js";
 
 const S = {
   setup: null,
@@ -50,7 +49,7 @@ const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
 
 async function boot() {
   await initChrome("/reviews");
-  installLab(LAB);
+  installPalette();
   S.setup = await api("/api/reviews/setup");
   S.policy = { ...S.setup.policy };
   useExample(S.setup.examples[0], false);

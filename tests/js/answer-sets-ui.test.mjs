@@ -113,12 +113,21 @@ test("review shortlists retain every label and audit shortlists stay hidden unti
     .map(body)
     .join("\n");
   const W = { bulk: { pictures: { "torn-bag": "/img/samples/torn-bag.png" } } };
-  const queueView = new Function("W", "h", "rowText", "render", "icon", `${funcs}; return queueView;`)(
+  const queueView = new Function(
+    "W",
+    "h",
+    "rowText",
+    "render",
+    "icon",
+    "reviewCopiesDisclosure",
+    `${funcs}; return queueView;`,
+  )(
     W,
     h,
     String,
     () => {},
     () => "",
+    () => null,
   );
   const question = { type: "choice", criteria: { billing: "", delivery: "", other: "" } };
   const item = {

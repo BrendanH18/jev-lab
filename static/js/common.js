@@ -115,13 +115,6 @@ function showTheme() {
 }
 showTheme();
 export const themePreference = () => theme;
-export function systemPrefersLight() {
-  try {
-    return window.matchMedia("(prefers-color-scheme: light)").matches === true;
-  } catch {
-    return false;
-  }
-}
 // Returns whether the browser will remember the choice; it applies to this page either way.
 export function setTheme(preference) {
   theme = normalizeTheme(preference);

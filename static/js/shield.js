@@ -19,8 +19,7 @@ import {
   usd,
   num,
 } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/shield.js";
+import { installPalette } from "./palette.js";
 
 const IDENTITY_LABELS = {
   bean_brokers: "Bean Brokers Ltd",
@@ -66,7 +65,7 @@ const draft = {
 
 async function boot() {
   await initChrome("/shield");
-  installLab(LAB);
+  installPalette();
   const { inbox } = await api("/api/scenarios");
   S.inbox = inbox;
   renderInbox();

@@ -15,8 +15,7 @@ import {
   statusBadge,
   toast,
 } from "./common.js";
-import { installLab } from "./lab/env.js";
-import { LAB } from "./lab/pages/dispatch.js";
+import { installPalette } from "./palette.js";
 
 const S = { world: null, last: null, pending: null, timer: null, busy: false };
 
@@ -33,7 +32,7 @@ const MISSING_VALUES = new Set(["not_identified", "not_stated"]);
 
 async function boot() {
   await initChrome("/dispatch");
-  installLab(LAB);
+  installPalette();
   mount("#cmd-icon", icon("bolt"));
   mount("#reset-icon", icon("reset"));
   const [{ commands }, world] = await Promise.all([api("/api/scenarios"), api("/api/dispatch/world")]);

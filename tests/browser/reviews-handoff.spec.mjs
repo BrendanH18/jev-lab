@@ -169,11 +169,20 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   }
   const dataset = workbench.locator('[data-dataset-id="review-topics"]');
   await expect(dataset.getByText("loaded", { exact: true })).toBeVisible();
+  const ruleEffects = "**/js/workbench-policy-rule-effects.js";
+  const requests = [];
+  workbench.on("request", (request) => requests.push(new URL(request.url()).pathname));
   await run.click();
   const policy = workbench.locator("#policy");
   await expect(policy.getByRole("heading", { name: "Policy", exact: true })).toBeVisible();
   await expect(policy.locator(".pol-gate input:checked")).toHaveCount(1);
   await expect(policy.getByRole("checkbox", { name: "topic choice", exact: true })).toBeChecked();
+  expect(requests).not.toContain("/js/workbench-policy-rule-effects.js");
+  const loadingEffects = workbench.waitForRequest(ruleEffects);
+  await policy.getByText("Rule effects", { exact: true }).click();
+  await loadingEffects;
+  await expect(policy.getByText(/^Coverage with gates alone/)).toBeVisible();
+  expect(calls).toHaveLength(6);
   await policy.getByRole("button", { name: "Export as a module", exact: true }).click();
   const download = workbench.waitForEvent("download");
   await workbench.getByRole("button", { name: "Download gate.py", exact: true }).click();

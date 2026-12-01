@@ -1,4 +1,4 @@
-// Build tab layout, shared request helpers and Lab wiring.
+// Build tab layout and shared request helpers.
 import { buildRequestSummary, uniqueQuestionId } from "./build-editing.js";
 import {
   buildContextChanged,
@@ -6,8 +6,22 @@ import {
   editorQuestionError,
   formatBuildState,
   parseBuildState,
+  parseMaybeJson,
 } from "./build-request.js";
-import { $, api, callStats, currentStatus, h, handleError, icon, inspect, refreshStatus, toast } from "./common.js";
+import {
+  $,
+  api,
+  callStats,
+  copyText,
+  currentStatus,
+  h,
+  handleError,
+  icon,
+  inspect,
+  mount,
+  refreshStatus,
+  toast,
+} from "./common.js";
 import {
   buildEditState,
   buildRawText,
@@ -26,7 +40,6 @@ import {
   resetBuildDraft,
 } from "./workbench-build-inputs.js";
 import {
-  buildQuestionView,
   navigateBuildQuestion,
   questionFocusOut,
   refreshQuestionVisibility,
@@ -36,6 +49,7 @@ import {
   resetBuildQuestionCleanup,
   visibleBuildQuestions,
 } from "./workbench-build-question-tools.js";
+import { downloadText } from "./palette.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 
@@ -65,23 +79,7 @@ function clearBuildRunContext() {
   buildRunContext = null;
 }
 
-// Lab surface of this tab (contract: static/js/lab/surfaces/workbench-build.js). Functions that tests rebuild from
-// this source reach Lab only through W (W.lab, W.labEnv, W.buildLabCtx), so they spell this id as a literal.
-const BUILD_LAB_QUESTIONS = "workbench.build.questions";
-
 // ---------- data helpers ----------
-const parseMaybeJson = (s) => {
-  if (typeof s !== "string") return s;
-  const t = s.trim();
-  if (/^[[{]/.test(t)) {
-    try {
-      return JSON.parse(t);
-    } catch {
-      /* keep as text */
-    }
-  }
-  return s;
-};
 export const stringify = (v) => (typeof v === "string" ? v : v === null || v === undefined ? "" : JSON.stringify(v));
 export const parseState = (text) => parseBuildState(text, W.loadedScalarState);
 
@@ -398,92 +396,70 @@ function compactBuildStateText() {
   }
 }
 
-// ---------- Lab ----------
-// The Lab ctx of this tab's questions, built once per page session from the builder the page's Lab index provides
-// (W.lab.builders), and kept on W so the filter functions above reach it the way they reach W.lab. null until that
-// builder exists. Every action goes through the same functions as the tab's own buttons.
-function buildLabContexts() {
-  if (W.buildLabCtx) return W.buildLabCtx;
-  const build = W.lab?.builders?.wbBuildQuestionsCtx;
-  if (!build) return null;
-  W.buildLabCtx = {
-    questions: build({
-      rows: () => W.questions,
-      expect: () => W.expect,
-      stateText: () => W.stateText,
-      loadedScalarState: () => W.loadedScalarState,
-      images: () => W.images,
-      result: () => W.result,
-      stale: () => buildResultStale(),
-      running: () => buildRunning,
-      rawMode: () => W.raw,
-      rawPending: () => buildRawText !== null,
-      lint: () => W.lint,
-      maxImages: () => W.maxImages,
-      origin: () => ({ example: W.loadedExample, test: W.editingId, handoff: W.handoff?.source }),
-      shownRows: () => visibleBuildQuestions(),
-      arrange: (items, ctx) => W.lab.arrange(BUILD_LAB_QUESTIONS, items, ctx),
-      commit: ({ rows, expect, origins }) => {
-        const collapsed = buildEditState().collapsed;
-        rows.forEach((row, index) => {
-          if (origins[index] && collapsed.has(origins[index])) collapsed.add(row);
-        });
-        W.questions = rows;
-        W.expect = expect;
-        markBuildEdited();
-        // Rendered once Lab has recorded the edit's Undo step, so the new Lab section shows it.
-        queueMicrotask(render);
-      },
-      addQuestion: (type) => {
-        W.questions.push(blankRow(type));
-        markBuildEdited();
-        render();
-      },
-      focus: (index) => navigateBuildQuestion(index),
-      checkQuestions: () => checkQuestions(),
-      exportCode: () => exportCode(),
-      formatState: () => formatBuildStateText(),
-      compactState: () => compactBuildStateText(),
-      canUndoRemove: () => !!W.buildEditing?.deleted,
-      undoRemove: () => undoBuildQuestion(),
-      clearFilters: () => {
-        for (const key of Object.keys(buildQuestionView)) delete buildQuestionView[key];
-        Object.assign(buildQuestionView, { query: "", type: "all" });
-        W.lab.reset(BUILD_LAB_QUESTIONS);
-        render();
-      },
-      refresh: () => {
-        refreshQuestionVisibility();
-        arrangeBuildQuestionCards();
-      },
+// The disclosure and its checkpoints survive Workbench renders for this page session.
+const checkpointView = {};
+let checkpointModule;
+let checkpointEditor;
+let checkpointsOpen = false;
+
+export function carryBuildCheckpointCard(from, to) {
+  checkpointEditor?.carryCard(from, to);
+}
+
+function checkpointBody(body) {
+  if (!checkpointModule || !body) return;
+  checkpointEditor ??= checkpointModule.createCheckpointEditor({
+    rows: () => W.questions,
+    expect: () => W.expect,
+    shown: visibleBuildQuestions,
+    rawPending: () => buildRawText !== null,
+    commit: ({ rows, expect, origins }) => {
+      const collapsed = buildEditState().collapsed;
+      rows.forEach((row, index) => {
+        if (origins[index] && collapsed.has(origins[index])) collapsed.add(row);
+      });
+      W.questions = rows;
+      W.expect = expect;
+      markBuildEdited();
+      queueMicrotask(render);
+    },
+    focus: navigateBuildQuestion,
+  });
+  mount(
+    body,
+    checkpointModule.renderBuildCheckpoints(h, checkpointEditor, checkpointView, {
+      redraw: () => checkpointBody(body),
+      toast,
+      copy: copyText,
+      download: downloadText,
     }),
-  };
-  return W.buildLabCtx;
-}
-
-// Card positions in display order: request order, or the shown cards in a Lab sort's order first. Run, export and
-// every "shown" handoff keep request order; only the display follows the sort.
-function buildLabQuestionOrder(shown) {
-  const indexes = W.questions.map((_, index) => index);
-  const ctx = W.buildLabCtx?.questions;
-  if (!ctx || !W.lab?.active?.(BUILD_LAB_QUESTIONS)) return indexes;
-  const shownItems = ctx.items().filter((item) => shown.has(W.questions[item.position - 1]));
-  const arranged = W.lab.arrange(BUILD_LAB_QUESTIONS, shownItems, ctx).map((item) => item.position - 1);
-  const placed = new Set(arranged);
-  return [...arranged, ...indexes.filter((index) => !placed.has(index))];
-}
-
-// Re-orders the existing cards for a Lab sort without re-rendering, so their inputs keep focus and listeners.
-function arrangeBuildQuestionCards() {
-  const list = $(".qlist");
-  if (!list) return;
-  const cards = new Map(
-    [...list.querySelectorAll(".build-question-card")].map((card) => [Number(card.dataset.questionIndex), card]),
   );
-  for (const index of buildLabQuestionOrder(new Set(visibleBuildQuestions()))) {
-    const card = cards.get(index);
-    if (card) list.append(card);
-  }
+}
+
+function checkpointDisclosure() {
+  const body = h("div", { id: "build-checkpoints-body" });
+  const disclosure = h(
+    "details",
+    {
+      open: checkpointsOpen,
+      ontoggle: async (event) => {
+        const details = event.currentTarget;
+        if (!details.isConnected) return;
+        checkpointsOpen = details.open;
+        if (!details.open) return;
+        try {
+          checkpointModule ??= await import("./workbench-build-checkpoints.js");
+          if (details.isConnected && details.open) checkpointBody(body);
+        } catch {
+          mount(body, h("p", { role: "alert" }, "Could not load question checkpoints. Close and reopen to retry."));
+        }
+      },
+    },
+    h("summary", {}, "Question diff and checkpoints"),
+    body,
+  );
+  if (checkpointsOpen) checkpointBody(body);
+  return disclosure;
 }
 
 // ---------- Build ----------
@@ -512,7 +488,6 @@ function handoffNote() {
 }
 
 export function renderBuild() {
-  const labCtx = W.labEnv ? buildLabContexts() : null;
   const buildShown = new Set(visibleBuildQuestions());
   const stateArea = h(
     "textarea",
@@ -634,24 +609,27 @@ export function renderBuild() {
         !W.raw ? renderQuestionTools() : null,
         !W.raw ? renderBuildAuthoringTools() : null,
         !W.raw ? renderBuildContentTools() : null,
-        !W.raw && labCtx
-          ? W.lab.section(W.labEnv, BUILD_LAB_QUESTIONS, labCtx.questions, { title: "Lab tools for questions" })
-          : null,
+        !W.raw ? checkpointDisclosure() : null,
         W.raw
           ? renderRaw()
           : h(
               "div",
-              { class: "qlist" },
-              buildLabQuestionOrder(buildShown).map((i) =>
+              {
+                class: "qlist",
+                oninput: () => {
+                  if (checkpointsOpen) checkpointBody($("#build-checkpoints-body"));
+                },
+              },
+              W.questions.map((row, i) =>
                 h(
                   "div",
                   {
                     class: "build-question-card",
                     "data-question-index": String(i),
-                    hidden: !buildShown.has(W.questions[i]),
+                    hidden: !buildShown.has(row),
                     onfocusout: questionFocusOut,
                   },
-                  renderQuestionCard(W.questions[i], i),
+                  renderQuestionCard(row, i),
                 ),
               ),
             ),

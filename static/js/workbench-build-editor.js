@@ -23,6 +23,7 @@ import {
 import {
   TYPES,
   blankRow,
+  carryBuildCheckpointCard,
   fromQuestions,
   markBuildEdited,
   questionEditorError,
@@ -87,6 +88,7 @@ function renameBuildQuestion(index) {
   if (requested === null) return;
   try {
     const renamed = renameEditorQuestion(W.questions, W.expect, index, requested);
+    carryBuildCheckpointCard(W.questions[index], renamed.rows[index]);
     delete renamed.rows[index].pendingRename;
     W.questions = renamed.rows;
     W.expect = renamed.expect;
@@ -101,7 +103,6 @@ function insertBuildQuestion(index, after) {
   W.questions.splice(index + Number(after), 0, blankRow(W.questions[index].type));
   for (const key of Object.keys(buildQuestionView)) delete buildQuestionView[key];
   Object.assign(buildQuestionView, { query: "", type: "all" });
-  W.lab?.reset?.("workbench.build.questions");
   markBuildEdited();
   render();
 }

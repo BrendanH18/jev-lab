@@ -67,21 +67,15 @@ export function bulkPreflightBody() {
               h("li", {}, `Row ${finding.row}${finding.question ? ` · ${finding.question}` : ""}: ${finding.message}`),
             ),
           ),
-          // Notes from Lab packs (jev/lab/packs, kind preflight_check) are advisory: they never ask for a confirm before a run.
-          current.lab?.length
+          current.advisory?.length
             ? h(
                 "div",
-                { "data-lab": "preflight-notes" },
-                h("b", {}, `Advisory notes · ${current.lab.length}`),
-                h(
-                  "p",
-                  { class: "faint" },
-                  "Extra checks from Lab packs. They are hints only: a run never stops to ask about them.",
-                ),
+                {},
+                h("b", {}, `Advisory notes · ${current.advisory.length}`),
                 h(
                   "ul",
                   {},
-                  ...current.lab.map((note) =>
+                  ...current.advisory.map((note) =>
                     h("li", {}, `Row ${note.row}${note.question ? ` · ${note.question}` : ""}: ${note.message}`),
                   ),
                 ),

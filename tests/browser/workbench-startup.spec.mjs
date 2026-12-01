@@ -1,6 +1,26 @@
 import { expect, test } from "@playwright/test";
 import { startBrowserApp } from "./app.mjs";
 
+test("Workbench stays within its startup JavaScript budget", async ({ page }) => {
+  const app = await startBrowserApp(() => [500, {}]);
+  try {
+    await page.goto(`${app.base}/workbench`);
+    await expect(page.getByRole("textbox", { name: "Request state" })).toBeEditable();
+    const scripts = await page.evaluate(() =>
+      performance
+        .getEntriesByType("resource")
+        .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
+        .map((entry) => ({ name: new URL(entry.name).pathname, bytes: entry.decodedBodySize })),
+    );
+    expect(scripts.length, scripts.map(({ name }) => name).join("\n")).toBeLessThanOrEqual(25);
+    const bytes = scripts.reduce((total, script) => total + script.bytes, 0);
+    expect(bytes).toBeGreaterThan(0);
+    expect(bytes).toBeLessThanOrEqual(500_000);
+  } finally {
+    await app.close();
+  }
+});
+
 test("Build defers its result tools until an editor action needs them", async ({ page }) => {
   let calls = 0;
   const app = await startBrowserApp(() => {
@@ -92,14 +112,10 @@ test("Build and Compare share rows without loading the Bulk panel", async ({ pag
     await page.goto(`${app.base}/workbench`);
     const editor = page.getByRole("textbox", { name: "Request state" });
     await editor.fill('{"review":"Great coffee"}');
-    const bulkOnly = [
-      "/js/guidelines.js",
-      "/js/lab/surfaces/workbench-analysis.js",
-      "/js/lab/surfaces/workbench-checks.js",
-    ];
+    const guidelines = "/js/guidelines.js";
     for (const path of [
       bulkModule,
-      ...bulkOnly,
+      guidelines,
       "/js/workbench-datasets.js",
       "/js/workbench-policy.js",
       "/js/workbench-review.js",
@@ -122,7 +138,7 @@ test("Build and Compare share rows without loading the Bulk panel", async ({ pag
     const rowsPanel = bulk.locator("#bulk-rows");
     const rows = rowsPanel.getByRole("textbox");
     await expect(rows).toHaveValue("An edited review");
-    for (const path of bulkOnly) expect(requests).toContain(path);
+    expect(requests).toContain(guidelines);
     await expect
       .poll(() =>
         rowsPanel.evaluate((node) =>

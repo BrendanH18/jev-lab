@@ -59,7 +59,7 @@ browser modules that need no DOM. Run the tests through uv so Python subprocesse
 for file in $(find static/js -name '*.js' | sort); do
   node --input-type=module --check < "$file" || exit 1
 done
-uv run --locked node --test tests/js/*.test.mjs tests/js/lab/*.test.mjs
+uv run --locked node --test tests/js/*.test.mjs
 ```
 
 The browser tests in `tests/browser/` drive the real pages in headless Chromium with Playwright, an npm dev
@@ -98,18 +98,12 @@ For interface changes, also inspect the affected pages in a browser at desktop a
 Check keyboard navigation, empty and error states, and the request inspector where relevant.
 Syntax checks do not replace browser testing.
 
-### Maintaining Lab packs
+### Maintaining offline tools
 
-Lab is frozen for fixes and deletions. Read the pack contract in `static/js/lab/kit.js` or
-`jev/lab/kit.py`, and the surface header in `static/js/lab/surfaces/` when changing browser behavior.
-Regenerate the page indexes after removing a JavaScript pack or moving a surface module:
-
-```sh
-node scripts/lab_inventory.mjs
-```
-
-Packs never call the model, touch the DOM or storage, or reach the network; the registry tests in
-`tests/js/lab/registry.test.mjs` and `tests/test_lab_registry.py` enforce it.
+Keep the command palette, Build checkpoints, Policy rule effects, Review input comparisons and Toolbox
+calculations local to the browser session. Keep advisory question, dataset and preflight checks offline.
+Use independent reference values when changing a calculation and check that the affected browser flow
+makes no model calls.
 
 ### Changes to model questions and policies
 

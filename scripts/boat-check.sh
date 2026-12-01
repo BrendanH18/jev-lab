@@ -449,7 +449,7 @@ check() {
 check "Ruff" 'uv run --locked ruff check && uv run --locked ruff format --check'
 check "Biome" 'npm run --silent lint -- --colors=off --diagnostic-level=error'
 check "JavaScript syntax" 'for file in $(find static/js -name "*.js" | sort); do node --input-type=module --check <"$file" || exit 1; done'
-check "JavaScript tests" 'uv run --locked node --test --test-reporter=dot tests/js/*.test.mjs tests/js/lab/*.test.mjs'
+check "JavaScript tests" 'uv run --locked node --test --test-reporter=dot tests/js/*.test.mjs'
 check "Python tests (locked SDK)" 'uv run --locked python -m unittest discover tests'
 # Chromium once per locked Playwright version (a new npm ci clears the marker).
 check "Browser tests" '{ [ -f "$deps/node/.chromium" ] || { npx --no-install playwright install --with-deps chromium >/dev/null && touch "$deps/node/.chromium"; }; } && npx --no-install playwright test --reporter=line'

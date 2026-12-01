@@ -15,24 +15,27 @@ import {
   THEME_KEY,
   THEME_LABELS,
   applyTheme,
-  commandRows,
+  chromeCommands,
+  connectionSummary,
   createLayers,
-  effectiveTheme,
   externalUrl,
   keyboardHelp,
   keysLabel,
+  keysMatch,
   localPath,
   nextTheme,
   normalizeTheme,
   pageLinks,
   pageUrl,
+  parseKeys,
   readTheme,
+  searchCommands,
+  shortcutCommand,
   statusSnapshot,
   trapFocus,
+  typingTarget,
   writeTheme,
 } from "../../static/js/chrome.js";
-import { definePack } from "../../static/js/lab/kit.js";
-import { createLab } from "../../static/js/lab/host.js";
 
 class Storage {
   constructor() {
@@ -76,20 +79,25 @@ const COVERED = [
   "THEME_KEY",
   "THEME_LABELS",
   "applyTheme",
-  "commandRows",
+  "chromeCommands",
+  "connectionSummary",
   "createLayers",
-  "effectiveTheme",
   "externalUrl",
   "keyboardHelp",
   "keysLabel",
+  "keysMatch",
   "localPath",
   "nextTheme",
   "normalizeTheme",
   "pageLinks",
   "pageUrl",
+  "parseKeys",
   "readTheme",
+  "searchCommands",
+  "shortcutCommand",
   "statusSnapshot",
   "trapFocus",
+  "typingTarget",
   "writeTheme",
 ];
 
@@ -135,7 +143,7 @@ test("the theme preference reads, writes and shows only system, light or dark", 
   assert.deepEqual([...storage.map.keys()], ["jev:theme"], "nothing but the one key is ever written");
 });
 
-test("applyTheme sets or removes data-theme; effectiveTheme and nextTheme follow the preference", () => {
+test("applyTheme sets or removes data-theme and nextTheme follows the preference", () => {
   const root = new Root();
   assert.equal(applyTheme(root, "light"), "light");
   assert.equal(root.attrs["data-theme"], "light");
@@ -144,10 +152,6 @@ test("applyTheme sets or removes data-theme; effectiveTheme and nextTheme follow
   assert.equal(applyTheme(root, "dark"), "dark");
   assert.equal(root.attrs["data-theme"], "dark");
 
-  assert.equal(effectiveTheme("system", true), "light");
-  assert.equal(effectiveTheme("system", false), "dark");
-  assert.equal(effectiveTheme("dark", true), "dark");
-  assert.equal(effectiveTheme("light", false), "light");
   assert.equal(nextTheme("system"), "light");
   assert.equal(nextTheme("light"), "dark");
   assert.equal(nextTheme("dark"), "system");
@@ -219,30 +223,60 @@ test("pageUrl keeps an http(s) address with its hash and drops credentials", () 
     assert.equal(pageUrl(bad), null);
 });
 
-const pack = (id, surface, features) => definePack({ id, surface, title: id, features });
+test("palette search matches title and group, ranks title starts first and omits unavailable commands", () => {
+  const commands = [
+    { id: "group", title: "Visit overview", group: "Workspace" },
+    { id: "inside", title: "Inspect workspace" },
+    { id: "start", title: "Workspace summary" },
+    { id: "load", title: "Workspace loading", when: () => false },
+    {
+      id: "failed",
+      title: "Workspace failed",
+      when: () => {
+        throw new Error("Offline.");
+      },
+    },
+  ];
+  assert.deepEqual(
+    searchCommands(commands, "WORKSPACE").map(({ id }) => id),
+    ["start", "inside", "group"],
+  );
+  assert.deepEqual(
+    searchCommands(commands, "over workspace").map(({ id }) => id),
+    ["group"],
+  );
+  assert.deepEqual(
+    searchCommands(commands, "").map(({ id }) => id),
+    ["group", "inside", "start"],
+  );
+});
 
-test("commandRows lists the mounted surfaces' commands once each, in palette order", () => {
-  const run = () => {};
-  const lab = createLab([
-    pack("page-one", "shield.inbox", [
-      { id: "next", kind: "command", title: "Next message", keys: "j", group: "Inbox", run },
-    ]),
-    pack("chrome-one", "chrome", [
-      { id: "help", kind: "command", title: "Keyboard help", keys: "?", run },
-      { id: "top", kind: "command", title: "Top", run },
-    ]),
-    pack("unmounted", "shield.other", [{ id: "x", kind: "command", title: "Never listed", run }]),
-  ]);
-  assert.deepEqual(commandRows(lab), []);
-  lab.mount("chrome", {});
-  lab.mount("shield.inbox", {});
-  lab.mount("chrome", {});
-  assert.deepEqual(commandRows(lab), [
-    { key: "chrome-one/help", title: "Keyboard help", keys: "?", group: null, surface: "chrome" },
-    { key: "chrome-one/top", title: "Top", keys: null, group: null, surface: "chrome" },
-    { key: "page-one/next", title: "Next message", keys: "j", group: "Inbox", surface: "shield.inbox" },
-  ]);
-  assert.deepEqual(commandRows(null), []);
+test("shortcut matching handles exact modifiers, Mac Option characters, symbols and typing targets", () => {
+  assert.deepEqual(parseKeys("Mod+Shift+K"), {
+    key: "k",
+    mod: true,
+    ctrl: false,
+    meta: false,
+    alt: false,
+    shift: true,
+    bare: false,
+  });
+  for (const invalid of ["", "Ctrl", "Other+K"]) assert.equal(parseKeys(invalid), null);
+  assert.equal(keysMatch({ key: "k", ctrlKey: true }, "Mod+K"), true);
+  assert.equal(keysMatch({ key: "K", metaKey: true, shiftKey: true }, "Mod+Shift+K"), true);
+  assert.equal(keysMatch({ key: "k", ctrlKey: true, altKey: true }, "Mod+K"), false);
+  assert.equal(keysMatch({ key: "˜", code: "KeyN", altKey: true, shiftKey: true }, "Alt+Shift+N"), true);
+  assert.equal(keysMatch({ key: "˜", code: "KeyM", altKey: true, shiftKey: true }, "Alt+Shift+N"), false);
+  assert.equal(keysMatch({ key: "™", code: "Digit2", altKey: true }, "Alt+2"), true);
+  assert.equal(keysMatch({ key: "?", shiftKey: true }, "?"), true);
+  assert.equal(keysMatch({ key: "?", shiftKey: true, altKey: true }, "?"), false);
+  assert.equal(typingTarget({ tagName: "TEXTAREA" }), true);
+  assert.equal(typingTarget({ isContentEditable: true }), true);
+  assert.equal(typingTarget({ tagName: "BUTTON" }), false);
+  const commands = [{ keys: "J", when: () => false }, { keys: "J" }, { keys: "Alt+J" }];
+  assert.equal(shortcutCommand(commands, { key: "j" }), commands[1]);
+  assert.equal(shortcutCommand(commands, { key: "j", target: { tagName: "INPUT" } }), undefined);
+  assert.equal(shortcutCommand(commands, { key: "j", altKey: true, target: { tagName: "INPUT" } }), commands[2]);
 });
 
 test("keyboardHelp lists built-ins, then commands with shortcuts, then palette-only commands", () => {
@@ -253,9 +287,9 @@ test("keyboardHelp lists built-ins, then commands with shortcuts, then palette-o
   );
   assert.ok(Object.isFrozen(BUILT_IN_SHORTCUTS) && Object.isFrozen(BUILT_IN_SHORTCUTS[0]));
   const rows = keyboardHelp([
-    { key: "a/plain", title: "Plain", keys: null, group: "G" },
-    { key: "a/keyed", title: "Keyed", keys: "?", group: "" },
-    { key: "a/bad", title: "" },
+    { id: "a/plain", title: "Plain", keys: null, group: "G" },
+    { id: "a/keyed", title: "Keyed", keys: "?", group: "" },
+    { id: "a/bad", title: "" },
     null,
   ]);
   assert.deepEqual(rows.slice(4), [
@@ -337,6 +371,136 @@ test("statusSnapshot passes only allow-listed status fields and computes the bud
     "floored at zero",
   );
   assert.equal(statusSnapshot({ model: "m", spend: { budget_usd: 1, spent_usd: "0.2" } }).spend.spent_usd, null);
+});
+
+test("page commands use the current path, sanitized URL and theme preference", async () => {
+  const calls = [];
+  let here = "/shield";
+  let theme = "system";
+  let keepTheme = true;
+  const act =
+    (name) =>
+    (...args) =>
+      calls.push([name, ...args]);
+  const commands = chromeCommands({
+    path: () => here,
+    url: () => `http://user:password@localhost:8321${here}#build`,
+    status: () => ({}),
+    theme: () => theme,
+    setTheme: (next) => {
+      theme = next;
+      return keepTheme;
+    },
+    go: act("go"),
+    copy: act("copy"),
+    toast: act("toast"),
+    openSettings: act("settings"),
+    openHelp: act("help"),
+    focusMain: () => false,
+    openOfficial: act("official"),
+  });
+  const get = (id) => commands.find((command) => command.id === id);
+  for (const [path, label] of NAV_LINKS) {
+    const command = get(`go_${path.slice(1) || "overview"}`);
+    assert.equal(command.title, `Go to ${label}`);
+    assert.equal(command.when(), path !== here);
+    command.run();
+    assert.deepEqual(calls.pop(), ["go", path]);
+  }
+  here = "/workbench";
+  assert.equal(get("go_shield").when(), true);
+  assert.equal(get("go_workbench").when(), false);
+  get("go_build").run();
+  get("open_settings").run();
+  get("keyboard_help").run();
+  get("open_console").run();
+  get("open_docs").run();
+  await get("copy_link").run();
+  assert.deepEqual(calls.splice(0), [
+    ["go", "/workbench#build"],
+    ["settings"],
+    ["help"],
+    ["official", "https://console.typesafe.ai/settings/keys"],
+    ["official", "https://docs.typesafe.ai/"],
+    ["copy", "http://localhost:8321/workbench#build"],
+  ]);
+  assert.throws(() => get("focus_main").run(), /no main content/);
+  assert.equal(get("theme_system").when(), false);
+  assert.equal(get("theme_dark").when(), true);
+  get("cycle_theme").run();
+  assert.equal(theme, "light");
+  keepTheme = false;
+  get("theme_dark").run();
+  assert.equal(theme, "dark");
+  assert.equal(get("theme_dark").when(), false);
+  get("theme_system").run();
+  assert.equal(theme, "system");
+  assert.equal(calls[0][1], "Theme: Light");
+  assert.match(calls[1][1], /^Theme: Dark\. This browser did not keep the choice/);
+});
+
+test("connection commands report measured spend, use only allow-listed fields and handle missing status", () => {
+  let status = {};
+  const toasts = [];
+  const copied = [];
+  const commands = chromeCommands({
+    status: () => status,
+    copy: (summary) => copied.push(summary),
+    toast: (message, kind) => toasts.push([message, kind]),
+  });
+  const copy = commands.find(({ id }) => id === "copy_status");
+  const budget = commands.find(({ id }) => id === "budget_left");
+  assert.equal(copy.when(), false);
+  assert.equal(budget.when(), false);
+  assert.equal(connectionSummary(statusSnapshot(status)), null);
+  status = {
+    configured: true,
+    key_source: "file",
+    model: "jev-1.14.0",
+    supports_box: true,
+    backend: "typesafe-sdk",
+    api_key: "synthetic-secret",
+    env: { problems: ["details for the settings dialog"] },
+    spend: { budget_usd: 2, spent_usd: 0.0125, reserved_usd: 0.0005, live_calls: 7, input_tokens: 31250, rpm: 120 },
+  };
+  assert.equal(copy.when(), true);
+  assert.equal(budget.when(), true);
+  copy.run();
+  assert.equal(
+    copied[0],
+    "Jev Lab connection (this server run)\n" +
+      "Key: connected, from .env in the project folder\n" +
+      "Model: jev-1.14.0 (the default)\n" +
+      "Box questions: answered by this model\n" +
+      "Backend: typesafe-sdk\n" +
+      "Spent: $0.0125 of a $2.00 budget ($1.99 left), measured\n" +
+      "Live calls: 7 · input tokens: 31,250 · local cap 120/min",
+  );
+  budget.run();
+  status = {
+    ...status,
+    configured: false,
+    model: "jev-1.13.2",
+    model_source: "selected",
+    default_model: "jev-1.14.0",
+    spend: { budget_usd: 0.05, spent_usd: 0.06 },
+  };
+  copy.run();
+  assert.match(
+    copied[1],
+    /Key: not connected\nModel: jev-1\.13\.2 \(selected for this run; a restart returns to jev-1\.14\.0\)/,
+  );
+  budget.run();
+  status.spend = { budget_usd: 0, spent_usd: 0.31 };
+  budget.run();
+  status.spend = { budget_usd: 2 };
+  budget.run();
+  assert.deepEqual(toasts, [
+    ["Budget left this server run: $1.99 of $2.00 (measured; calls in flight count as spent).", ""],
+    ["Budget left this server run: $0.0000 of $0.0500 (measured; calls in flight count as spent).", "error"],
+    ["No budget is set for this server run. Measured spend so far: $0.3100.", undefined],
+    ["Budget for this server run: $2.00. Measured spend has not been reported yet.", undefined],
+  ]);
 });
 
 test("createLayers closes the newest layer first and releases report whether they were still open", () => {

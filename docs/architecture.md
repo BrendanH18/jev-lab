@@ -129,21 +129,16 @@ the current world first. The client synchronizes spend accounting (including in-
 holds) and SDK creation, and worlds use locks for mutations. This is still a single-user demo,
 with no database, durable job queue, or multi-process coordination.
 
-## Lab packs
+## Offline tools
 
-Lab is an extension layer on both sides of the server. In the browser, `static/js/lab/kit.js` defines the pack
-contract and the engines (fact filters and sorts, checks, previewed edits with a guarded Undo, metrics, exports,
-importers, commands, tools), `host.js` keeps each surface's session-only state, `ui.js` renders the generic Lab tools
-block and the command palette, and `env.js` installs the palette and shortcuts. A page builds one `ctx` per surface
-with the pure builders in `static/js/lab/surfaces/`: the whole list, what is shown after every filter, read-only
-data, and the page's own guarded actions. Packs in `static/js/lab/packs/<page>/` receive only that `ctx`, so they
-cannot reach the DOM, storage, the network or the model. `scripts/lab_inventory.mjs` generates the page
-indexes in `static/js/lab/pages/` from the remaining packs and surfaces.
+Build checkpoints, Policy rule effects, Review identical inputs and Toolbox calculators
+load from their Workbench panels as needed. They use page-session inputs and results. The
+command palette provides navigation and guarded page actions without sending a model request.
+Toolbox calculators and Compare's retry estimate use numeric helpers in `static/js/stats.js`.
 
-In Python, `jev/lab/kit.py` defines the pack contract and `jev/lab/__init__.py` finds the packs in `jev/lab/packs/`
-and hooks them in: question checks into `jev/lint.check`, health findings into `jev/health.analyze`, advisory notes
-into `jev/preflight.check`, each under a separate `lab` key so the built-in results are unchanged. Packs never import
-`jev/client.py`.
+On the server, `jev/lint.py`, `jev/health.py` and `jev/preflight.py` call advisory checks
+directly. Findings under `advisory` are outside the built-in counts and Bulk run confirmations.
+These checks use the supplied questions, row metadata and input types without a model call.
 
 ## Test boundaries
 

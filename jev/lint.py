@@ -22,8 +22,6 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from . import lab
-
 GUIDE = "https://docs.typesafe.ai/concepts/how-to-build-with-system-one"
 LEVELS = ("problem", "advice")
 LONG_WORDS = 60  # string instructions longer than this read as more than one short question
@@ -280,6 +278,24 @@ def _state(state: Any) -> List[dict]:
     ]
 
 
+def _advisory_findings(state: Any, questions: Dict[str, dict], refs: set) -> List[dict]:
+    # These checks reuse the text and path helpers above.
+    from . import lint_criteria, lint_wording
+
+    findings = []
+    for prefix, checks in (("lint-criteria", lint_criteria.CHECKS), ("lint-wording", lint_wording.CHECKS)):
+        for code, (check, level, anchor) in checks.items():
+            try:
+                results = list(check(state, questions, refs) or [])
+            except Exception:
+                # A failing check must leave the rest of the report available.
+                continue
+            findings.extend(
+                _finding(level, "%s/%s" % (prefix, code), question, message, anchor) for question, message in results
+            )
+    return findings
+
+
 def check(state: Any, questions: Dict[str, dict], image_refs: Iterable[str] = ()) -> dict:
     """Findings for already-validated questions. `image_refs` are picture references, which are not state paths."""
     refs = set(image_refs)
@@ -293,12 +309,10 @@ def check(state: Any, questions: Dict[str, dict], image_refs: Iterable[str] = ()
 
     findings.sort(key=rank)
     counts = {level: sum(f["level"] == level for f in findings) for level in LEVELS}
-    # Lab packs (jev/lab/packs, kind lint_rule) add checks beside the built-in ones. They are reported apart, under
-    # "lab", so the built-in findings and counts stay exactly what they were.
-    more = sorted(lab.lint_findings(state, questions, refs, _finding), key=rank)
+    more = sorted(_advisory_findings(state, questions, refs), key=rank)
     return {
         "findings": findings,
         "counts": counts,
         "guide": GUIDE,
-        "lab": {"findings": more, "counts": {level: sum(f["level"] == level for f in more) for level in LEVELS}},
+        "advisory": {"findings": more, "counts": {level: sum(f["level"] == level for f in more) for level in LEVELS}},
     }

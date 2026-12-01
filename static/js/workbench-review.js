@@ -1,5 +1,7 @@
 // Review queue (jev/decisions.py): label the rows an exported gate sent to review and its audit sample.
 import { api, h, handleError, icon, mount, pct, stat, toast } from "./common.js";
+import { registerCommands } from "./palette.js";
+import { reviewCopyReport, reviewCopyTargets } from "./review-copy-report.js";
 import { labelShortcut } from "./prelabel.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
@@ -75,11 +77,8 @@ function queueNextIncomplete(items, gates, kind = "all", afterLine = null, field
 function nextQueueRow(id, direction = 1) {
   const q = W.bulk.checkRuns[id].queue;
   if (q.busy) return;
-  // With a Lab filter active, Next skips the rows it hides (the queue never draws them), still in queue order.
-  const lab = W.lab?.active?.("workbench.review.queue") ? W.checkLabs?.review?.[id] : null;
-  const pool = lab ? q.report.items.filter((entry) => lab.page.matches(entry)) : q.report.items;
   const item = queueNextIncomplete(
-    pool,
+    q.report.items,
     q.report.gates,
     q.kindFilter,
     q.nextLine,
@@ -255,17 +254,12 @@ export function queueSelect(item, qid, question, onChange, disabled = false) {
   return sel;
 }
 
-// lab: the "workbench.review.queue" ctx (reviewQueueLab), or null. Without it, or with no Lab filter or sort active,
-// the queue shows exactly the rows its own filters leave.
-export function queueView(x, q, lab = null) {
+export function queueView(x, q) {
   const rep = q.report;
   const c = rep.counts;
   const gates = rep.gates;
   const ready = rep.items.filter((i) => queueReady(i, gates));
-  const byFilters = queueVisible(rep.items, gates, q.kindFilter, q.statusFilter, q.sliceField, q.sliceValue);
-  const labActive = lab ? W.lab?.active?.("workbench.review.queue") || 0 : 0;
-  const visible = labActive ? lab.page.visible() : byFilters;
-  const pool = labActive ? rep.items.filter((item) => lab.page.matches(item)) : rep.items;
+  const visible = queueVisible(rep.items, gates, q.kindFilter, q.statusFilter, q.sliceField, q.sliceValue);
   const filter = (name, label, options) =>
     h(
       "label",
@@ -467,7 +461,8 @@ export function queueView(x, q, lab = null) {
               {
                 class: "btn sm",
                 id: `queue-next-${x.id}`,
-                disabled: q.busy || !queueNextIncomplete(pool, gates, q.kindFilter, null, q.sliceField, q.sliceValue),
+                disabled:
+                  q.busy || !queueNextIncomplete(rep.items, gates, q.kindFilter, null, q.sliceField, q.sliceValue),
                 onclick: () => nextQueueRow(x.id),
               },
               "Next incomplete row",
@@ -478,49 +473,16 @@ export function queueView(x, q, lab = null) {
             { class: "faint", style: { margin: 0, fontSize: "12px" } },
             "Filters change only the rows shown. CSV handoff and Add use the whole queue. Next follows the selected row kind and slice. Ctrl/⌘+Enter moves to the next incomplete row; Ctrl/⌘+Shift+Enter moves to the previous one. Progress counts current labels, including suggested labels on review rows.",
           ),
-          lab && W.lab?.section
-            ? W.lab.section(W.labEnv, "workbench.review.queue", lab, { title: "Lab tools for the Review queue" })
-            : null,
+          reviewCopiesDisclosure(x.id, q, visible),
           h(
             "div",
             { class: "grid", id: `queue-rows-${x.id}`, style: { gap: "6px" } },
-            labActive
-              ? h(
-                  "p",
-                  {
-                    class: "faint",
-                    role: "status",
-                    style: {
-                      fontSize: "12px",
-                      margin: 0,
-                      display: "flex",
-                      gap: "8px",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                    },
-                  },
-                  `Showing ${visible.length} of ${byFilters.length} rows the queue filters leave · ${labActive} Lab setting${labActive === 1 ? "" : "s"} active. Labels on hidden rows stay; CSV handoff and Add still use the whole queue.`,
-                  h(
-                    "button",
-                    {
-                      class: "btn sm ghost",
-                      onclick: () => {
-                        W.lab.reset("workbench.review.queue");
-                        render();
-                      },
-                    },
-                    "Clear Lab filters and sort",
-                  ),
-                )
-              : null,
             visible.length
               ? h("div", { class: "queue-list" }, visible.map(card))
               : h(
                   "div",
                   { class: "empty" },
-                  labActive && byFilters.length
-                    ? "No row matches the Lab filters. Clear them to see the queue's rows."
-                    : "No rows match these filters. Choose another row kind or labeling status.",
+                  "No rows match these filters. Choose another row kind or labeling status.",
                 ),
           ),
         )
@@ -1075,97 +1037,88 @@ function auditSlices(a) {
   );
 }
 
-// ---------- Lab surface "workbench.review.queue" (contract: static/js/lab/surfaces/workbench-checks.js) ----------
-// One ctx per check, built from W.lab.builders on first use and kept on W.checkLabs, so queueView (through its lab
-// argument) and nextQueueRow reach it only through W. Every field reads W at call time: reading decisions or restoring a
-// session replaces the queue's report as a whole.
-export function reviewQueueLab(x) {
-  const build = W.lab?.builders?.reviewQueueCtx;
-  if (typeof build !== "function") return null;
-  const labs = (W.checkLabs ||= { review: {} });
-  const id = x.id;
-  const queue = () => W.bulk.checkRuns[id]?.queue;
-  return (labs.review[id] ||= build({
-    dataset: () => W.bulk.datasets.find((d) => d.id === id) || { id, name: id },
-    queue,
-    pictures: () => W.bulk.pictures,
-    pageVisible: () => {
-      const q = queue();
-      return q?.report
-        ? queueVisible(q.report.items, q.report.gates, q.kindFilter, q.statusFilter, q.sliceField, q.sliceValue)
-        : [];
-    },
-    matches: (item, ctx) => W.lab.matches("workbench.review.queue", item, ctx),
-    arrange: (items, ctx) => W.lab.arrange("workbench.review.queue", items, ctx),
-    writeLabels: (changes, label) => reviewLabWrite(id, changes, label),
-    goTo: (line) => reviewLabGoTo(id, line),
-    next: (direction) => nextQueueRow(id, direction),
-    setFilter: (name, value) => {
-      const q = queue();
-      q[name] = value;
-      q.nextLine = null;
-      render();
-    },
-    setSlice: (field, value) => {
-      const q = queue();
-      q.sliceField = field;
-      q.sliceValue = value;
-      q.nextLine = null;
-      render();
-    },
-    resetFilters: () => {
-      const q = queue();
-      if (q)
-        Object.assign(q, { kindFilter: "all", statusFilter: "all", sliceField: "", sliceValue: "", nextLine: null });
-      W.lab?.reset("workbench.review.queue");
-      render();
-    },
-    refresh: () => reviewLabRefresh(id),
-  }));
-}
+let reviewCopiesModule;
+let reviewCopyCommandsRegistered = false;
+const openReviewCopies = new WeakSet();
 
-// A Lab edit of the labels takes the path a row's select takes: the label changes, it is recorded as a human edit, and a
-// pending CSV or session preview is dropped. Nothing is saved until Add.
-function reviewLabWrite(id, changes, label) {
-  const q = W.bulk.checkRuns[id]?.queue;
-  if (!q?.report || q.busy) throw new Error("Wait for the Review operation to finish.");
-  for (const [line, labels] of changes) {
-    const item = q.report.items.find((entry) => entry.line === line);
-    if (!item) continue;
-    for (const [qid, value] of Object.entries(labels)) {
-      item.labels[qid] = value;
-      ((q.edits ||= {})[item.line] ||= Object.create(null))[qid] = value;
-    }
+function reviewCopiesDisclosure(id, queue, visible) {
+  if (!reviewCopyCommandsRegistered) {
+    registerCommands("review-copies", reviewCopyCommands, { shortcuts: false });
+    reviewCopyCommandsRegistered = true;
   }
-  if (changes.length === 1) q.nextLine = changes[0][0];
-  q.sessionPreview = q.csvPreview = null;
-  render();
-  toast(
-    `${label}: labels changed on ${changes.length} row${changes.length === 1 ? "" : "s"}. Add labeled rows to save them to the dataset.`,
+  const body = h("div", {});
+  const fill = () =>
+    mount(
+      body,
+      reviewCopiesModule.renderReviewCopies(
+        reviewCopyReport(queue.report.items, queue.report.gates, queue.edits),
+        visible.map((item) => item.line),
+      ),
+    );
+  const disclosure = h(
+    "details",
+    {
+      id: `review-copies-${id}`,
+      open: openReviewCopies.has(queue),
+      ontoggle: async (event) => {
+        const details = event.currentTarget;
+        if (!details.isConnected) return;
+        if (!details.open) {
+          openReviewCopies.delete(queue);
+          return;
+        }
+        openReviewCopies.add(queue);
+        try {
+          reviewCopiesModule ??= await import("./workbench-review-copies.js");
+          if (details.isConnected && details.open) fill();
+        } catch {
+          mount(body, h("p", { role: "alert" }, "Could not load identical inputs. Close and reopen to retry."));
+        }
+      },
+    },
+    h("summary", {}, "Identical inputs"),
+    body,
   );
+  if (openReviewCopies.has(queue) && reviewCopiesModule) fill();
+  return disclosure;
 }
 
-function reviewLabGoTo(id, line) {
-  W.bulk.checkRuns[id].queue.nextLine = line;
-  render();
-  const card = document.getElementById(`queue-${id}-${line}`);
-  if (!card) throw new Error("Open this check's Review queue to go to a row.");
-  card.scrollIntoView({ block: "center", behavior: "smooth" });
-  (card.querySelector(".label-sel.open") || card.querySelector("select:not(:disabled)") || card).focus({
-    preventScroll: true,
+function reviewCopyCommands() {
+  return Object.entries(W.bulk.checkRuns).flatMap(([id, { queue }]) => {
+    if (!queue?.open || !queue.report || queue.busy || !document.getElementById(`review-copies-${id}`)) return [];
+    const { kindFilter, statusFilter, sliceField, sliceValue, nextLine } = queue;
+    const { items, gates } = queue.report;
+    const visible = queueVisible(items, gates, kindFilter, statusFilter, sliceField, sliceValue);
+    const targets = reviewCopyTargets(
+      reviewCopyReport(items, gates, queue.edits),
+      visible.map((item) => item.line),
+      nextLine,
+    );
+    const options = [
+      ["conflict", "Go to the first shown row whose copy has a different label of yours"],
+      ["next", "Go to the next shown copy of the current row's input"],
+      ["exposed", "Go to the first shown blind audit row with a revealed copy"],
+    ];
+    return options
+      .filter(([kind]) => targets[kind] !== undefined)
+      .map(([kind, title]) => ({
+        id: `review-copy-${id}-${kind}`,
+        title,
+        group: "Review queue",
+        run: () => focusReviewCopy(id, targets[kind]),
+      }));
   });
 }
 
-// Lab filters and sorts redraw the queue rows, the "showing N" line and Next only, so the Lab section keeps its controls.
-function reviewLabRefresh(id) {
-  const q = W.bulk.checkRuns[id]?.queue;
-  const x = W.bulk.datasets.find((d) => d.id === id);
-  if (!q?.report || !x) return render();
-  const fresh = h("div", {}, queueView(x, q, W.checkLabs?.review?.[id] || null));
-  for (const part of ["queue-status", "queue-next", "queue-rows"]) {
-    const live = document.getElementById(`${part}-${id}`),
-      next = fresh.querySelector(`#${part}-${id}`);
-    if (!live || !next) return render();
-    live.replaceWith(next);
-  }
+function focusReviewCopy(id, line) {
+  const queue = W.bulk.checkRuns[id]?.queue;
+  const cardId = `queue-${id}-${line}`;
+  if (!queue?.open || queue.busy || !document.getElementById(cardId)) return;
+  queue.nextLine = line;
+  render();
+  const card = document.getElementById(cardId);
+  card?.scrollIntoView({ block: "center", behavior: "smooth" });
+  (card?.querySelector(".label-sel.open") || card?.querySelector("select:not(:disabled)") || card)?.focus({
+    preventScroll: true,
+  });
 }

@@ -79,9 +79,8 @@ export function renderBoxes() {
 }
 
 export function renderLint() {
-  const { findings, counts, guide } = W.lint;
-  // The Python Lab packs' extra advisory checks (report.lab): listed after the built-in findings, never counted above.
-  const extra = Array.isArray(W.lint.lab?.findings) ? W.lint.lab.findings : [];
+  const { findings, counts, guide, advisory } = W.lint;
+  const extra = Array.isArray(advisory?.findings) ? advisory.findings : [];
   const head = (level, n) => (level === "problem" ? `${n} ${n === 1 ? "problem" : "problems"}` : `${n} advice`);
   const finding = (f) =>
     h(
@@ -150,13 +149,8 @@ export function renderLint() {
           ),
       extra.length
         ? [
-            h("div", { class: "section-label", style: { margin: "6px 0 0" } }, `Additional checks · ${extra.length}`),
-            h(
-              "p",
-              { class: "faint", style: { fontSize: "12px", margin: 0 } },
-              "Advisory checks from Lab packs, also plain code. They are not counted in the badges above.",
-            ),
-            h("ul", { class: "lint-list", "data-lint": "lab" }, extra.map(finding)),
+            h("div", { class: "section-label", style: { margin: "6px 0 0" } }, `Advisory checks · ${extra.length}`),
+            h("ul", { class: "lint-list" }, extra.map(finding)),
           ]
         : null,
       h(

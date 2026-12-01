@@ -340,6 +340,7 @@ test("the Review queue shows guidelines beside its labels and hides matching exa
     "render",
     "nextQueueRow",
     "addQueued",
+    "reviewCopiesDisclosure",
     `${functions}; return queueView;`,
   )(
     W,
@@ -350,6 +351,7 @@ test("the Review queue shows guidelines beside its labels and hides matching exa
     () => {},
     () => {},
     () => {},
+    () => null,
   );
   const tree = view({ id: "tickets" }, { report });
   const guides = nodes(tree, "details").filter((d) => d.attrs.class === "guideline");
@@ -445,6 +447,7 @@ test("labeling views render unchanged when no guideline store is attached", () =
     "render",
     "nextQueueRow",
     "addQueued",
+    "reviewCopiesDisclosure",
     `${functions}; return queueView;`,
   )(
     W,
@@ -455,6 +458,7 @@ test("labeling views render unchanged when no guideline store is attached", () =
     () => {},
     () => {},
     () => {},
+    () => null,
   );
   assert.equal(
     nodes(view({ id: "tickets" }, { report }), "details").filter((d) => d.attrs.class === "guideline").length,
