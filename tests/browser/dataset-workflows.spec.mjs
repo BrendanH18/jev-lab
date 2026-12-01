@@ -138,15 +138,14 @@ test("saved checks and version comparisons require a fresh spend preview after a
         release();
       }
       const retry = upgrade ? "Compare again" : "Run again";
-      await expect(page.getByRole("alert").filter({ hasText: `The saved check or model changed. ${retry}` })).toBeVisible();
+      await expect(
+        page.getByRole("alert").filter({ hasText: `The saved check or model changed. ${retry}` }),
+      ).toBeVisible();
       expect(calls).toHaveLength(before);
       await page.unroute(estimate);
 
       const path = upgrade ? "/api/workbench/checks/upgrade" : "/api/workbench/checks/run";
-      const [response] = await Promise.all([
-        page.waitForResponse((res) => res.url().endsWith(path)),
-        button.click(),
-      ]);
+      const [response] = await Promise.all([page.waitForResponse((res) => res.url().endsWith(path)), button.click()]);
       expect(response.ok()).toBe(true);
       expect(response.request().postDataJSON()).toEqual({ id: "refund-checks", model: "jev-1.13.0" });
       expect(calls.slice(before)).toEqual(upgrade ? ["jev-1.14.0", "jev-1.13.0"] : ["jev-1.13.0"]);
