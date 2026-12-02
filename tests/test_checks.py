@@ -504,6 +504,29 @@ class ScriptTests(Temp):
         self.assertIn("model jev-latest  tuned on jev-1.13.0", out)
         self.assertIn("note: jev-latest now points to jev-1.14.0", out)
 
+    def test_rejects_flags_a_mode_would_ignore_before_creating_a_client(self):
+        self.save()
+        for mode, option, *values in (
+            ("--list", "--drift", "new.jsonl"),
+            ("--list", "--upgrade-to", "jev-1.15.0"),
+            ("--list", "--estimate"),
+            ("--list", "--model", "jev-1.13.0"),
+            ("--list", "--out", "report.json"),
+            ("--estimate", "--out", "report.json"),
+        ):
+            with (
+                self.subTest(mode=mode, option=option),
+                redirect_stderr(io.StringIO()) as err,
+                redirect_stdout(io.StringIO()),
+                patch.object(check_script, "JevClient", side_effect=AssertionError("Unexpected client creation")),
+            ):
+                with self.assertRaises(SystemExit) as exit_error:
+                    check_script.main([mode, option, *values])
+                self.assertEqual(exit_error.exception.code, 2)
+                message = err.getvalue().splitlines()[-1]
+                self.assertIn(mode, message)
+                self.assertIn(option, message)
+
     def test_exit_status_follows_the_checks(self):
         self.save()
         code, out = self.main(client=self.configured())

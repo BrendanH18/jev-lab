@@ -11,27 +11,26 @@
     uv run scripts/check.py support-tickets --format github  # GitHub Actions annotations
 
 A check (jev/checks.py) gates some of a dataset's questions at fixed thresholds and names two targets: the
-accuracy the automated rows must reach and the share of labeled rows that must be automated. This script
-sends every row of each dataset to the model again, so it makes paid API calls (one per row), and nothing
-from an earlier run is reused.
+accuracy the automated rows must reach and the share of labeled rows that must be automated. An ordinary
+rerun sends each dataset's tuning rows to the model again, making one paid API call per row.
 
 Exit status: 0 when every check passed, 1 when any failed, 2 when a check could not be judged (no key,
 budget or rate limit reached, rows without answers, no labeled rows) or no check was found.
 An interrupted JSON or GitHub check run emits its partial summary and exits 130.
-Failure to write the detailed report for an ordinary check run emits the summary and exits 2.
+If the detailed report cannot be written, the run still prints its summary and exits 2.
 
 --format json prints one aggregate report and --format github prints GitHub Actions annotations. These formats
 are for ordinary check reruns and omit row inputs, model answers and human labels. --out is a detailed export.
 
 --drift FILE (jev/drift.py) runs one check's dataset and the rows in FILE, one per line as in the Workbench's Bulk
 box, and compares them through the check's gate: the share automated, each question's answers and confidence,
-and an estimated accuracy on the new rows, which need no labels. It makes one call per dataset row and one per
-new row. Exit status: 0 when the new rows look like the dataset and the check passes on it, 1 when they differ
-or the check fails, 2 when the runs could not be compared.
+and an estimated accuracy on the new rows, which need no labels. It makes one call per tuning row and one per
+eligible new row. Exit status: 0 when the new rows look like the dataset and the check passes on it, 1 when they
+differ or the check fails, 2 when the runs could not be compared.
 
---upgrade-to MODEL (jev/upgrade.py) asks each check's dataset of the version the check was tuned on and of MODEL,
+--upgrade-to MODEL (jev/upgrade.py) asks the check's tuned-on version and MODEL the same tuning rows,
 compares the two row by row, and tunes the gates again on MODEL's answers at the check's own targets. It makes two
-calls per row and never changes a check: to move one, save it from the Workbench. Exit status: 0 when every check
+calls per row. To move a check, save it from the Workbench. Exit status: 0 when every check
 can move (KEEP, with its saved thresholds, or RETUNE, with new ones), 1 when any should stay on its version (STAY),
 2 when a comparison could not be judged.
 
@@ -434,6 +433,17 @@ def print_upgrade(rep: dict) -> None:
     print("  %s" % rep["verdict"].upper())
 
 
+def write_report(path: str | None, data: dict | list[dict], *, plain_text: bool = True) -> bool:
+    if path is not None:
+        try:
+            Path(path).write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
+        except OSError as err:
+            if plain_text:
+                print(f"Could not write the detailed report: {err}", file=sys.stderr)
+            return False
+    return True
+
+
 def run_upgrade(args, ids) -> int:
     client = JevClient()
     if not client.configured:
@@ -461,10 +471,9 @@ def run_upgrade(args, ids) -> int:
             "\n%d live calls · %d input tokens · $%.5f · %.1f s"
             % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)
         )
-        if args.out:
-            Path(args.out).write_text(json.dumps(reports, indent=1, default=str))
+        report_written = write_report(args.out, reports)
     verdicts = [r["verdict"] for r in reports]
-    if "error" in verdicts:
+    if not report_written or "error" in verdicts:
         return 2
     return 1 if "stay" in verdicts else 0
 
@@ -570,14 +579,17 @@ def run_drift(args: argparse.Namespace, ids: list[str], with_checks: dict) -> in
         print("No API key. Set TYPESAFE_API_KEY or add it to .env.")
         return 2
     dataset_id = ids[0]
-    print(
-        "%s: %d dataset rows and %d new rows, one call per row, via %s"
-        % (dataset_id, tuning_row_count(with_checks[dataset_id]), len(rows), client.backend)
-    )
     started = time.perf_counter()
     rep = None
     try:
-        rep = drift.run(client, dataset_id, rows, args.model)
+        dataset, _, fresh, _, questions, _ = drift.prepare(dataset_id, rows, args.model)
+        _, reference = workbench.prepare_bulk(workbench.tuning_rows(dataset), questions)
+        _, new = workbench.prepare_bulk(fresh, questions)
+        print(
+            "%s: %d dataset rows and %d new rows, one call per row, via %s"
+            % (dataset_id, len(reference), len(new), client.backend)
+        )
+        rep = drift.run(client, dataset_id, rows, args.model, preview_revision=checks.spend_revision(dataset))
         print_drift(rep)
     except (workbench.WorkbenchError, JevError) as err:
         print("\nStopped: %s" % err)
@@ -587,9 +599,8 @@ def run_drift(args: argparse.Namespace, ids: list[str], with_checks: dict) -> in
             "\n%d live calls · %d input tokens · $%.5f · %.1f s"
             % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)
         )
-        if args.out and rep is not None:
-            Path(args.out).write_text(json.dumps(rep, indent=1, default=str))
-    if rep is None or rep["status"] == "error" or rep["check_status"] == "error":
+        report_written = rep is not None and write_report(args.out, rep)
+    if rep is None or not report_written or rep["status"] == "error" or rep["check_status"] == "error":
         return 2
     return 1 if rep["status"] == "shift" or rep["check_status"] == "fail" else 0
 
@@ -620,6 +631,20 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.format != "text" and (args.list or args.estimate or args.drift is not None or args.upgrade_to is not None):
         parser.error("--format json and --format github apply only to ordinary saved-check reruns")
+    if args.list:
+        for option, present in (
+            ("--drift", args.drift is not None),
+            ("--upgrade-to", args.upgrade_to is not None),
+            ("--estimate", args.estimate),
+            ("--model", args.model is not None),
+            ("--out", args.out is not None),
+        ):
+            if present:
+                parser.error(f"--list cannot be combined with {option}")
+    if args.estimate and args.out is not None:
+        parser.error("--estimate prints to the terminal and cannot be combined with --out")
+    if args.upgrade_to is not None and args.model is not None:
+        parser.error("--upgrade-to uses the check's tuned-on version as its baseline. Remove --model.")
 
     with_checks = {d["id"]: d for d in checks.listed()}
     ids = list(dict.fromkeys(args.ids)) if args.ids else sorted(with_checks)
@@ -672,7 +697,6 @@ def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, clie
     started = time.perf_counter()
     reports = []
     interrupted = False
-    report_write_failed = False
     try:
         for dataset_id in ids:
             try:
@@ -702,13 +726,7 @@ def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, clie
                 "\n%d live calls · %d input tokens · $%.5f · %.1f s"
                 % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)
             )
-        if args.out:
-            try:
-                Path(args.out).write_text(json.dumps(reports, indent=1, default=str), encoding="utf-8")
-            except OSError as err:
-                report_write_failed = True
-                if plain_text:
-                    print(f"Could not write the detailed report: {err}", file=sys.stderr)
+        report_write_failed = not write_report(args.out, reports, plain_text=plain_text)
     statuses = [r["status"] for r in reports]
     passed = statuses.count("pass")
     status = "error" if report_write_failed or "error" in statuses else "fail" if "fail" in statuses else "pass"
