@@ -49,6 +49,25 @@ for (const width of [390, 1280]) {
   });
 }
 
+test("Find jumps to the matching document line after mixed line breaks", async ({ page }) => {
+  await page.goto(`${app.base}/find`);
+  const card = page.locator("#results .result").first();
+  await expect(card).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Document text" })
+    .fill("Section A: Hours\r\nTuesday: 8–5.\u2028Wednesday: 8–5.\x85Thursday: 8–5.\n\nFriday: 8–5.\x1e");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.locator("#doc-count")).toHaveText("5 lines");
+
+  const hit = card.getByRole("button", { name: /L003.*Thursday/ });
+  await hit.press("Space");
+  const line = page.locator("#ln-3");
+  await expect(line).toHaveText("L003Thursday: 8–5.");
+  await expect(line).toHaveClass(/\bhit\b/);
+  await expect(line).toBeFocused();
+});
+
 for (const fails of [false, true]) {
   test(`an obsolete Find ${fails ? "error" : "result"} leaves the edited document alone`, async ({ page }) => {
     let release;

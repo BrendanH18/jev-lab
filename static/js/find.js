@@ -13,6 +13,7 @@ import {
   statusBadge,
   toast,
 } from "./common.js";
+import { documentLines } from "./find-lines.js";
 import { installPalette } from "./palette.js";
 
 const S = { text: "", queries: [], editing: false, result: null, focus: 0, revision: 0 };
@@ -48,13 +49,6 @@ async function boot() {
     search();
   });
   search();
-}
-
-function lines() {
-  return S.text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
 }
 
 function toggleEdit() {
@@ -93,7 +87,7 @@ function showLine(index) {
 
 // The document's lines: the first 255.
 function renderDoc() {
-  const ls = lines();
+  const ls = documentLines(S.text);
   $("#doc-count").textContent = `${ls.length} lines${ls.length > 255 ? " (first 255 searched)" : ""}`;
   mount("#doc-edit", S.editing ? "Done" : "Edit");
   if (S.editing) {
