@@ -1293,11 +1293,10 @@ uv run --locked scripts/check.py review-topics --format json > check-summary.jso
 Interrupting either CI format during a check prints a partial summary and exits 130. The summary
 identifies the interrupted check, completed checks and IDs still waiting to run.
 The JSON summary covers status, counts, targets and usage, with slice targets identified by
-position. Both CI formats identify the requested model, any versions reported by the responses,
-and the tuning version when it was saved. They also count answered rows without a versioned ID in
-the response. Check status still comes from the saved targets. The CI formats
-leave row inputs, labels, and answers out of their output. The default text report remains useful for
-a local investigation.
+position. Every check report distinguishes the requested model from the names reported by the
+responses and counts answered rows without a versioned ID. Check status comes from the saved targets.
+The CI formats list only reported versioned IDs, include the tuning version when it was saved, and
+omit row inputs, labels, and answers. The default text report includes details for local investigation.
 
 #### Move a check to a new version
 
@@ -1319,9 +1318,11 @@ shows up on both and nothing comes from an earlier run. The report shows:
 
 The verdict is **Can move as it is** when the saved thresholds still meet both targets on the new version,
 **Can move with new thresholds** when they do not but the retuned ones do, and **Stay on the tuned version** when
-neither does. It is **Not judged** when a run stopped or left rows without an answer, or when the new version's
-rows were answered by more than one version, so there is no one version to pin to. A report whose two sides were
-answered by the same version says so, since it then shows only run-to-run variation.
+neither does. It is **Not judged** when a run stopped or left rows without an answer. If the candidate meets the
+targets with either gate, every candidate response must report the same versioned model ID to offer a move.
+The report shows the requested model, the names reported by responses, and the count of answered rows without
+a reported version on each side. When every answer on both sides reports the same version, the comparison
+shows run-to-run variation.
 
 **Move to …, same thresholds** and **Move to …, new thresholds** appear for each gate that meets the targets. Either
 one saves the check with those thresholds, the same targets, signal, and rules, and the version that answered the
@@ -1337,7 +1338,7 @@ the upgrade. `--out` writes the reports, which include rows.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `POST /api/workbench/checks/upgrade` | `id`, `model` (the version to try) | `verdict` (`keep`, `retune`, `stay`, or `error`), `reasons`, `current` and `candidate` (the saved gate judged on each side: `status`, `targets`, `accuracy`, `coverage`, and counts), `retuned` (`gates`, its `report`, and `unseen`, the cross-validated `accuracy` and `coverage`), `paired` (the four row counts, `p`, and each side's accuracy), `changed` (per gated question and the first rows), `sides` (each side's `model`, `answered_by`, cost, and median latency), `proposals` (`saved` and `retuned`: a check to save with `POST /api/workbench/checks`, or `null`), `notes`, `cost_usd`, and `calls` |
+| `POST /api/workbench/checks/upgrade` | `id`, `model` (the version to try) | `verdict` (`keep`, `retune`, `stay`, or `error`), `reasons`, `current` and `candidate` (the saved gate judged on each side: `status`, `targets`, `accuracy`, `coverage`, and counts), `retuned` (`gates`, its `report`, and `unseen`, the cross-validated `accuracy` and `coverage`), `paired` (the four row counts, `p`, and each side's accuracy), `changed` (per gated question and the first rows), `sides` (each side's `model`, `answered_by`, `unreported_model_rows`, cost, and median latency), `proposals` (`saved` and `retuned`: a check to save with `POST /api/workbench/checks`, or `null`), `notes`, `cost_usd`, and `calls` |
 
 ### Compare new rows with a check's dataset
 
@@ -1419,11 +1420,12 @@ uv run --locked scripts/check.py support-tickets --drift new.jsonl
 
 It prints the same report and exits 0 when the new rows look like the dataset and its check passes, 1 when
 they shifted or the check fails, and 2 when the runs could not be compared. `--model` and `--out` work as
-for checks.
+for checks. The report lists the requested model and the names reported by responses. It counts answered rows
+without a reported version in each group.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `POST /api/workbench/checks/drift` | `id`, `rows` (text, one row per line, or a list), optional `model` | `status` (`steady`, `shift`, or `error`), `reasons`, `reference` and `new` (rows, routed, automated, share with interval; `reference` also has the accuracy), `automation` (`p`, `p_adjusted`, `shifted`), `questions` (`mix`, `distance`, `mix_p_adjusted`, `mix_shifted`, and `signal` medians and test), `estimate` (`accuracy`, `low`, `high`, and how many rows borrowed at each level), `targets`, `thin` (up to 20 rows worth labeling), `check_status`, `check_reasons`, `notes`, `cost_usd`, `calls`, and `answered_by` |
+| `POST /api/workbench/checks/drift` | `id`, `rows` (text, one row per line, or a list), optional `model` | `status` (`steady`, `shift`, or `error`), `reasons`, `reference` and `new` (rows, routed, automated, share with interval; `reference` also has the accuracy), `automation` (`p`, `p_adjusted`, `shifted`), `questions` (`mix`, `distance`, `mix_p_adjusted`, `mix_shifted`, and `signal` medians and test), `estimate` (`accuracy`, `low`, `high`, and how many rows borrowed at each level), `targets`, `thin` (up to 20 rows worth labeling), `check_status`, `check_reasons`, `notes`, `cost_usd`, `calls`, `answered_by`, and `unreported_model_rows` |
 | `POST /api/workbench/checks/drift/add` | `id`, `items` (each with `row` and human `labels`), `questions` (the labeling queue's question snapshot) | `dataset` summary, `added`, `already`, `room`; no model calls or audit report |
 | `POST /api/workbench/checks/drift/session/export` | `id`, `context`, `members` (original `line` and `row`), `items` (`line` and human `labels`) | A human-only traffic labeling draft; no model calls or writes |
 | `POST /api/workbench/checks/drift/session/import` | `id`, `session` (the downloaded draft) | Reconstructed `labeling` queue and preview `counts`; no model calls or writes |

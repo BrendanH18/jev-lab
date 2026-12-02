@@ -216,6 +216,28 @@ class SdkTransportTests(unittest.TestCase):
         self.assertEqual(c.models()["models"][0]["name"], "jev-latest")
         self.assertIsNone(seen["headers"].get(images.IMAGES_HEADER), "plain calls skip the images header")
 
+    def test_system_one_retains_answers_without_a_reported_model(self):
+        import httpx2
+
+        body = {key: value for key, value in RESPONSE.items() if key != "model"}
+        c = self.make_client(lambda request: httpx2.Response(200, json=body))
+        result = c.system_one("hi", QUESTIONS, model="jev-1.14.0")
+        self.assertEqual(result.answers, RESPONSE["answers"])
+        self.assertEqual(result.input_tokens, 500)
+        self.assertEqual(result.meta()["model"], "")
+        self.assertIsNone(result.meta()["reported_model"])
+        self.assertNotIn("model", result.trace()["response"])
+        self.assertEqual(c.guard.snapshot()["live_calls"], 1)
+
+    def test_system_one_still_validates_answers_without_a_reported_model(self):
+        import httpx2
+
+        body = {"answers": {"q": {"type": "noul", "noul": "invalid"}}, "usage": RESPONSE["usage"]}
+        c = self.make_client(lambda request: httpx2.Response(200, json=body))
+        with self.assertRaises(JevError):
+            c.system_one("hi", QUESTIONS)
+        self.assertEqual(c.guard.snapshot()["reserved_usd"], 0)
+
     def test_images_go_as_multipart_with_the_images_header(self):
         import httpx2
 

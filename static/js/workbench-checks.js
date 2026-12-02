@@ -452,7 +452,7 @@ function upgradeReport(x, rep) {
       sliceCheckReport(j),
     );
   const side = (k) =>
-    `${s[k].model}${s[k].answered_by.length && s[k].answered_by.join(", ") !== s[k].model ? `, answered by ${s[k].answered_by.join(", ")}` : ""}`;
+    `asked ${s[k].model}${s[k].answered_by.length ? `, reported ${s[k].answered_by.join(", ")}` : ""}`;
   const unseen = t.unseen;
   return h(
     "div",
@@ -474,7 +474,7 @@ function upgradeReport(x, rep) {
       h(
         "table",
         { class: "table" },
-        h("thead", {}, h("tr", {}, h("th", {}, "gate"), h("th", {}, "answers from"), h("th", {}, "targets"))),
+        h("thead", {}, h("tr", {}, h("th", {}, "gate"), h("th", {}, "model requested"), h("th", {}, "targets"))),
         h(
           "tbody",
           {},
@@ -657,8 +657,9 @@ function upgradeReport(x, rep) {
 // a new version when one ships, and thresholds tuned on one version may not hold on the next.
 const VERSIONED = /^jev-\d+\.\d+(\.\d+)?$/;
 function tunedOn() {
-  const versions = [...new Set((W.bulk.result?.results || []).map((r) => r.meta?.model).filter(Boolean))];
-  return versions.length === 1 && VERSIONED.test(versions[0]) ? versions[0] : null;
+  const answered = (W.bulk.result?.results || []).filter((r) => r.answers);
+  const versions = [...new Set(answered.map((r) => r.meta?.model))];
+  return versions.length === 1 && VERSIONED.test(versions[0] || "") ? versions[0] : null;
 }
 
 // The model a check saved from this run asks, and an exported gate sends: the answering version when pinned.

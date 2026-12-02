@@ -626,7 +626,7 @@ class ScriptTests(Temp):
             out.splitlines(),
             [
                 "::error title=Jev Workbench check::refunds: FAIL · accuracy 75.0%25 (target 90.0%25)"
-                " · coverage 80.0%25 (target 50.0%25) · asked jev-1.13.0 · answered by jev-1.13.0",
+                " · coverage 80.0%25 (target 50.0%25) · asked jev-1.13.0 · reported jev-1.13.0",
                 "::error title=Jev Workbench check::0 of 1 checks passed",
             ],
         )
@@ -659,7 +659,7 @@ class ScriptTests(Temp):
             self.assertEqual(summary["unreported_model_rows"], 1)
             code, out = self.main(*args, "--format", "github", client=client)
             self.assertEqual(code, 0, out)
-            self.assertIn("asked jev-latest · answered by jev-1.14.0, jev-1.15.0 · tuned on jev-1.13.0", out)
+            self.assertIn("asked jev-latest · reported jev-1.14.0, jev-1.15.0 · tuned on jev-1.13.0", out)
             self.assertIn("1 answered row without a reported version", out)
             self.assertNotIn("jev-preview", out)
 
@@ -667,18 +667,28 @@ class ScriptTests(Temp):
         self.save()
         client = JevClient(Settings(environ={"TYPESAFE_API_KEY": "sk-test"}, env_file=self.dir / ".env"))
 
-        def response(payload):
-            p = ROWS[payload["state"]["text"]][0]
-            return {"answers": fake_answers(Q, {"refund": p})}
+        def handle(request):
+            text = json.loads(request.content)["state"]["text"]
+            body = {
+                "answers": fake_answers(Q, {"refund": ROWS[text][0]}),
+                "usage": {"input_tokens": 100, "output_tokens": 4},
+            }
+            if text != "Charged twice, refund me":
+                body["model"] = "jev-1.14.0"
+            return httpx2.Response(200, json=body)
 
-        # The locked SDK requires `model`. Exercise the result fallback directly at the transport seam.
-        with patch.object(client, "_post_system_one", side_effect=response):
+        with TypeSafeClient(api_key="sk-test", transport=httpx2.MockTransport(handle), compression=False) as sdk:
+            client._sdk, client._sdk_key = sdk, "sk-test"
             code, out = self.main("refunds", "--format", "json", client=client)
             self.assertEqual(code, 0, out)
             [summary] = json.loads(out)["checks"]
             self.assertEqual(summary["model"], "jev-1.13.0")
-            self.assertEqual(summary["answered_by"], [])
-            self.assertEqual(summary["unreported_model_rows"], len(ROWS))
+            self.assertEqual(summary["answered_by"], ["jev-1.14.0"])
+            self.assertEqual(summary["unreported_model_rows"], 1)
+            code, out = self.main("refunds", client=client)
+            self.assertEqual(code, 0, out)
+            self.assertIn("asked jev-1.13.0, reported jev-1.14.0", out)
+            self.assertIn("1 answered row without a reported version", out)
 
     def test_unwritable_detailed_report_preserves_the_check_results(self):
         self.save()

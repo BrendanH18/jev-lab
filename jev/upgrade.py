@@ -214,15 +214,13 @@ def compare(current: dict, candidate: dict, check: dict) -> dict:
     }
 
 
-def _answered_by(bulk: dict) -> List[str]:
-    return sorted({r["meta"].get("model") for r in bulk["results"] if "answers" in r and r["meta"].get("model")})
-
-
 def _side(bulk: dict, asked: str) -> dict:
     latencies = [r["meta"]["latency_ms"] for r in bulk["results"] if "answers" in r]
+    answered_by, unreported = checks.reported_models(bulk["results"])
     return {
         "model": asked,
-        "answered_by": _answered_by(bulk),
+        "answered_by": answered_by,
+        "unreported_model_rows": unreported,
         "rows": bulk["rows"],
         "completed": bulk["completed"],
         "cost_usd": bulk["cost_usd"],
@@ -269,16 +267,23 @@ def run(client: JevClient, dataset_id: str, candidate: Any, *, preview_revision:
             "whatever %s points at now." % (current, current)
         )
     if len(sides["current"]["answered_by"]) > 1:
-        notes.append("The current side was answered by %s." % ", ".join(sides["current"]["answered_by"]))
-    pinned = sides["candidate"]["answered_by"]
-    if report["verdict"] in ("keep", "retune") and (len(pinned) != 1 or not is_versioned(pinned[0])):
+        notes.append("The current side reported %s." % ", ".join(sides["current"]["answered_by"]))
+    for side in SIDES:
+        if unreported := sides[side]["unreported_model_rows"]:
+            rows = "row" if unreported == 1 else "rows"
+            notes.append(f"The {side} side has {unreported} answered {rows} without a reported version.")
+    reported = sides["candidate"]["answered_by"]
+    pinned = reported[0] if len(reported) == 1 and not sides["candidate"]["unreported_model_rows"] else None
+    if report["verdict"] in ("keep", "retune") and pinned is None:
         report["verdict"] = "error"
         report["reasons"].append(
-            "The candidate run was answered by %s, so there is no one version to pin the check "
-            "to. Run it again." % (", ".join(pinned) or "no version")
+            "There is no one version to pin the check to. Every candidate answer must report the same "
+            "versioned model ID. Run it again."
         )
-    elif pinned and sides["current"]["answered_by"] == pinned:
-        notes.append("Both sides were answered by %s, so the comparison only shows run-to-run variation." % pinned[0])
+    if pinned and sides["current"]["answered_by"] == [pinned] and not sides["current"]["unreported_model_rows"]:
+        notes.append(
+            f"All answers on both sides reported {pinned}. Differences between them reflect run-to-run variation."
+        )
     proposals = {"saved": None, "retuned": None}  # each a check to save, pinned to the candidate's version
     if report["verdict"] in ("keep", "retune"):
         # A probability cut fitted on the old version does not carry its coverage to a new model.
@@ -289,10 +294,10 @@ def run(client: JevClient, dataset_id: str, candidate: Any, *, preview_revision:
                 "of the candidate version before exporting review shortlists for it."
             )
         if report["candidate"]["status"] == "pass":
-            proposals["saved"] = dict(base, model=pinned[0], tuned_on=pinned[0])
+            proposals["saved"] = dict(base, model=pinned, tuned_on=pinned)
         retuned = report["retuned"]["report"]
         if retuned is not None and retuned["status"] == "pass" and report["retuned"]["gates"] != check["gates"]:
-            proposals["retuned"] = dict(base, gates=report["retuned"]["gates"], model=pinned[0], tuned_on=pinned[0])
+            proposals["retuned"] = dict(base, gates=report["retuned"]["gates"], model=pinned, tuned_on=pinned)
     report.update(
         {
             "id": dataset_id,

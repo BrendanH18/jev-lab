@@ -21,6 +21,7 @@ import typesafe_sdk
 from typesafe_sdk import (
     Image,
     RetryPolicy,
+    SystemOneResponse,
     TypeSafeAPIConnectionError,
     TypeSafeAPIError,
     TypeSafeClient,
@@ -139,6 +140,12 @@ class JevError(Exception):
         self.body = body
 
 
+class _SystemOneResponse(SystemOneResponse):
+    """Keep SDK validation for answers and usage when a response omits its model name."""
+
+    model: Optional[str] = None
+
+
 class JevResult:
     """One System One call: typed answers plus everything the UI shows about the call."""
 
@@ -148,7 +155,7 @@ class JevResult:
         self.latency_ms = latency_ms
         self.backend = backend
         self.answers: Dict[str, dict] = response.get("answers", {})
-        self.model: str = response.get("model", request.get("model", ""))
+        self.model: str = response.get("model") or ""
         self.usage: dict = response.get("usage") or {}
 
     @property
@@ -385,6 +392,7 @@ class JevClient:
                 model=payload["model"],
                 assets={ref: Image(entry["data"]) for ref, entry in assets.items()} or None,
                 extra_headers=headers,
+                response_model=_SystemOneResponse,
             )
             return response.raw_http_response.json()
         except TypeSafeAPIError as err:

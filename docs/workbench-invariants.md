@@ -172,6 +172,10 @@ targets. The Datasets panel and `scripts/check.py` rerun checks live. `jev/upgra
 check's tuned-on version and the candidate the same rows live, then retunes the gate from
 the candidate's answers. Moving the check saves thresholds and the version.
 
+Saved checks, drift and upgrades attribute answers using the model name in each response.
+Count answered rows without a versioned model ID separately. An upgrade proposal requires every
+candidate row to report the same versioned model ID.
+
 `jev/rules.py` applies consistency rules such as “if A = x then B in y, z” to a row's
 answers in code. Policy, Tune, cost, cross-validation, checks, drift and exported gates
 send rows that break a rule to review. `jev/recalibrate.py` fits monotone probability maps

@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import check as check_script  # noqa: E402
 from helpers import FakeClient, fake_answers  # noqa: E402
 from jev import checks, decisions, drift, workbench  # noqa: E402
-from jev.client import JevError  # noqa: E402
+from jev.client import JevClient, JevError  # noqa: E402
+from jev.config import Settings  # noqa: E402
 from jev.workbench import WorkbenchError  # noqa: E402
 
 Q = {
@@ -299,20 +300,46 @@ class RunTests(Temp):
         rep = drift.run(fake, "tickets", "billing again", model="jev-latest")
         self.assertEqual(rep["notes"], ["Asks jev-latest, an alias; this run was answered by jev-1.14.0."])
 
-    def test_versions_that_differ_between_the_runs_are_noted(self):
-        fake = self.client()
-        answered = iter(["jev-1.14.0"] * 12 + ["jev-1.15.0"] * 3)
-        original = fake.system_one
+    def test_only_versions_reported_by_responses_can_explain_drift(self):
+        checks.save_check("tickets", dict(SPEC, tuned_on="jev-1.14.0"))
+        profiles = (
+            ({}, [], 15, False),
+            ({"default": "jev-preview"}, ["jev-preview"], 15, False),
+            ({"default": "jev-1.15.0"}, ["jev-1.15.0"], 0, False),
+            ({"billing 0": "jev-1.14.0", "new 0": "jev-1.15.0"}, ["jev-1.14.0", "jev-1.15.0"], 13, True),
+            ({"billing 0": "jev-1.15.0", "new 0": "jev-1.15.0"}, ["jev-1.15.0"], 13, False),
+        )
+        for models, answered_by, unreported, version_change in profiles:
+            with self.subTest(models=models):
+                client = JevClient(Settings(environ={"TYPESAFE_API_KEY": "sk-test"}, env_file=self.dir / ".env"))
 
-        def system_one(*a, **kw):
-            res = original(*a, **kw)
-            res.model = next(answered)
-            return res
+                def response(payload):
+                    reported = models.get(payload["state"]["text"], models.get("default"))
+                    body = {"answers": fake_answers(payload["questions"], {"dept": "billing", "refund": 0.98})}
+                    if reported is not None:
+                        body["model"] = reported
+                    return body
 
-        fake.system_one = system_one
-        with patch.object(workbench, "BULK_CONCURRENCY", 1):
-            rep = drift.run(fake, "tickets", "a\nb\nc")
-        self.assertIn("answered by jev-1.14.0 and the new rows by jev-1.15.0", " ".join(rep["notes"]))
+                with patch.object(client, "_post_system_one", side_effect=response) as transport:
+                    rep = drift.run(client, "tickets", "new 0\nnew 1\nnew 2")
+                self.assertEqual((rep["status"], rep["calls"], transport.call_count), ("steady", 15, 15))
+                self.assertEqual(rep["model"], "jev-1.14.0")
+                self.assertEqual(rep["answered_by"], answered_by)
+                self.assertEqual(rep["unreported_model_rows"], unreported)
+                notes = " ".join(rep["notes"])
+                self.assertEqual("without a reported version" in notes, bool(unreported))
+                self.assertEqual(
+                    "Responses that reported a version were answered by jev-1.15.0, "
+                    "but these thresholds were tuned on answers from jev-1.14.0" in notes,
+                    models.get("billing 0") == "jev-1.15.0",
+                )
+                self.assertEqual(
+                    "dataset responses reported jev-1.14.0 and the new responses reported jev-1.15.0" in notes,
+                    version_change,
+                )
+                with redirect_stdout(out := io.StringIO()):
+                    check_script.print_drift(rep)
+                self.assertIn("asked jev-1.14.0, reported " + (", ".join(answered_by) or "none"), out.getvalue())
 
     def test_a_stopped_run_does_not_spend_on_the_new_rows(self):
         class Broke(FakeClient):

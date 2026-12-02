@@ -114,7 +114,7 @@ def print_report(rep: dict) -> None:
     c = rep["check"]
     answered = ", ".join(rep["answered_by"]) or "none"
     print(
-        "\n%s  (%d rows, %s labeled; asked %s, answered by %s)"
+        "\n%s  (%d rows, %s labeled; asked %s, reported %s)"
         % (rep["id"], rep["rows"], rep.get("labeled", 0), rep["model"], answered)
     )
     print("  gate: %s on %s" % (gates_text(c), c["signal"]))
@@ -255,7 +255,7 @@ def print_ci_result(output_format: str, result: dict) -> None:
         if "model" in check:
             details.append(f"asked {check['model']}")
         if check.get("answered_by"):
-            details.append("answered by " + ", ".join(check["answered_by"]))
+            details.append("reported " + ", ".join(check["answered_by"]))
         if "tuned_on" in check:
             details.append(f"tuned on {check['tuned_on']}")
         if unreported := check.get("unreported_model_rows"):
@@ -306,7 +306,7 @@ def print_drift(rep: dict) -> None:
     ref, new = rep["reference"], rep["new"]
     answered = ", ".join(rep["answered_by"]) or "none"
     print(
-        "\n%s  (%d dataset rows, %d new rows; asked %s, answered by %s)"
+        "\n%s  (%d dataset rows, %d new rows; asked %s, reported %s)"
         % (rep["id"], ref["rows"], new["rows"], rep["model"], answered)
     )
     print("  gate: %s on %s" % (gates_text(c), c["signal"]))
@@ -374,7 +374,7 @@ def side_text(side: dict, sums: dict) -> str:
 def print_upgrade(rep: dict) -> None:
     c, s = rep["check"], rep["sides"]
     print(
-        "\n%s  (%d rows; %s, answered by %s -> %s, answered by %s)"
+        "\n%s  (%d rows; asked %s, reported %s -> asked %s, reported %s)"
         % (
             rep["id"],
             s["current"]["rows"],

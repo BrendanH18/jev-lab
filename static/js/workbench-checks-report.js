@@ -75,7 +75,7 @@ export function checkReport(rep) {
       h(
         "span",
         { class: "faint", style: { fontSize: "12px" } },
-        `${rep.rows} rows · asked ${rep.model}${rep.answered_by?.length ? `, answered by ${rep.answered_by.join(", ")}` : ""}`,
+        `${rep.rows} rows · asked ${rep.model}${rep.answered_by?.length ? `, reported ${rep.answered_by.join(", ")}` : ""}`,
       ),
     ),
     t.accuracy

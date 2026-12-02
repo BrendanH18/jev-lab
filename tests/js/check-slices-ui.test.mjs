@@ -149,6 +149,17 @@ test("save handler sends the current slice configuration with the check", async 
   assert.equal(saved.bound, "lower");
 });
 
+test("saving a Bulk gate only pins one version reported by every answer", () => {
+  const results = [{ answers: { topic: {} }, meta: { model: "jev-1.14.0" } }];
+  const W = { bulk: { pin: true, runModel: "jev-latest", result: { results } } };
+  const versioned = source.match(/const VERSIONED = [^\n]+/)[0];
+  const functions = [body("tunedOn"), body("gateModel")].join("\n");
+  const gateModel = new Function("W", `${versioned}\n${functions}\nreturn gateModel;`)(W);
+  assert.equal(gateModel(), "jev-1.14.0");
+  results.push({ answers: { topic: {} }, meta: { model: "" } });
+  assert.equal(gateModel(), "jev-latest");
+});
+
 test("slice report shows missing slices and per-slice measured values with targets", () => {
   const render = new Function("h", "pct", "CHECK_BADGE", `${body("sliceCheckReport")}; return sliceCheckReport;`)(
     h,
@@ -200,7 +211,8 @@ test("upgrade sides keep unevaluable slice details visible even without overall 
     () => "",
     () => "targets",
   );
-  const side = { model: "jev-1.14.0", answered_by: [], rows: 0 };
+  const current = { model: "jev-1.14.0", answered_by: ["jev-1.14.0"], rows: 2 };
+  const candidate = { model: "jev-1.15.0", answered_by: [], rows: 2, unreported_model_rows: 2 };
   const judged = {
     status: "error",
     targets: {},
@@ -213,17 +225,22 @@ test("upgrade sides keep unevaluable slice details visible even without overall 
     {
       verdict: "error",
       check: { gates: { topic: 0.8 }, min_accuracy: 0.9 },
-      sides: { current: side, candidate: side },
+      sides: { current, candidate },
       current: judged,
       candidate: { ...judged, targets: { accuracy: {} }, accuracy: 1, coverage: 1 },
       retuned: {},
       paired: { rows: 0 },
       changed: { questions: [], rows: [] },
       reasons: [],
+      notes: ["The candidate side has 2 answered rows without a reported version."],
       proposals: {},
     },
   );
   assert.equal((text(view).match(/channel = email/g) || []).length, 2);
   assert.equal((text(view).match(/No rows match this required slice/g) || []).length, 2);
   assert.doesNotMatch(text(view), /misses/);
+  assert.match(text(view), /asked jev-1\.14\.0, reported jev-1\.14\.0 → asked jev-1\.15\.0/);
+  assert.doesNotMatch(text(view), /reported jev-1\.15\.0/);
+  assert.match(text(view), /The candidate side has 2 answered rows without a reported version/);
+  assert.equal(find(view, "button").length, 0);
 });

@@ -144,19 +144,20 @@ def validate_check(spec: Any, questions: Any) -> dict:
     return out
 
 
-def run_notes(check: dict, asked: str, answered_by: List[str]) -> List[str]:
+def run_notes(check: dict, asked: str, answered_by: List[str], *, partial: bool = False) -> List[str]:
     """What may make a run's answers differ from the ones the check was tuned on: a version other than the one
     it was tuned on, or an alias. Notes never change a check's status. Before a run, client.pin_note says it."""
     tuned_on = check.get("tuned_on")
     if not answered_by:
         return []
     if tuned_on and answered_by != [tuned_on]:
+        prefix = "Responses that reported a version were answered by" if partial else "Answered by"
         return [
-            "Answered by %s, but these thresholds were tuned on answers from %s. To see whether the check can move "
+            "%s %s, but these thresholds were tuned on answers from %s. To see whether the check can move "
             "to the new version, and with which thresholds, use Try a new version under the dataset, or "
-            "scripts/check.py --upgrade-to." % (", ".join(answered_by), tuned_on)
+            "scripts/check.py --upgrade-to." % (prefix, ", ".join(answered_by), tuned_on)
         ]
-    if not is_versioned(asked):
+    if not partial and not is_versioned(asked):
         note = "Asks %s, an alias; this run was answered by %s." % (asked, ", ".join(answered_by))
         if asked == check["model"]:
             note += " To keep the check on that version, run the dataset in Bulk and save the check again."
@@ -377,6 +378,12 @@ def asked_model(check: dict, model: Optional[str] = None) -> str:
     return (model or "").strip() or check["model"]
 
 
+def reported_models(results: List[dict]) -> tuple[List[str], int]:
+    """Names reported by responses and the number of answered rows without a reported version."""
+    reported = [row["meta"].get("reported_model") for row in results if "answers" in row]
+    return sorted({model for model in reported if model}), sum(not is_versioned(model) for model in reported)
+
+
 def run(client: JevClient, dataset_id: str, model: Optional[str] = None, *, preview_revision: Any = None) -> dict:
     """Send every row of a saved dataset to the model and judge the dataset's check on the answers.
     model: ask this model instead of the one the check names, to see whether the gate holds on it."""
@@ -386,8 +393,11 @@ def run(client: JevClient, dataset_id: str, model: Optional[str] = None, *, prev
     done = [r for r in bulk["results"] if "answers" in r]
     latencies = [r["meta"]["latency_ms"] for r in done]
     report = evaluate(bulk["results"], check, bulk["stopped"])
-    reported_models = [r["meta"].get("reported_model") for r in done]
-    answered_by = sorted({model for model in reported_models if model})
+    answered_by, unreported = reported_models(done)
+    notes = run_notes(check, asked, [model for model in answered_by if is_versioned(model)], partial=bool(unreported))
+    if unreported:
+        rows = "row" if unreported == 1 else "rows"
+        notes.append(f"{unreported} answered {rows} without a reported version.")
     report.update(
         {
             "id": dataset_id,
@@ -395,8 +405,8 @@ def run(client: JevClient, dataset_id: str, model: Optional[str] = None, *, prev
             "check": check,
             "model": asked,
             "answered_by": answered_by,
-            "unreported_model_rows": sum(not is_versioned(model) for model in reported_models),
-            "notes": run_notes(check, asked, answered_by),
+            "unreported_model_rows": unreported,
+            "notes": notes,
             "cost_usd": bulk["cost_usd"],
             "input_tokens": bulk["input_tokens"],
             "wall_ms": bulk["wall_ms"],
