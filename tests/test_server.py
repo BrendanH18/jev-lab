@@ -572,6 +572,62 @@ class HttpTests(unittest.TestCase):
                     self.assertEqual(status, 400)
                     self.assertIn("The selected model changed", json.loads(body)["error"])
 
+    def test_saved_test_with_invalid_expectations_can_be_repaired_without_spend(self):
+        items_url = "/api/workbench/items"
+        spec = {
+            "id": "legacy",
+            "name": "Legacy",
+            "state": "Synthetic ticket",
+            "questions": {"urgent": {"type": "noul", "instructions": "Is this urgent?"}},
+            "expect": {"urgent": {"min": float("nan")}},
+        }
+
+        def post(path, data):
+            status, _, raw = self.request("POST", path, json.dumps(data), self.post_headers())
+            return status, json.loads(raw)
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(server.client, "system_one") as call,
+        ):
+            path = Path(folder) / "legacy.json"
+            original = json.dumps(spec)
+            path.write_text(original)
+            status, _, raw = self.request("GET", items_url)
+            self.assertEqual(status, 200)
+            (listed,) = json.loads(raw, parse_constant=self.fail)["items"]
+            repair = listed["expectation_repair"]
+            self.assertIn("finite number", repair["error"])
+            self.assertIn("NaN", repair["text"])
+
+            selection = {"ids": ["legacy"]}
+            status, preview = post("/api/workbench/estimate", dict(selection, kind="items"))
+            self.assertEqual((status, preview["calls"], preview["usd"]), (200, 0, 0))
+            previewed_run = dict(selection, preview_revision=preview["preview_revision"])
+            status, report = post(items_url + "/run", previewed_run)
+            self.assertEqual((status, report["failed"]), (200, 1))
+            self.assertEqual(report["runs"][0]["error"], repair["error"])
+
+            status, collision = post(items_url, dict(spec, id=None, expect={}))
+            self.assertEqual(status, 400)
+            self.assertIn("different test name", collision["error"])
+            status, invalid = post(items_url, dict(spec, expect={"urgent": {"minimum": 0.5}}))
+            self.assertEqual(status, 400)
+            self.assertIn("supported noul check", invalid["error"])
+            self.assertEqual(path.read_text(), original)
+            fixed = {"urgent": {"min": 0.5}}
+            status, saved = post(items_url, dict(spec, expect=fixed))
+            self.assertEqual(status, 200)
+            self.assertEqual(saved["item"]["expect"], fixed)
+            status, stale = post(items_url + "/run", previewed_run)
+            self.assertEqual(status, 400)
+            self.assertIn("saved tests changed after the spend preview", stale["error"])
+            status, preview = post("/api/workbench/estimate", dict(selection, kind="items"))
+            self.assertEqual((status, preview["calls"]), (200, 1))
+            self.assertNotEqual(preview["preview_revision"], previewed_run["preview_revision"])
+        call.assert_not_called()
+
     def test_dataset_bundle_routes_roundtrip_without_model_calls(self):
         from jev import workbench
 

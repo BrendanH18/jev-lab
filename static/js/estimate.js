@@ -89,7 +89,10 @@ async function confirmedPreview(api, kind, body, ask, requireRevision = false) {
       if (requireRevision) throw e;
       return ask(errorMessage(e)) ? {} : null;
     }
-    if (requireRevision && !est?.preview_revision) throw new Error("Could not confirm the saved dataset revision.");
+    if (requireRevision && !est?.preview_revision)
+      throw new Error(
+        kind === "items" ? "Could not confirm the saved tests." : "Could not confirm the saved dataset revision.",
+      );
     return needsConfirm(est) && !ask(confirmMessage(est)) ? null : est;
   } finally {
     confirming = false;

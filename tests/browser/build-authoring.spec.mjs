@@ -111,3 +111,51 @@ test("structured instruction errors block a run and inline renames keep human ex
   await page.getByRole("button", { name: "Save to data/workbench/" }).click();
   expect((await saving).postDataJSON().expect).toEqual({ billing: { min: 0.73 } });
 });
+
+test("invalid bounds and a colliding test name keep the authored Build draft available", async ({ page }) => {
+  await page.goto(`${app.base}/workbench#build`);
+  const itemsUrl = `${app.base}/api/workbench/items`;
+  const seed = {
+    name: "Refund check",
+    state: "Original request",
+    questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
+    expect: { refund: { min: 0.8 } },
+  };
+  const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+  const created = await page.request.post(itemsUrl, { data: seed, headers: { "X-Jev-Token": token } });
+  expect(created.ok()).toBe(true);
+  const { item: original } = await created.json();
+
+  await restoreDraft(page, "Separate refund request");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Save as test", exact: true }).click();
+  const title = page.getByPlaceholder(/^Test name/);
+  const notes = page.getByPlaceholder("Notes (optional)");
+  const minimum = page.getByPlaceholder("min", { exact: true });
+  const save = page.getByRole("button", { name: "Save to data/workbench/" });
+  await title.fill("Refund, check!");
+  await notes.fill("Keep this draft note");
+  await minimum.fill("not a number");
+  await save.click();
+  await expect(page.getByRole("alert").filter({ hasText: "min must be a finite number" })).toBeVisible();
+  await expect(minimum).toHaveValue("not a number");
+
+  await minimum.fill("0.6");
+  await save.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Choose a different test name" })).toBeVisible();
+  await expect(title).toHaveValue("Refund, check!");
+  await expect(notes).toHaveValue("Keep this draft note");
+  await expect(minimum).toHaveValue("0.6");
+  await expect(page.getByRole("textbox", { name: "Request state" })).toHaveValue("Separate refund request");
+
+  await title.fill("Separate refund check");
+  await save.click();
+  await expect(page.getByText("Saved data/workbench/separate-refund-check.json", { exact: true })).toBeVisible();
+  const { items } = await (await page.request.get(itemsUrl)).json();
+  expect(items.find((item) => item.id === original.id)).toEqual(original);
+  expect(items.find((item) => item.id === "separate-refund-check")).toMatchObject({
+    state: "Separate refund request",
+    notes: "Keep this draft note",
+    expect: { refund: { min: 0.6 } },
+  });
+});
