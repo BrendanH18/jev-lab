@@ -5,7 +5,7 @@ let app;
 let mergedInputTokens = 50;
 let modelCalls = 0;
 test.beforeAll(async () => {
-  app = await startBrowserApp(({ questions }) => {
+  app = await startBrowserApp(({ state, questions }) => {
     modelCalls++;
     const answers = {};
     for (const [id, q] of Object.entries(questions)) {
@@ -29,10 +29,13 @@ test.beforeAll(async () => {
       } else answers[id] = { type: "noul", noul: 0 };
     }
     const merged = "shield.claimed_identity" in questions;
-    return [
-      200,
-      { model: "jev-1.14.0", answers, usage: { input_tokens: merged ? mergedInputTokens : 50, output_tokens: 12 } },
-    ];
+    const subject = state?.message?.subject;
+    if (subject === "Synthetic incomplete response") delete answers.claimed_identity;
+    const individual = subject === "Synthetic individual response";
+    if (individual) answers.credential_request.noul = 1;
+    const defaultInputTokens = merged ? mergedInputTokens : 50;
+    const inputTokens = individual ? 75 : defaultInputTokens;
+    return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: inputTokens, output_tokens: 12 } }];
   });
 });
 
@@ -130,6 +133,130 @@ test("Shield batch applies the current policy and a keyboard user can open a res
   await sender.press("Enter");
   await expect(page.locator("#message")).toBeFocused();
   await expect(page.locator("#inbox button").first()).toHaveAttribute("aria-pressed", "true");
+});
+
+async function useSyntheticShieldInbox(page, subjects) {
+  const inbox = subjects.map((subject, i) => ({
+    id: `synthetic-${i}`,
+    from_name: `Sender ${i + 1}`,
+    from_email: "sender@harbor.example",
+    subject,
+    body: "Hello",
+    label: { shield: "safe" },
+  }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ json: { inbox } }));
+}
+
+test("Shield batch keeps good rows when a model HTTP 200 omits a required answer", async ({ page }) => {
+  await useSyntheticShieldInbox(page, ["Synthetic incomplete response", "Synthetic initial response"]);
+  await page.goto(`${app.base}/shield`);
+  await expect(page.locator("#result-panel .verdict")).toBeVisible();
+  const completed = page.waitForResponse("**/api/shield/batch");
+  await page.getByRole("button", { name: /Scan whole inbox/ }).click();
+  const response = await completed;
+  expect(response.status()).toBe(200);
+  const batch = await response.json();
+  expect(batch).toMatchObject({
+    completed: 1,
+    stopped: null,
+    total_input_tokens: 100,
+    results: [
+      {
+        id: "synthetic-0",
+        error: expect.stringContaining("claimed_identity"),
+        status: 502,
+        meta: { input_tokens: 50 },
+      },
+      { id: "synthetic-1", verdict: { level: "safe" } },
+    ],
+  });
+  const rows = page.locator("#batch-panel tbody tr");
+  await expect(rows.nth(0)).toContainText("Failed");
+  await expect(rows.nth(0).getByRole("cell").last()).toHaveText("50");
+  await expect(rows.nth(1)).toContainText("Safe");
+});
+
+test("Shield keeps the previous screening when a batch retry fails for that message", async ({ page }) => {
+  await useSyntheticShieldInbox(page, ["Synthetic new response", "Synthetic initial response"]);
+  await page.goto(`${app.base}/shield`);
+  const detail = page.locator("#result-panel");
+  await expect(detail.locator(".verdict")).toContainText("Safe");
+  await page.route(
+    "**/api/shield/batch",
+    async (route) => {
+      const response = await route.fetch();
+      const batch = await response.json();
+      batch.results[1] = { id: "synthetic-1", error: "Temporary model failure", status: 503 };
+      batch.completed = 1;
+      batch.total_input_tokens = batch.results[0].meta.input_tokens;
+      batch.total_cost_usd = batch.results[0].meta.cost_usd;
+      await route.fulfill({ response, json: batch });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: /Scan whole inbox/ }).click();
+  const failed = page.locator("#batch-panel tbody tr").nth(1);
+  await expect(failed).toContainText("Temporary model failure");
+  await expect(failed).toContainText("Failed");
+  await expect(detail.locator(".verdict")).toContainText("Safe");
+  await expect(detail).toContainText("Showing the previous screening");
+  await page.locator("#inbox button").first().click();
+  await failed.getByRole("button").press("Enter");
+  await expect(page.locator("#message")).toBeFocused();
+  await expect(detail).toContainText("Showing the previous screening");
+  await page.getByRole("button", { name: "Re-screen" }).click();
+  await expect(detail.locator(".verdict")).toContainText("Safe");
+  await expect(detail).not.toContainText("Showing the previous screening");
+  await expect(failed).toContainText("Temporary model failure");
+});
+
+test("Shield recomputes the batch report from its own answers after an individual re-screen", async ({ page }) => {
+  await useSyntheticShieldInbox(page, ["Synthetic first response", "Synthetic initial response"]);
+  await page.goto(`${app.base}/shield`);
+  const detail = page.locator("#result-panel");
+  await expect(detail.locator(".verdict")).toContainText("Safe");
+  const report = page.locator("#batch-panel");
+  const row = report.locator("tbody tr").nth(1);
+  const sender = row.getByRole("button");
+  const totalTokens = report.locator(".stat").filter({ hasText: "tokens" }).locator("b");
+  await page.getByRole("button", { name: /Scan whole inbox/ }).click();
+  await expect(row.locator("td").last()).toHaveText("50");
+  await expect(totalTokens).toHaveText("100");
+
+  await page.route(
+    "**/api/shield",
+    async (route) => {
+      const body = route.request().postDataJSON();
+      const response = await route.fetch({
+        postData: { ...body, message: { ...body.message, subject: "Synthetic individual response" } },
+      });
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Re-screen" }).click();
+  await expect(detail.locator(".verdict")).toContainText("Quarantined");
+
+  const rescore = Promise.withResolvers();
+  await page.route("**/api/shield/rescore", async (route) => {
+    await rescore.promise;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("slider", { name: "Review at risk ≥" }).press("Home");
+    await expect(row).toContainText("Awaiting current policy");
+    await sender.focus();
+  } finally {
+    rescore.resolve();
+  }
+  await expect(detail).toContainText("0 Jev calls");
+  await expect(row.locator("td").nth(1)).toHaveText("Review");
+  await expect(row.locator("td").last()).toHaveText("50");
+  await expect(totalTokens).toHaveText("100");
+  await expect(sender).toBeFocused();
+  await sender.press("Enter");
+  await expect(page.locator("#message")).toBeFocused();
+  await expect(detail.locator(".verdict")).toContainText("Quarantined");
 });
 
 test("Autopilot retries a failed step and updates the pending review count", async ({ page }) => {
