@@ -592,7 +592,8 @@ loses them; the page asks before it does. **Datasets**, on the Bulk tab, saves t
 3. Select **Save rows and labels**.
 
 The dataset is written to `data/workbench/datasets/<id>.json`, where the ID comes from the name. A
-dataset with the same name is replaced, after a confirmation. When you have chosen labels in the
+dataset with the same name is replaced after a confirmation. The preview warns when changing the
+held-out inputs will reset their scoring history. When you have chosen labels in the
 results table since the run, saving or running again first puts them in the rows, as **Keep labels
 in rows** does. If you edited the rows box after the run, those labels no longer line up with its
 rows, so the page asks whether to go on without them; **Keep labels in rows** asks before it
@@ -678,20 +679,21 @@ has unsaved rows. If the dataset file changed after the preview, the restore is 
 
 A restore brings back the revision's rows, labels, questions, rules, its own check (when the check still
 fits the revision's questions) and its labeling guidelines (any for a question the revision lacks are dropped and
-reported). Test-split looks only accumulate: looks recorded after the revision are kept,
-so a restore never hides how often held-out rows were scored. The file a restore replaces becomes a revision
-itself, so a restore can be undone the same way. Deleting a dataset keeps its history: open **Deleted
-datasets with kept history** under the dataset list to restore it, which recreates the file.
+reported). Looks recorded after the revision are recovered from readable files for that split. A
+warning appears when the complete scoring history cannot be verified. A restore keeps the file it replaces as
+a revision. You can undo the restore when that file was valid. Open **Recover deleted or damaged
+datasets** under the dataset list to restore a kept revision when the current file is missing or invalid.
+A restore copies a damaged file into history byte for byte before replacing it.
 
 **Hide revisions identical to the current file** narrows the history list and shows how many
-revisions remain. Hiding a matching revision also clears its restore preview. Search deleted
-datasets by name or ID to find a kept history; filtering does not discard an open restore preview.
+revisions remain. Hiding a matching revision also clears its restore preview. Search recoverable
+datasets by name or ID to find a kept history. An open restore preview stays available when filtered.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
 | `POST /api/workbench/datasets/history` | `id` | `exists`, `keep`, `revisions`: `revision`, `at`, `name`, `saved_at`, `rows`, `labeled`, `test_rows`, `questions` (IDs), `checks`, `current` |
-| `GET /api/workbench/datasets/history/deleted` | | `datasets`: `id`, `name`, `revisions`, `latest` for datasets whose file is gone |
-| `POST /api/workbench/datasets/history/preview` | `id`, `revision` | the replacement-preview summary, with `revision` (the current file's token) and `restoring` |
+| `GET /api/workbench/datasets/history/deleted` | | `datasets` for deleted files and `damaged` for invalid files, each with `id`, `name`, `revisions`, `latest` |
+| `POST /api/workbench/datasets/history/preview` | `id`, `revision` | the replacement-preview summary, with `revision` (the current file's token), `restoring`, and a warning when the current file is damaged |
 | `POST /api/workbench/datasets/history/restore` | `id`, `revision`, `preview_revision` | `dataset`: saved summary; `check_dropped` when the revision's check no longer fits |
 
 #### Share a dataset with its pictures

@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -147,7 +148,7 @@ class HistoryTests(unittest.TestCase):
         workbench.save_dataset(self.spec(notes="keep me"))
         workbench.delete_dataset("tickets")
         self.assertEqual([d["id"] for d in workbench.list_datasets()], [])
-        self.assertEqual([d["id"] for d in history.deleted()], ["tickets"])
+        self.assertEqual([d["id"] for d in history.recovery_list()["datasets"]], ["tickets"])
         [entry] = history.revisions("tickets")["revisions"]
         self.assertFalse(history.revisions("tickets")["exists"])
         report = history.preview("tickets", entry["revision"])
@@ -156,7 +157,7 @@ class HistoryTests(unittest.TestCase):
         restored = history.restore("tickets", entry["revision"], report["revision"])
         self.assertEqual(restored["notes"], "keep me")
         self.assertEqual(workbench.load_dataset("tickets")["rows"], rows())
-        self.assertEqual(history.deleted(), [])
+        self.assertEqual(history.recovery_list(), {"datasets": [], "damaged": []})
 
     def test_restore_is_undoable_and_brings_back_the_revisions_check(self):
         workbench.save_dataset(self.spec())
@@ -220,6 +221,69 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkbenchError, "Preview the restore again"):
             history.restore("tickets", target, None)
         self.assertEqual((self.current(), self.kept()), (before, kept))
+
+    def test_restore_recovers_a_damaged_current_file_and_keeps_its_bytes(self):
+        original = rows()
+        original[0]["_test"] = True
+        workbench.save_dataset(self.spec(original, notes="recover this revision"))
+        workbench.save_dataset(self.spec(original, notes="later version"))
+        [target] = self.kept()
+        path = workbench._dataset_path("tickets")
+
+        depth = sys.getrecursionlimit() + 10
+        damaged = {
+            "invalid JSON": b'{"private-input":',
+            "no rows list": b'{"rows": "secret-label"}',
+            "unusable current check": json.dumps({"check": dict(CHECK, min_accuracy=10**400)}).encode(),
+            "JSON nesting exceeds parser limit": b"[" * depth + b"0" + b"]" * depth,
+        }
+        for case, broken in damaged.items():
+            with self.subTest(case=case):
+                path.write_bytes(broken)
+                self.assertEqual(workbench.list_datasets(), [])
+                recovery = history.recovery_list()
+                self.assertEqual(recovery["datasets"], [])
+                self.assertEqual([entry["id"] for entry in recovery["damaged"]], ["tickets"])
+                report = history.preview("tickets", target)
+                self.assertTrue(report["exists"])
+                self.assertIn("damaged", report["current_warning"])
+                self.assertIn("scoring history", report["history_warning"])
+                self.assertEqual(report["rows"], {"after": len(original)})
+                self.assertEqual(report["test"], {"after": 1})
+                self.assertNotIn("private-input", json.dumps(report))
+                self.assertNotIn("secret-label", json.dumps(report))
+                self.assertEqual(self.current(), broken)
+
+                changed = broken + b"\n"
+                path.write_bytes(changed)
+                with self.assertRaisesRegex(WorkbenchError, "Preview the restore again"):
+                    history.restore("tickets", target, report["revision"])
+                self.assertEqual(self.current(), changed)
+
+                report = history.preview("tickets", target)
+                history.restore("tickets", target, report["revision"])
+                self.assertEqual(workbench.load_dataset("tickets")["notes"], "recover this revision")
+                self.assertEqual(history._revision_path("tickets", self.kept()[-1]).read_bytes(), changed)
+                self.assertIn("error", history.revisions("tickets")["revisions"][0])
+                self.assertEqual(history.recovery_list(), {"datasets": [], "damaged": []})
+
+    def test_recovery_catalog_keeps_other_results_when_a_current_file_cannot_be_read(self):
+        workbench.save_dataset(self.spec())
+        workbench.save_dataset(self.spec(notes="later version"))
+        workbench.save_dataset(dict(self.spec(), name="Deleted"))
+        workbench.delete_dataset("deleted")
+        blocked = workbench._dataset_path("tickets")
+        read_bytes = Path.read_bytes
+
+        def read_with_permissions(path):
+            if path == blocked:
+                raise PermissionError("cannot read current file")
+            return read_bytes(path)
+
+        with patch.object(Path, "read_bytes", read_with_permissions):
+            recovery = history.recovery_list()
+        self.assertEqual([entry["id"] for entry in recovery["datasets"]], ["deleted"])
+        self.assertEqual(recovery["damaged"], [])
 
     def test_restore_reports_a_malformed_revision_check_before_removing_it(self):
         dataset = workbench.save_dataset(self.spec())

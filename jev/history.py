@@ -95,7 +95,7 @@ def _read(dataset_id: str, revision: Any) -> dict:
         dataset = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise WorkbenchError("Revision %s of %r is no longer kept. Refresh the history." % (revision, dataset_id))
-    except ValueError:
+    except (ValueError, RecursionError):
         raise WorkbenchError("Revision %s of %r is not valid JSON" % (revision, dataset_id))
     except OSError as err:
         raise WorkbenchError("Revision %s of %r could not be read" % (revision, dataset_id)) from err
@@ -111,11 +111,9 @@ def _entry(dataset_id: str, path: Path, current: Optional[bytes]) -> dict:
     data = path.read_bytes()
     out = {"revision": path.stem, "at": at, "current": data == current}
     try:
-        dataset = json.loads(data.decode("utf-8"))
+        dataset = workbench._decode_dataset(data, dataset_id)
         rows = dataset["rows"]
-        if not isinstance(rows, list):
-            raise TypeError
-        summary = workbench.dataset_summary(dict(dataset, id=dataset_id))
+        summary = workbench.dataset_summary(dataset)
         questions = dataset.get("questions")
         out.update(
             name=dataset.get("name"),
@@ -146,28 +144,49 @@ def revisions(dataset_id: str) -> dict:
     }
 
 
+def _current(dataset_id: str) -> tuple[dict, str]:
+    """Read the file and its token from the same bytes. An unreadable dataset still has a token."""
+    try:
+        data = workbench._dataset_path(dataset_id).read_bytes()
+    except FileNotFoundError:
+        return {}, "missing"
+    token = hashlib.sha256(data).hexdigest()
+    try:
+        return workbench._decode_dataset(data, dataset_id), token
+    except WorkbenchError:
+        return {}, token
+
+
 @workbench.dataset_update()
-def deleted() -> List[dict]:
-    """Datasets whose file is gone but whose history is kept, so a delete can be undone."""
-    out = []
+def recovery_list() -> dict[str, List[dict]]:
+    """List deleted and damaged datasets with kept revisions."""
+    out: dict[str, List[dict]] = {"datasets": [], "damaged": []}
     if not history_dir().is_dir():
         return out
     for folder in sorted(history_dir().iterdir()):
         if not folder.is_dir() or not re.fullmatch(r"[a-z0-9-]{1,60}", folder.name):
             continue
-        if workbench._dataset_path(folder.name).exists():
-            continue
         kept = _revisions(folder.name)
-        if kept:
+        if not kept:
+            continue
+        try:
+            current, token = _current(folder.name)
+            if current:
+                continue
             newest = _entry(folder.name, kept[-1], None)
-            out.append({"id": folder.name, "name": newest.get("name"), "revisions": len(kept), "latest": newest["at"]})
+        except OSError:
+            continue
+        entries = out["datasets" if token == "missing" else "damaged"]
+        entries.append({"id": folder.name, "name": newest.get("name"), "revisions": len(kept), "latest": newest["at"]})
     return out
 
 
 NOTES = ("check_dropped", "guidelines_dropped", "history_warning")  # returned, never written to the file
 
 
-def _recover_test(dataset_id: str, revision: str, raw: dict, prior: dict, candidate: dict) -> None:
+def _recover_test(
+    dataset_id: str, revision: str, raw: dict, prior: dict, candidate: dict, *, current_damaged: bool
+) -> None:
     """Recover the latest retained look window from the same split. Each score writes the complete window."""
     original = raw.get("test") if isinstance(raw.get("test"), dict) else {}
     split_id = workbench.test_split_id(original)
@@ -176,7 +195,7 @@ def _recover_test(dataset_id: str, revision: str, raw: dict, prior: dict, candid
     members = workbench.test_split_members(raw["rows"]) if legacy else []
     revisions = _revisions(dataset_id)
     latest = []
-    unreadable = not isinstance(raw.get("test"), dict)
+    unreadable = current_damaged or not isinstance(raw.get("test"), dict)
 
     def read(path: Path) -> dict:
         nonlocal unreadable
@@ -263,12 +282,9 @@ def _candidate(dataset_id: str, revision: Any) -> tuple:
         same = False
     if not same:
         raise WorkbenchError("Revision %s is named for a different dataset than %r" % (revision, dataset_id))
-    candidate = workbench.prepare_dataset(spec)  # the same validation as saving or previewing a replacement
-    token = dataset_changes._revision(dataset_id)
-    prior = workbench.load_dataset(dataset_id) if token != "missing" else {}
+    candidate = workbench.prepare_dataset(spec, inherit_current=False)
+    prior, token = _current(dataset_id)
     # The revision's own check comes back, not the current file's, when it still fits the revision's questions.
-    candidate.pop("check", None)
-    candidate.pop("check_dropped", None)
     if raw.get("check") is not None:
         try:
             candidate["check"] = checks.validate_check(raw["check"], candidate.get("questions"))
@@ -277,15 +293,13 @@ def _candidate(dataset_id: str, revision: Any) -> tuple:
         except WorkbenchError as err:
             candidate["check_dropped"] = str(err)
     # Likewise the revision's own labeling guidelines, kept where they still fit the revision's questions.
-    candidate.pop("guidelines", None)
-    candidate.pop("guidelines_dropped", None)
     guides, guides_dropped = guidelines.reconcile(raw.get("guidelines"), candidate.get("questions"))
     if guides:
         candidate["guidelines"] = guides
     if guides_dropped:
         candidate["guidelines_dropped"] = guides_dropped
     if "test" in candidate:
-        _recover_test(dataset_id, revision, raw, prior, candidate)
+        _recover_test(dataset_id, revision, raw, prior, candidate, current_damaged=token != "missing" and not prior)
     if (
         len(workbench._dataset_text({k: v for k, v in candidate.items() if k not in NOTES}))
         > workbench.MAX_DATASET_CHARS
@@ -300,7 +314,18 @@ def _candidate(dataset_id: str, revision: Any) -> tuple:
 def preview(dataset_id: str, revision: Any) -> dict:
     """What restoring `revision` would change, as a replacement preview reports it. Makes no writes."""
     prior, token, candidate = _candidate(dataset_id, revision)
-    report = dict(dataset_changes.summarize(prior, candidate, token), restoring=revision)
+    if token != "missing" and not prior:
+        report = {
+            "id": dataset_id,
+            "exists": True,
+            "revision": token,
+            "current_warning": "The current dataset file is damaged. Its contents are unavailable for comparison.",
+            "rows": {"after": len(candidate["rows"])},
+            "test": {"after": sum(workbench.row_test(row) for row in candidate["rows"])},
+        }
+    else:
+        report = dataset_changes.summarize(prior, candidate, token)
+    report["restoring"] = revision
     if "history_warning" in candidate:
         report["history_warning"] = candidate["history_warning"]
     return report
@@ -311,7 +336,9 @@ def restore(dataset_id: str, revision: Any, preview_revision: Any) -> dict:
     """Restore `revision` when the dataset file still matches the preview; the replaced file is kept as a revision."""
     if not isinstance(preview_revision, str) or preview_revision != dataset_changes._revision(dataset_id):
         raise WorkbenchError("The saved dataset changed after preview. Preview the restore again.")
-    _prior, _token, candidate = _candidate(dataset_id, revision)
+    _prior, token, candidate = _candidate(dataset_id, revision)
+    if token != preview_revision:
+        raise WorkbenchError("The saved dataset changed after preview. Preview the restore again.")
     notes = {k: candidate.pop(k) for k in NOTES if k in candidate}
     workbench.write_dataset(candidate)
     return dict(candidate, **notes)

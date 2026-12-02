@@ -19,7 +19,7 @@ import threading
 import time
 from collections import defaultdict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional
@@ -219,6 +219,21 @@ def images_dir() -> Path:
     return WORKBENCH_DIR / "images"
 
 
+def _write_atomic(path: Path, data: str | bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name("%s.%s.partial" % (path.name, secrets.token_hex(8)))
+    try:
+        if isinstance(data, str):
+            partial.write_text(data)
+        else:
+            partial.write_bytes(data)
+        partial.replace(path)
+    except BaseException:
+        with suppress(OSError):
+            partial.unlink(missing_ok=True)
+        raise
+
+
 def _store_images(state: Any, questions: Dict[str, dict], specs: Any) -> Dict[str, dict]:
     """Keep samples by name; write uploads to images/<hash>.<format> so the JSON stays small."""
     stored = {}
@@ -227,10 +242,13 @@ def _store_images(state: Any, questions: Dict[str, dict], specs: Any) -> Dict[st
             stored[ref] = {"sample": entry["sample"]}
             continue
         name = "%s.%s" % (entry["sha"], entry["format"])
-        images_dir().mkdir(parents=True, exist_ok=True)
         path = images_dir() / name
-        if not path.exists():
-            path.write_bytes(entry["data"])
+        try:
+            existing = path.read_bytes()
+        except FileNotFoundError:
+            existing = None
+        if existing != entry["data"]:
+            _write_atomic(path, entry["data"])
         stored[ref] = {"file": name}
     return stored
 
@@ -284,8 +302,8 @@ def save_item(spec: dict) -> dict:
     if stored:
         item["images"] = stored
     path = _path(item["id"])
-    WORKBENCH_DIR.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(item, indent=2, ensure_ascii=False) + "\n")
+    text = json.dumps(item, indent=2, ensure_ascii=False) + "\n"
+    _write_atomic(path, text)
     return item
 
 
@@ -536,7 +554,7 @@ def _prior(dataset_id: str, key: str) -> Any:
     """The object saved under `key` in the dataset file this save replaces, or None."""
     try:
         value = json.loads(_dataset_path(dataset_id).read_text(encoding="utf-8")).get(key)
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
 
@@ -559,14 +577,15 @@ def _prior_check(dataset_id: str) -> Any:
     return _prior(dataset_id, "check")
 
 
-def prepare_dataset(spec: dict) -> dict:
+def prepare_dataset(spec: dict, *, inherit_current: bool = True) -> dict:
     """Validate a prospective dataset without writing it.
 
     A check saved in the file it replaces (jev/checks.py) is kept while it still fits the questions saved
     now, so adding rows or labels keeps it. Otherwise it is dropped and the returned dataset says why under
     "check_dropped" (not written to the file). Labeling guidelines (jev/guidelines.py) given in `spec` replace the
     saved ones; otherwise the saved ones are kept where they still fit the questions, and any dropped are listed
-    under "guidelines_dropped" (not written to the file either)."""
+    under "guidelines_dropped" (not written to the file either). A revision restore sets `inherit_current` to False
+    and recovers that revision's check, guidelines, and test history separately."""
     from . import checks, guidelines  # both import this module
 
     name = str(spec.get("name") or "").strip()[:120]
@@ -591,7 +610,7 @@ def prepare_dataset(spec: dict) -> dict:
             raise WorkbenchError(str(err)) from err
         if parsed:
             dataset["rules"] = spec["rules"].strip()
-    prior = _prior_check(dataset["id"])
+    prior = _prior_check(dataset["id"]) if inherit_current else None
     dropped = None
     if prior is not None:
         try:
@@ -603,16 +622,20 @@ def prepare_dataset(spec: dict) -> dict:
     if spec.get("guidelines") is not None:  # human-only: never part of a request, a check, or a gate
         guides, guides_dropped = guidelines.validate(spec["guidelines"], dataset.get("questions")), []
     else:
-        guides, guides_dropped = guidelines.reconcile(_prior(dataset["id"], "guidelines"), dataset.get("questions"))
+        saved_guides = _prior(dataset["id"], "guidelines") if inherit_current else None
+        guides, guides_dropped = guidelines.reconcile(saved_guides, dataset.get("questions"))
     if guides:
         dataset["guidelines"] = guides
     dataset["rows"] = validate_rows(spec.get("rows"))
     if members := test_split_members(dataset["rows"]):
-        try:
-            previous = load_dataset(dataset["id"])
-            prior = previous.get("test") if test_split_members(previous["rows"]) == members else None
-        except (WorkbenchError, OSError):
-            prior = None
+        prior = None
+        if inherit_current:
+            try:
+                previous = load_dataset(dataset["id"])
+                if test_split_members(previous["rows"]) == members:
+                    prior = previous.get("test")
+            except (WorkbenchError, OSError):
+                pass
         if not isinstance(prior, dict):
             prior = {}
         dataset["test"] = {
@@ -645,28 +668,29 @@ def list_datasets() -> List[dict]:
     if datasets_dir().exists():
         for path in sorted(datasets_dir().glob("*.json")):
             try:
-                dataset = json.loads(path.read_text(encoding="utf-8"))
-            except ValueError:
+                dataset = _decode_dataset(path.read_bytes(), path.stem)
+                out.append(dataset_summary(dataset))
+            except (WorkbenchError, OSError, TypeError, AttributeError):  # skip damaged or inaccessible files
                 continue
-            if isinstance(dataset, dict) and isinstance(dataset.get("rows"), list):
-                try:
-                    out.append(dataset_summary(dict(dataset, id=path.stem)))
-                except (TypeError, AttributeError):  # a hand-edited file with odd fields; skip it, keep the list
-                    continue
     return out
 
 
-def load_dataset(dataset_id: str) -> dict:
-    path = _dataset_path(dataset_id)  # outside the try: WorkbenchError is a ValueError
+def _decode_dataset(data: bytes, dataset_id: str) -> dict:
     try:
-        dataset = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise WorkbenchError("No saved dataset %r" % dataset_id)
-    except ValueError:
+        dataset = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
         raise WorkbenchError("data/workbench/datasets/%s.json is not valid JSON" % dataset_id)
     if not isinstance(dataset, dict) or not isinstance(dataset.get("rows"), list):
         raise WorkbenchError("data/workbench/datasets/%s.json has no rows list" % dataset_id)
     return dict(dataset, id=dataset_id)
+
+
+def load_dataset(dataset_id: str) -> dict:
+    try:
+        data = _dataset_path(dataset_id).read_bytes()
+    except FileNotFoundError:
+        raise WorkbenchError("No saved dataset %r" % dataset_id)
+    return _decode_dataset(data, dataset_id)
 
 
 @dataset_update()

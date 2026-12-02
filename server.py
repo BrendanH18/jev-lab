@@ -921,7 +921,7 @@ def api_wb_dataset_history(body):
 
 
 def api_wb_dataset_history_deleted(_body):
-    return {"datasets": history.deleted()}
+    return history.recovery_list()
 
 
 def api_wb_dataset_history_preview(body):

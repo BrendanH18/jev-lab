@@ -35,6 +35,14 @@ export function restoreMessage(report, entry) {
   const rows = report.rows,
     labels = report.labels,
     test = report.test;
+  if (report.current_warning) {
+    return (
+      `Restore “${report.id}” to the revision from ${revisionTime(entry?.at)}?\n\n` +
+      `${report.current_warning}\nThe revision has ${plural(rows.after, "row")}, ${test.after} held out.\n` +
+      (report.history_warning ? `${report.history_warning}\n` : "") +
+      "\nHistory keeps the damaged file’s original bytes. The editor then reloads the restored dataset. No model calls."
+    );
+  }
   return (
     `Restore “${report.id}” to the revision from ${revisionTime(entry?.at)}?\n\n` +
     (report.exists ? "" : "The dataset file is deleted; restoring recreates it.\n") +
@@ -76,7 +84,8 @@ export function createHistory(deps) {
     gone.busy = true;
     deps.render();
     try {
-      gone.list = (await deps.api("/api/workbench/datasets/history/deleted")).datasets;
+      const { datasets, damaged = [] } = await deps.api("/api/workbench/datasets/history/deleted");
+      gone.list = [...datasets, ...damaged.map((entry) => ({ ...entry, damaged: true }))];
     } catch (e) {
       deps.handleError(e);
     }
@@ -266,8 +275,8 @@ export function createHistory(deps) {
       class: "input",
       type: "search",
       value: gone.query,
-      "aria-label": "Search deleted datasets",
-      placeholder: "Search deleted datasets by name or id",
+      "aria-label": "Search datasets to recover",
+      placeholder: "Search by dataset name or ID",
       oninput: (event) => {
         gone.query = event.target.value;
         const matches = new Set(
@@ -278,7 +287,7 @@ export function createHistory(deps) {
           row.style.display = matches.has(row.dataset.deletedDataset) ? "" : "none";
         });
         section.querySelector("[data-deleted-count]").textContent =
-          `${matches.size} of ${gone.list?.length || 0} deleted datasets shown`;
+          `${matches.size} of ${gone.list?.length || 0} datasets shown`;
         section.querySelector("[data-deleted-empty]").hidden = !gone.list?.length || !!matches.size;
       },
     });
@@ -292,25 +301,25 @@ export function createHistory(deps) {
           if (gone.open) refreshDeleted();
         },
       },
-      h("summary", { class: "faint", style: { fontSize: "12.5px" } }, "Deleted datasets with kept history"),
+      h("summary", { class: "faint", style: { fontSize: "12.5px" } }, "Recover deleted or damaged datasets"),
       h("button", { class: "btn sm ghost", disabled: gone.busy, onclick: refreshDeleted }, "Refresh"),
       search,
       h(
         "span",
         { class: "faint", "data-deleted-count": "", "aria-live": "polite" },
-        `${shown.length} of ${gone.list?.length || 0} deleted datasets shown`,
+        `${shown.length} of ${gone.list?.length || 0} datasets shown`,
       ),
       h(
         "p",
         { class: "faint", "data-deleted-empty": "", hidden: !gone.list?.length || !!shown.length },
-        "No deleted datasets match. Clear the search to show all kept histories.",
+        "No datasets match. Clear the search to show all kept histories.",
       ),
       gone.busy && !gone.list ? h("p", { class: "faint" }, "Reading history…") : null,
       gone.list && !gone.list.length
         ? h(
             "p",
             { class: "faint", style: { fontSize: "12.5px" } },
-            "None. Deleting a dataset keeps its history here so the delete can be undone.",
+            "No deleted or damaged datasets with kept revisions.",
           )
         : null,
       (gone.list || []).map((x) =>
@@ -329,7 +338,7 @@ export function createHistory(deps) {
               { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
               h("b", {}, x.name || x.id),
               h("code", { class: "faint" }, x.id),
-              h("span", { class: "badge warning" }, "deleted"),
+              h("span", { class: "badge warning" }, x.damaged ? "damaged" : "deleted"),
             ),
             h(
               "span",
