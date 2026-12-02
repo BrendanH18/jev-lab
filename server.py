@@ -547,10 +547,8 @@ def api_find_sample(_body):
 
 
 def api_find(body):
-    text = body.get("text")
-    if text in (None, ""):
-        text = find.load_sample()
-    elif not isinstance(text, str):
+    text = body["text"] if "text" in body else find.load_sample()
+    if not isinstance(text, str):
         raise BadRequest("Document text must be a string.")
     queries = body.get("queries", [])
     if isinstance(queries, str):

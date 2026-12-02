@@ -89,6 +89,7 @@ class HttpTests(unittest.TestCase):
         client = FakeClient()
         with patch.object(server, "client", client):
             for payload in (
+                {"text": None, "queries": "Hours?"},
                 {"text": ["Hours: 8–5"], "queries": "Hours?"},
                 {"queries": 42},
                 {"queries": {"Hours?": True}},
@@ -102,6 +103,21 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(status, 200, raw)
             self.assertEqual(json.loads(raw)["results"][0]["query"], "Hours?")
             self.assertEqual(len(client.calls), 1)
+            self.assertEqual(
+                client.calls[0][0]["document"],
+                server.find.tagged_document(server.find.split_lines(server.find.load_sample())),
+            )
+
+    def test_find_rejects_an_explicitly_blank_document_without_model_calls(self):
+        client = FakeClient()
+        with patch.object(server, "client", client):
+            for text in ("", " \t\r\n\u0085\u2028\u2003\x1f"):
+                with self.subTest(text=text):
+                    payload = {"text": text, "queries": ["Hours?"]}
+                    status, _, raw = self.request("POST", "/api/find", json.dumps(payload), self.post_headers())
+                    self.assertEqual(status, 400)
+                    self.assertEqual(json.loads(raw)["error"], "Need a document and at least one query.")
+            self.assertEqual(len(client.calls), 0)
 
     def test_play_rejects_composite_seeds_and_nontext_turns_without_spending(self):
         client = FakeClient()
