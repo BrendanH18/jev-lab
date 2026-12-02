@@ -11,13 +11,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx2
+from typesafe_sdk import TypeSafeClient
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import check as check_script  # noqa: E402
-from helpers import FakeClient  # noqa: E402
+from helpers import FakeClient, fake_answers  # noqa: E402
 from jev import checks, workbench  # noqa: E402
-from jev.client import JevError  # noqa: E402
+from jev.client import JevClient, JevError  # noqa: E402
+from jev.config import Settings  # noqa: E402
 
 Q = {
     "dept": {"type": "choice", "instructions": "Which team?", "criteria": {"billing": "money", "tech": None}},
@@ -480,6 +484,7 @@ class ScriptTests(Temp):
 
     def configured(self, probs=None):
         client = self.client(probs)
+        client.model = "jev-1.13.0"
         client.configured, client.backend = True, "fake"
         client.guard = SimpleNamespace(
             snapshot=lambda: {"live_calls": len(client.calls), "input_tokens": 6000, "spent_usd": 0.01}
@@ -568,6 +573,9 @@ class ScriptTests(Temp):
                 "invalid_labels": 0,
                 "labeled": 5,
                 "automated": 4,
+                "model": "jev-1.13.0",
+                "answered_by": ["jev-1.13.0"],
+                "unreported_model_rows": 0,
                 "targets": {
                     "accuracy": {"ok": True, "value": 1.0, "target": 0.9, "bound": "estimate"},
                     "coverage": {"ok": True, "value": 0.8, "target": 0.5},
@@ -595,10 +603,59 @@ class ScriptTests(Temp):
             out.splitlines(),
             [
                 "::error title=Jev Workbench check::refunds: FAIL · accuracy 75.0%25 (target 90.0%25)"
-                " · coverage 80.0%25 (target 50.0%25)",
+                " · coverage 80.0%25 (target 50.0%25) · asked jev-1.13.0 · answered by jev-1.13.0",
                 "::error title=Jev Workbench check::0 of 1 checks passed",
             ],
         )
+
+    def test_ci_reports_only_model_versions_confirmed_by_responses(self):
+        self.save(check=dict(CHECK, tuned_on="jev-1.13.0"))
+        client = JevClient(Settings(environ={"TYPESAFE_API_KEY": "sk-test"}, env_file=self.dir / ".env"))
+
+        def handle(request):
+            text = json.loads(request.content)["state"]["text"]
+            model = {"Charged twice, refund me": "jev-preview", "Unlabeled row": "jev-1.15.0"}.get(text, "jev-1.14.0")
+            return httpx2.Response(
+                200,
+                json={
+                    "model": model,
+                    "answers": fake_answers(Q, {"refund": ROWS[text][0]}),
+                    "usage": {"input_tokens": 100, "output_tokens": 4},
+                },
+            )
+
+        with TypeSafeClient(api_key="sk-test", transport=httpx2.MockTransport(handle), compression=False) as sdk:
+            client._sdk, client._sdk_key = sdk, "sk-test"
+            args = ("refunds", "--model", "jev-latest")
+            code, out = self.main(*args, "--format", "json", client=client)
+            self.assertEqual(code, 0, out)
+            [summary] = json.loads(out)["checks"]
+            self.assertEqual(summary["model"], "jev-latest")
+            self.assertEqual(summary["answered_by"], ["jev-1.14.0", "jev-1.15.0"])
+            self.assertEqual(summary["tuned_on"], "jev-1.13.0")
+            self.assertEqual(summary["unreported_model_rows"], 1)
+            code, out = self.main(*args, "--format", "github", client=client)
+            self.assertEqual(code, 0, out)
+            self.assertIn("asked jev-latest · answered by jev-1.14.0, jev-1.15.0 · tuned on jev-1.13.0", out)
+            self.assertIn("1 answered row without a reported version", out)
+            self.assertNotIn("jev-preview", out)
+
+    def test_ci_never_attributes_answers_to_the_requested_version_as_a_fallback(self):
+        self.save()
+        client = JevClient(Settings(environ={"TYPESAFE_API_KEY": "sk-test"}, env_file=self.dir / ".env"))
+
+        def response(payload):
+            p = ROWS[payload["state"]["text"]][0]
+            return {"answers": fake_answers(Q, {"refund": p})}
+
+        # The locked SDK requires `model`. Exercise the result fallback directly at the transport seam.
+        with patch.object(client, "_post_system_one", side_effect=response):
+            code, out = self.main("refunds", "--format", "json", client=client)
+            self.assertEqual(code, 0, out)
+            [summary] = json.loads(out)["checks"]
+            self.assertEqual(summary["model"], "jev-1.13.0")
+            self.assertEqual(summary["answered_by"], [])
+            self.assertEqual(summary["unreported_model_rows"], len(ROWS))
 
     def test_unwritable_detailed_report_preserves_the_check_results(self):
         self.save()

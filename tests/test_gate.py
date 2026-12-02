@@ -322,6 +322,47 @@ for (const probabilities of [null, {0: 0.2, 1: NaN, 2: 0.8}, {0: true, 1: 0, 2: 
             (decision["route"], decision["held"], decision["answers"]["is_urgent"]), ("review", ["is_urgent"], None)
         )
 
+    def test_top_probability_gate_holds_when_a_rule_answer_has_invalid_confidence(self):
+        rule = "if department = shipping then is_urgent = no"
+        gates = {"is_urgent": 0.8}
+        cases = [answers(department=1.01), answers()]
+        rows = [{"index": i, "answers": a, "labels": {"is_urgent": True}} for i, a in enumerate(cases)]
+        report = policy.evaluate(rows, gates, "top_probability", rule)
+        self.assertEqual([row["automated"] for row in report["rows"]], [False, True])
+
+        exported = gate.export(QUESTIONS, gates, "top_probability", "jev-1.14.0", rules=rule)
+        results = iter(cases)
+
+        def handle(_request):
+            return httpx2.Response(
+                200,
+                json={
+                    "model": "jev-1.14.0",
+                    "answers": next(results),
+                    "usage": {"input_tokens": 100, "output_tokens": 4},
+                },
+            )
+
+        namespace = {"__name__": "gate"}
+        exec(compile(exported["python"], "gate.py", "exec"), namespace)
+        with typesafe_sdk.TypeSafeClient(api_key="sk-test", transport=httpx2.MockTransport(handle)) as client:
+            decisions = [namespace["decide"]({"text": "hi"}, client) for _ in cases]
+        if shutil.which("node"):
+            package = self.tmp / "node_modules" / "@typesafe-ai" / "sdk"
+            package.mkdir(parents=True)
+            (package / "package.json").write_text(json.dumps({"type": "module", "main": "index.mjs"}))
+            (package / "index.mjs").write_text(FAKE_JS_SDK)
+            (self.tmp / "run.mjs").write_text(JS_RUNNER)
+            (self.tmp / "gate.mjs").write_text(exported["javascript"])
+            out = subprocess.run(
+                ["node", "run.mjs", json.dumps(cases)], capture_output=True, text=True, check=True, cwd=self.tmp
+            )
+            self.assertEqual(json.loads(out.stdout), decisions)
+        self.assertEqual([d["route"] for d in decisions], ["review", "auto"])
+        self.assertEqual([d["rules"] for d in decisions], [[rule], []])
+        self.assertEqual(decisions[0]["held"], [])
+        self.assertEqual(decisions[0]["answers"]["department"], "billing")
+
     def test_exports_use_probability_confidence_and_hold_unreadable_gated_answers(self):
         # Five options, best probability .8: (.8 - .2) / (1 - .2) = .75.
         # Three levels, best probability .6: (.6 - 1/3) / (1 - 1/3) = .4.
