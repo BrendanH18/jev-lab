@@ -508,6 +508,12 @@ async function benchmark() {
   }
 }
 
+function formatTokenDelta(delta) {
+  if (delta === 0) return "the same number of input tokens as";
+  const count = Math.abs(delta);
+  return `${num(count)} ${delta > 0 ? "more" : "fewer"} input token${count === 1 ? "" : "s"} than`;
+}
+
 function renderBench() {
   const b = S.bench;
   const modes = [
@@ -529,6 +535,12 @@ function renderBench() {
     );
   };
   const btn = $("#bench-btn");
+  const sequentialDelta = b.merged.input_tokens - b.sequential.input_tokens;
+  const parallelDelta = b.merged.input_tokens - b.parallel.input_tokens;
+  const comparison =
+    sequentialDelta === parallelDelta
+      ? `${formatTokenDelta(sequentialDelta)} the sequential pair and the parallel pair`
+      : `${formatTokenDelta(sequentialDelta)} the sequential pair and ${formatTokenDelta(parallelDelta)} the parallel pair`;
   mount(
     "#bench",
     h(
@@ -546,7 +558,7 @@ function renderBench() {
     h(
       "p",
       { class: "faint", style: { fontSize: "12px" } },
-      `The merged call sends the email once, so it saves ${num(b.sequential.input_tokens - b.merged.input_tokens)} tokens compared with two calls. Latency varies from run to run over the network, so try it a few times.`,
+      `The merged call used ${comparison}. Latency varies from run to run.`,
     ),
     btn,
   );

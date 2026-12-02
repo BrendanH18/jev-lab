@@ -73,7 +73,7 @@ from jev import (
 from jev.autopilot import Autopilot, AutopilotError, find_message
 from jev.client import JevClient, JevError, is_versioned, price_per_input_token, supports_box
 from jev.config import PROJECT_ROOT, SAMPLES_DIR, Settings
-from jev.play import Games
+from jev.play import GameNotFound, Games
 from jev.scenarios import COMMANDS, INBOX
 from jev.world import TEMPLATES, World
 
@@ -575,17 +575,12 @@ def api_play_ask(body):
         raise BadRequest("The question must be text.")
     try:
         return games.ask(str(body.get("id", "")), text, body.get("expected_turn"))
-    except KeyError:
-        raise BadRequest("Unknown game; start a new one.")
     except ValueError as err:
         raise BadRequest(str(err))
 
 
 def api_play_giveup(body):
-    try:
-        return games.give_up(str(body.get("id", "")))
-    except KeyError:
-        raise BadRequest("Unknown game; start a new one.")
+    return games.give_up(str(body.get("id", "")))
 
 
 def api_wb_examples(_body):
@@ -1342,6 +1337,8 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     raise BadRequest("Request body too large")
                 self._send(200, route(body))
+            except GameNotFound as err:
+                self._send(404, {"error": str(err), "reason": "game_missing"})
             except (
                 BadRequest,
                 AutopilotError,

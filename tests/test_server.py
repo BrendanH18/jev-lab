@@ -299,6 +299,25 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(games.get(game_id)["turns"], [])
             self.assertEqual(client.calls, [])
 
+    def test_play_reports_eviction_without_spending_or_revealing_the_secret(self):
+        client = FakeClient()
+        games = server.Games(client, words=[{"word": "owl", "category": "animal"}])
+        with patch.object(server, "games", games), patch("jev.play.MAX_GAMES", 1):
+            old = games.new()
+            status, _, raw = self.request("POST", "/api/play/new", "{}", self.post_headers())
+            self.assertEqual(status, 200, raw)
+            self.assertNotEqual(json.loads(raw)["id"], old["id"])
+            for action in ("ask", "giveup"):
+                with self.subTest(action=action):
+                    payload = json.dumps({"id": old["id"], "text": "Is it alive?", "expected_turn": 1})
+                    status, _, raw = self.request("POST", f"/api/play/{action}", payload, self.post_headers())
+                    self.assertEqual(status, 404, raw)
+                    self.assertEqual(
+                        json.loads(raw),
+                        {"error": "This game is no longer available. Start a new game.", "reason": "game_missing"},
+                    )
+            self.assertEqual(client.calls, [])
+
     def test_pages_receive_session_token_and_security_headers(self):
         for path in server.PAGES:
             with self.subTest(path=path):
@@ -898,6 +917,32 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(out["verdict"]["decision"], "approve")
         self.assertEqual(len(fake.assets), 1)
         self.assertEqual(next(iter(fake.assets.values()))["sample"], "torn-bag")
+
+    def test_claims_check_uses_the_refund_status_at_the_time_of_the_request(self):
+        order_id = "A-1041"
+        picks = {"tool": "refund_order", "refund.order": order_id, "refund.reason": "damaged"}
+        fake = FakeClient(lambda state, qs: picks)
+        with (
+            patch.multiple(server, dispatch_world=server.World(), _approved_plans={}),
+            patch.object(server.client, "system_one", fake.system_one),
+        ):
+            status, _, raw = self.request("GET", "/api/claims/setup")
+            self.assertEqual(status, 200, raw)
+            shown = next(order for order in json.loads(raw)["orders"] if order["id"] == order_id)
+            self.assertFalse(shown["refunded"])
+            command = json.dumps({"text": server.COMMANDS[0], "execute": True})
+            status, _, raw = self.request("POST", "/api/dispatch", command, self.post_headers())
+            self.assertEqual(status, 200, raw)
+            self.assertEqual(json.loads(raw)["executed"]["kind"], "refund")
+            payload = json.dumps({"order": order_id, "note": "Torn bag", "image": {"sample": "torn-bag"}})
+            status, _, raw = self.request("POST", "/api/claims/check", payload, self.post_headers())
+            self.assertEqual(status, 200, raw)
+            result = json.loads(raw)
+            del shown["id"]
+            self.assertEqual(result["facts"], dict(shown, refunded=True))
+            self.assertEqual(result["verdict"]["decision"], "reject")
+            self.assertIn("Already refunded", result["verdict"]["reasons"])
+            self.assertEqual(len(fake.calls), 2)
 
     def test_bad_photo_is_refused_without_a_model_call(self):
         payload = json.dumps({"order": "A-1041", "note": "", "image": {"data_base64": "R0lGODlhAQABAAAAACw="}})

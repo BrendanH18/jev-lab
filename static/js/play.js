@@ -1,7 +1,7 @@
 import { $, api, h, handleError, icon, initChrome, inspect, mount, ms, pct, usd } from "./common.js";
 import { installPalette } from "./palette.js";
 
-const S = { game: null, pending: "", draft: "" };
+const S = { game: null, pending: "", draft: "", unavailable: "" };
 const SUGGESTIONS = [
   "Is it alive?",
   "Is it bigger than a car?",
@@ -31,11 +31,12 @@ function normalizedQuestion(text) {
 
 function ask(text) {
   const question = normalizedQuestion(text);
-  if (!question || !S.game || S.game.over) return;
+  if (!question || !S.game || S.game.over || S.unavailable) return;
   return updateGame("ask", { id: S.game.id, text: question, expected_turn: S.game.turns.length + 1 });
 }
 
 function giveUp() {
+  if (!S.game || S.unavailable) return;
   return updateGame("giveup", { id: S.game.id });
 }
 
@@ -45,6 +46,7 @@ async function updateGame(action, payload) {
   render();
   try {
     S.game = await api(`/api/play/${action}`, payload);
+    S.unavailable = "";
     if (action !== "ask" || S.game.over || normalizedQuestion(S.draft) === payload.text) S.draft = "";
     const turn = S.game.turns.at(-1);
     $("#game-status").textContent = S.game.over
@@ -53,7 +55,10 @@ async function updateGame(action, payload) {
         ? `Turn ${turn.n}. ${turn.reply} ${S.game.turns_left} questions left.`
         : `New game. The category is ${S.game.category}.`;
   } catch (e) {
-    handleError(e);
+    if (e.status === 404 && e.reason === "game_missing") {
+      S.unavailable = e.message;
+      $("#game-status").textContent = e.message;
+    } else handleError(e);
   } finally {
     S.pending = "";
     render();
@@ -100,6 +105,24 @@ function renderTurns() {
 
 function render() {
   const g = S.game;
+  if (S.unavailable) {
+    mount(
+      "#board",
+      h(
+        "div",
+        { class: "ends" },
+        h("div", {}, S.unavailable),
+        h(
+          "button",
+          { class: "btn primary", id: "next-game", disabled: Boolean(S.pending), onclick: newGame },
+          S.pending ? "Picking a secret…" : "New game",
+        ),
+      ),
+      h("div", { class: "turns", id: "turns" }),
+    );
+    renderTurns();
+    return;
+  }
   if (!g) {
     return mount(
       "#board",
