@@ -152,7 +152,7 @@ test("save handler sends the current slice configuration with the check", async 
 test("saving a Bulk gate only pins one version reported by every answer", () => {
   const results = [{ answers: { topic: {} }, meta: { model: "jev-1.14.0" } }];
   const W = { bulk: { pin: true, runModel: "jev-latest", result: { results } } };
-  const versioned = source.match(/const VERSIONED = [^\n]+/)[0];
+  const versioned = source.match(/const\s+VERSIONED\s*=\s*\/[^\r\n]+/)[0];
   const functions = [body("tunedOn"), body("gateModel")].join("\n");
   const gateModel = new Function("W", `${versioned}\n${functions}\nreturn gateModel;`)(W);
   assert.equal(gateModel(), "jev-1.14.0");
