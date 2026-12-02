@@ -584,6 +584,20 @@ class ScriptTests(Temp):
         self.assertIn("worth labeling, new row 11 (dept=tech, refund=yes): tech 0", out)
         self.assertEqual(json.loads(out_file.read_text())["status"], "shift")
 
+    def test_output_cannot_overwrite_drift_rows(self):
+        source = Path(self.rows_file(["billing again"]))
+        original = source.read_bytes()
+        alias = self.dir / "alias.json"
+        alias.hardlink_to(source)
+        for destination in (source, alias):
+            with self.subTest(destination=destination):
+                client = self.configured()
+                code, out = self.main("--drift", str(source), "--out", str(destination), client=client)
+                self.assertEqual(code, 2, out)
+                self.assertIn("--out", out)
+                self.assertEqual(client.calls, [])
+                self.assertEqual(source.read_bytes(), original)
+
     def test_unwritable_report_preserves_the_drift_summary(self):
         same = self.rows_file(["billing again %d" % i for i in range(12)])
         for destination in (str(self.dir), ""):

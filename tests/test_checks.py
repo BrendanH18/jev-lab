@@ -690,6 +690,20 @@ class ScriptTests(Temp):
             self.assertIn("asked jev-1.13.0, reported jev-1.14.0", out)
             self.assertIn("1 answered row without a reported version", out)
 
+    def test_failed_export_preserves_previous_report(self):
+        destination = self.dir / "report.json"
+        destination.write_bytes(b"previous report")
+        before = set(self.dir.iterdir())
+
+        def interrupted_write(data, stream, **kwargs):
+            stream.write("{")
+            raise OSError("disk full")
+
+        with patch.object(json, "dump", interrupted_write):
+            self.assertFalse(check_script.write_report(str(destination), [], plain_text=False))
+        self.assertEqual(destination.read_bytes(), b"previous report")
+        self.assertEqual(set(self.dir.iterdir()), before)
+
     def test_unwritable_detailed_report_preserves_the_check_results(self):
         self.save()
         destination = self.dir / "private-report-directory"
