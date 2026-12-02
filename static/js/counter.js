@@ -11,13 +11,14 @@ const S = {
   sample: null,
   running: false,
   rev: 0,
+  replay: "ready",
   note: "",
   draft: "",
 };
 
 function reset(sample, focus = true) {
   S.rev++;
-  Object.assign(S, { transcript: [], turns: [], decisions: [], sample, note: "", draft: "" });
+  Object.assign(S, { transcript: [], turns: [], decisions: [], sample, replay: "ready", note: "", draft: "" });
   render();
   if (focus) $("#compose textarea").focus();
 }
@@ -60,19 +61,32 @@ function stopReason() {
   if (S.turns.at(-1)?.decisions.at(-1)?.action === "handoff")
     return "This chat was handed to a person. Start a new chat.";
   if (S.turns.length >= 20) return "This chat reached its 20-turn limit. Start a new chat.";
-  if (S.decisions.at(-1)?.action === "handoff")
+  if (S.replay === "ready" && S.decisions.at(-1)?.action === "handoff")
     return "The current policy hands this chat to a person. Adjust the policy or start a new chat.";
   return "";
 }
 function syncCompose() {
   const reason = stopReason();
   const stopped = S.running || Boolean(reason);
-  $("#compose textarea").disabled = stopped;
-  $("#send-turn").disabled = stopped || !S.draft.trim();
+  const sendBlocked = stopped || S.replay !== "ready";
+  const input = $("#compose textarea");
+  const moveDraftFocus = stopped && document.activeElement === input;
+  input.disabled = stopped;
+  $("#send-turn").disabled = sendBlocked || !S.draft.trim();
   const next = $("#sample-turn");
-  if (next) next.disabled = stopped;
-  $("#compose-hint").textContent =
-    reason || "Up to 20 customer turns, 2,000 characters each. Each send makes one live call.";
+  if (next) next.disabled = sendBlocked;
+  const hint = $("#compose-hint");
+  const message =
+    reason ||
+    {
+      ready: "Up to 20 customer turns, 2,000 characters each. Each send makes one live call.",
+      pending: "Checking this chat under the current policy…",
+      failed: "Policy replay failed. Retry to check whether this chat can continue.",
+    }[S.replay];
+  if (hint.textContent !== message) hint.textContent = message;
+  if (moveDraftFocus) hint.focus();
+  $("#retry-policy").hidden = S.replay !== "failed";
+  $("#retry-policy button").disabled = S.running;
 }
 function renderCompose() {
   const input = h("textarea", {
@@ -94,7 +108,12 @@ function renderCompose() {
   const next = S.sample?.turns[S.turns.length];
   mount(
     "#compose",
-    h("p", { class: "muted", id: "compose-hint" }),
+    h("p", { class: "muted", id: "compose-hint", role: "status", tabindex: -1 }),
+    h(
+      "span",
+      { id: "retry-policy", hidden: true },
+      h("button", { class: "btn sm", onclick: retryReplay }, "Retry policy replay"),
+    ),
     next
       ? h("button", { class: "btn", id: "sample-turn", onclick: () => run(next) }, `Next sample turn: ${next}`)
       : null,
@@ -110,7 +129,7 @@ function render() {
   renderResult();
 }
 async function run(text, typed = false) {
-  if (!text.trim() || S.running || stopReason()) return;
+  if (!text.trim() || S.running || S.replay !== "ready" || stopReason()) return;
   const rev = S.rev;
   S.running = true;
   render();
@@ -126,10 +145,13 @@ async function run(text, typed = false) {
     S.transcript = [...transcript, { speaker: "bot", text: r.decisions.at(-1).text }];
     S.decisions = r.decisions;
     if (typed) S.draft = "";
-    const policyChanged = rev !== S.rev;
+    const needsReplay = rev !== S.rev;
     S.rev++;
     S.note = "";
-    if (policyChanged) await decideAgain();
+    if (needsReplay) {
+      S.replay = "pending";
+      void decideAgain(S.rev);
+    }
   } catch (e) {
     handleError(e);
   } finally {
@@ -141,29 +163,45 @@ async function run(text, typed = false) {
     }
   }
 }
-async function decideAgain() {
-  const rev = S.rev;
-  if (!S.turns.length) return;
+async function decideAgain(rev) {
+  // A queued or in-flight replay belongs only to the chat and policy that scheduled it.
+  if (rev !== S.rev) return;
   try {
     const r = await api("/api/counter/decide", { turn_answers: S.turns.map((t) => t.answers), policy: S.policy });
     if (rev !== S.rev) return;
     S.decisions = r.decisions;
+    S.replay = "ready";
     S.note = `Re-decided in ${r.compute_ms} ms · no Jev call`;
     renderChat();
     renderResult();
     syncCompose();
   } catch (e) {
-    if (rev === S.rev) handleError(e);
+    if (rev !== S.rev) return;
+    S.replay = "failed";
+    syncCompose();
+    handleError(e);
   }
 }
 const redecide = debounce(decideAgain, 120);
+function policyChanged() {
+  S.rev++;
+  if (!S.turns.length) return;
+  S.replay = "pending";
+  syncCompose();
+  redecide(S.rev);
+}
+function retryReplay() {
+  S.replay = "pending";
+  $("#compose-hint").focus();
+  syncCompose();
+  void decideAgain(S.rev);
+}
 // Sets the whole policy (the Reset button) and re-decides, as moving the sliders does.
 function applyPolicy(next) {
   S.policy = { ...next };
-  S.rev++;
+  policyChanged();
   renderPolicy();
   $("#policy button").focus();
-  if (S.turns.length) redecide();
 }
 function renderPolicy() {
   const fields = [
@@ -191,8 +229,7 @@ function renderPolicy() {
       input.addEventListener("input", () => {
         S.policy[key] = Number(input.value);
         out.textContent = input.value;
-        S.rev++;
-        if (S.turns.length) redecide();
+        policyChanged();
       });
       return h("div", { class: "slider" }, h("label", { for: input.id }, label), input, out);
     }),
@@ -223,7 +260,7 @@ function renderResult() {
   const y = (v) => 215 - v * 190;
   add("path", { d: "M40 20V215H500", fill: "none", stroke: "currentColor" });
   [0, 0.5, 1].forEach((v) => add("text", { x: 4, y: y(v), fill: "currentColor", "font-size": 12 }, String(v)));
-  series.forEach(([key, label, cut, scale, color]) => {
+  series.forEach(([key, , cut, scale, color]) => {
     add("line", {
       x1: 40,
       x2: 500,

@@ -124,6 +124,36 @@ class RouteTests(unittest.TestCase):
         self.assertIn("compute_ms", again)
         self.assertEqual(len(self.client.calls), 2)
 
+    def test_turn_rejects_handoff_under_requested_policy_before_model_call(self):
+        prior_reply = {"speaker": "bot", "text": counter.REPLIES["shipping_times"]}
+        body = {
+            "transcript": (self.transcript + [prior_reply]) * 2 + self.transcript,
+            "turn_answers": [answers(asks_for_person=0.4), answers()],
+        }
+        strict = dict(body, policy={"person_at": 0.4})
+        replay = server.api_counter_decide(strict)
+        self.assertEqual([d["action"] for d in replay["decisions"]], ["handoff", "handoff"])
+        with self.assertRaisesRegex(server.BadRequest, "current policy hands this chat to a person"):
+            server.api_counter_turn(strict)
+        self.assertEqual(self.client.calls, [])
+
+        allowed = server.api_counter_turn(body)
+        self.assertEqual([d["action"] for d in allowed["decisions"]], ["reply", "reply", "reply"])
+        self.assertEqual(len(self.client.calls), 1)
+        self.assertEqual(self.client.calls[0][0]["conversation"], body["transcript"])
+
+    def test_turn_rejects_a_sent_handoff_even_when_replay_allows_a_reply(self):
+        self.client.picker = lambda _state, _questions: {"intent": "shipping_times", "asks_for_person": 0.6}
+        sent = server.api_counter_turn({"transcript": self.transcript})
+        self.assertEqual(sent["decisions"][-1]["action"], "handoff")
+        transcript = self.transcript + [{"speaker": "bot", "text": sent["decisions"][-1]["text"]}, self.transcript[0]]
+        body = {"transcript": transcript, "turn_answers": [sent["answers"]], "policy": {"person_at": 1}}
+        self.assertEqual(server.api_counter_decide(body)["decisions"][-1]["action"], "reply")
+
+        with self.assertRaisesRegex(server.BadRequest, "This chat was handed to a person"):
+            server.api_counter_turn(body)
+        self.assertEqual(len(self.client.calls), 1)
+
     def test_invalid_transcripts_make_no_calls(self):
         bad = [None, {}, [], ["text"]]
         bad += [[{"speaker": "customer", "text": t}] for t in (None, " ", "x" * 2001)]
