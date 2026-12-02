@@ -6,6 +6,7 @@ import socket
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -13,8 +14,16 @@ from unittest.mock import patch
 
 import server
 from helpers import FakeClient, fake_answers
+from jev.autopilot import Autopilot
 from jev.client import JevClient, JevError
 from jev.config import Settings
+
+SHIPPING_PICKS = {
+    "shield.claimed_identity": "customer_or_person",
+    "shield.category": "customer_request",
+    "dispatch.tool": "send_info",
+    "dispatch.info.template": "shipping_times",
+}
 
 
 class HttpTests(unittest.TestCase):
@@ -84,6 +93,160 @@ class HttpTests(unittest.TestCase):
 
     def post_headers(self, **extra):
         return {"X-Jev-Token": server.SESSION_TOKEN, "Content-Type": "application/json", **extra}
+
+    def autopilot_request(self, action, payload=None):
+        path = f"/api/autopilot/{action}"
+        if payload is None:
+            status, _, body = self.request("GET", path)
+        else:
+            status, _, body = self.request("POST", path, json.dumps(payload), self.post_headers())
+        return status, json.loads(body)
+
+    def test_autopilot_reset_discards_in_flight_results_and_preserves_new_reservations(self):
+        old_entered, old_release = threading.Event(), threading.Event()
+        new_entered, new_release = threading.Event(), threading.Event()
+
+        def picker(_state, _questions):
+            if len(client.calls) == 1:
+                old_entered.set()
+                self.assertTrue(old_release.wait(10))
+            elif len(client.calls) == 2:
+                new_entered.set()
+                self.assertTrue(new_release.wait(10))
+            return SHIPPING_PICKS
+
+        client = FakeClient(picker)
+        pilot = Autopilot(client)
+        initial = pilot.snapshot()
+        payload = {"id": "priya-shipping"}
+        with patch.object(server, "autopilot", pilot), ThreadPoolExecutor(max_workers=2) as pool:
+            old = pool.submit(self.autopilot_request, "process", payload)
+            try:
+                self.assertTrue(old_entered.wait(5))
+                self.assertEqual(self.autopilot_request("reset", {}), (200, initial))
+                new = pool.submit(self.autopilot_request, "process", payload)
+                self.assertTrue(new_entered.wait(5))
+
+                old_release.set()
+                status, error = old.result(timeout=5)
+                self.assertEqual(status, 400, error)
+                self.assertIn("inbox was reset", error["error"])
+                self.assertEqual(self.autopilot_request("state"), (200, initial))
+
+                status, error = self.autopilot_request("process", payload)
+                self.assertEqual(status, 400, error)
+                self.assertIn("already being processed", error["error"])
+                self.assertEqual(len(client.calls), 2)
+            finally:
+                old_release.set()
+                new_release.set()
+            status, result = new.result(timeout=5)
+            self.assertEqual(status, 200, result)
+            expected = {**result["worlds"], "records": [result["record"]]}
+            self.assertEqual(self.autopilot_request("state"), (200, expected))
+            for world in result["worlds"].values():
+                self.assertEqual(len(world["outbox"]), 1)
+
+    def test_autopilot_rejects_duplicate_inbox_ids_during_and_after_processing(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def picker(_state, _questions):
+            if len(client.calls) == 1:
+                entered.set()
+                self.assertTrue(release.wait(10))
+            return SHIPPING_PICKS
+
+        client = FakeClient(picker)
+        payload = {"id": "priya-shipping"}
+        with patch.object(server, "autopilot", Autopilot(client)), ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(self.autopilot_request, "process", payload)
+            try:
+                self.assertTrue(entered.wait(5))
+                status, error = self.autopilot_request("process", payload)
+                self.assertEqual(status, 400, error)
+                self.assertIn("already being processed", error["error"])
+                self.assertEqual(len(client.calls), 1)
+            finally:
+                release.set()
+            status, result = first.result(timeout=5)
+            self.assertEqual(status, 200, result)
+
+            status, error = self.autopilot_request("process", payload)
+            self.assertEqual(status, 400, error)
+            self.assertIn("already processed", error["error"])
+            self.assertEqual(len(client.calls), 1)
+            expected = {**result["worlds"], "records": [result["record"]]}
+            self.assertEqual(self.autopilot_request("state"), (200, expected))
+            for world in result["worlds"].values():
+                self.assertEqual(len(world["outbox"]), 1)
+
+    def test_autopilot_can_retry_an_email_after_a_failed_model_call(self):
+        def picker(_state, _questions):
+            if len(client.calls) == 1:
+                raise JevError("Model unavailable", status=503)
+            return SHIPPING_PICKS
+
+        client = FakeClient(picker)
+        pilot = Autopilot(client)
+        initial = pilot.snapshot()
+        payload = {"id": "priya-shipping"}
+        with patch.object(server, "autopilot", pilot):
+            self.assertEqual(
+                self.autopilot_request("process", payload), (502, {"error": "Model unavailable", "jev_status": 503})
+            )
+            self.assertEqual(self.autopilot_request("state"), (200, initial))
+            status, result = self.autopilot_request("process", payload)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["record"]["id"], "priya-shipping")
+            self.assertEqual(len(client.calls), 2)
+
+    def test_autopilot_can_retry_invalid_result_metadata_without_repeating_world_actions(self):
+        client = FakeClient(lambda _state, _questions: SHIPPING_PICKS)
+        model_call = client.system_one
+
+        def one_with_bad_metadata(*args, **kwargs):
+            result = model_call(*args, **kwargs)
+            if len(client.calls) == 1:
+                result.usage["output_tokens"] = "not a number"
+            return result
+
+        pilot = Autopilot(client)
+        initial = pilot.snapshot()
+        payload = {"id": "priya-shipping"}
+        with (
+            patch.object(server, "autopilot", pilot),
+            patch.object(client, "system_one", side_effect=one_with_bad_metadata),
+        ):
+            status, error = self.autopilot_request("process", payload)
+            self.assertEqual(status, 400, error)
+            self.assertEqual(self.autopilot_request("state"), (200, initial))
+            status, result = self.autopilot_request("process", payload)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["record"]["id"], "priya-shipping")
+            self.assertEqual(len(client.calls), 2)
+            for world in result["worlds"].values():
+                self.assertEqual(len(world["outbox"]), 1)
+
+    def test_autopilot_keeps_custom_emails_without_ids_distinct(self):
+        client = FakeClient(lambda _state, _questions: SHIPPING_PICKS)
+        message = {
+            "from_email": "customer@example.com",
+            "subject": "Shipping question",
+            "body": "Do you ship to Canada?",
+        }
+        with patch.object(server, "autopilot", Autopilot(client)):
+            messages = [message, message, {**message, "id": "msg-4"}, message]
+            expected_ids = ["msg-1", "msg-2", "msg-4", "msg-5"]
+            for i, (item, expected_id) in enumerate(zip(messages, expected_ids), 1):
+                status, result = self.autopilot_request("process", {"message": item})
+                self.assertEqual(status, 200, result)
+                self.assertEqual(result["record"]["id"], expected_id)
+                for world in result["worlds"].values():
+                    self.assertEqual(len(world["outbox"]), i)
+            status, state = self.autopilot_request("state")
+            self.assertEqual(status, 200, state)
+            self.assertEqual([record["id"] for record in state["records"]], expected_ids)
+            self.assertEqual(len(client.calls), len(messages))
 
     def test_find_accepts_a_single_text_query_and_rejects_malformed_inputs_without_calls(self):
         client = FakeClient()
