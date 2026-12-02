@@ -104,13 +104,14 @@ def _read(dataset_id: str, revision: Any) -> dict:
     return dataset
 
 
-def _entry(dataset_id: str, path: Path, current: Optional[bytes]) -> dict:
+def _entry(dataset_id: str, path: Path, current: Optional[bytes], *, report_read_error: bool = False) -> dict:
     """What the history list shows for one revision: counts and question ids, never label values or rows."""
     stamp = REVISION.fullmatch(path.stem).group(1)
     at = datetime.datetime.strptime(stamp, _STAMP).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    data = path.read_bytes()
-    out = {"revision": path.stem, "at": at, "current": data == current}
+    out = {"revision": path.stem, "at": at, "current": False}
     try:
+        data = path.read_bytes()
+        out["current"] = data == current
         dataset = workbench._decode_dataset(data, dataset_id)
         rows = dataset["rows"]
         summary = workbench.dataset_summary(dataset)
@@ -124,8 +125,13 @@ def _entry(dataset_id: str, path: Path, current: Optional[bytes]) -> dict:
             questions=list(questions) if isinstance(questions, dict) else [],
             checks=1 if isinstance(dataset.get("check"), dict) else 0,
         )
+        return out
+    except OSError:
+        if not report_read_error:
+            raise
     except (ValueError, KeyError, TypeError, AttributeError):
-        out["error"] = "Not a readable dataset file"
+        pass
+    out["error"] = "Not a readable dataset file"
     return out
 
 
@@ -140,7 +146,9 @@ def revisions(dataset_id: str) -> dict:
         "id": dataset_id,
         "exists": current is not None,
         "keep": KEEP,
-        "revisions": [_entry(dataset_id, path, current) for path in reversed(_revisions(dataset_id))],
+        "revisions": [
+            _entry(dataset_id, path, current, report_read_error=True) for path in reversed(_revisions(dataset_id))
+        ],
     }
 
 
