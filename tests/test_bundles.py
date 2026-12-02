@@ -78,7 +78,10 @@ class BundleTests(unittest.TestCase):
             preview = bundles.preview_bundle(exported["data"])
             self.assertEqual(preview["images"], 2)
             self.assertEqual(preview["summary"]["test"]["looks"], 1)
+            self.assertEqual(preview["summary"]["test"]["labeled"], 1)
+            self.assertEqual(preview["dataset"]["test"], original["test"])
             self.assertFalse(preview["exists"])
+            self.assertIsNone(preview["revision"])
             self.assertFalse(workbench.WORKBENCH_DIR.exists())
             imported = bundles.import_bundle(exported["data"])
             self.assertEqual(imported["check"], original["check"])
@@ -90,13 +93,15 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(row.get("_test"), prior.get("_test"))
                 self.assertTrue(workbench.IMAGE_FILE.fullmatch(row["_image"]))
                 self.assertEqual(workbench.picture_asset(row["_image"])["data"], images.sample_bytes(prior["_image"]))
-            self.assertTrue(bundles.preview_bundle(exported["data"])["exists"])
             # The imported photos can travel again without access to the original sample names.
             again = bundles.export_bundle(imported["id"])
-            portable = bundles.preview_bundle(again["data"])["dataset"]
-            self.assertEqual(portable["rows"], imported["rows"])
+            preview = bundles.preview_bundle(again["data"])
+            self.assertTrue(preview["exists"])
+            portable = preview["dataset"]
+            self.assertEqual(portable["rows"][0], imported["rows"][0])
+            self.assertEqual(portable["rows"][1], {k: v for k, v in imported["rows"][1].items() if k != "_expect"})
             self.assertNotIn("split_id", portable["test"])
-            replacement = bundles.import_bundle(again["data"], replace=True)
+            replacement = bundles.import_bundle(again["data"], replace=True, preview_revision=preview["revision"])
             self.assertNotEqual(replacement["test"]["split_id"], imported["test"]["split_id"])
 
     def test_collision_requires_explicit_replace_and_can_rename(self):
@@ -105,11 +110,72 @@ class BundleTests(unittest.TestCase):
         before = workbench._dataset_path(dataset["id"]).read_bytes()
         with self.assertRaisesRegex(workbench.WorkbenchError, "Confirm replacement"):
             bundles.import_bundle(data)
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"):
+            bundles.import_bundle(data, replace=True)
         self.assertEqual(workbench._dataset_path(dataset["id"]).read_bytes(), before)
         self.assertEqual(bundles.import_bundle(data, name="Another dataset")["id"], "another-dataset")
-        self.assertEqual(bundles.import_bundle(data, replace=True)["id"], dataset["id"])
         with self.assertRaisesRegex(workbench.WorkbenchError, "true or false"):
             bundles.import_bundle(data, replace="true")
+
+    def test_replacement_rejects_wrong_destination_and_revisions_changed_since_preview(self):
+        dataset = self.saved()
+        data = bundles.export_bundle(dataset["id"])["data"]
+        original = workbench._dataset_path(dataset["id"]).read_bytes()
+        source_preview = bundles.preview_bundle(data)
+        name = "Renamed destination"
+        target = workbench._dataset_path("renamed-destination")
+        target.write_bytes(original)  # even identical bytes cannot transfer confirmation to another ID
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"):
+            bundles.import_bundle(data, name, True, source_preview["revision"])
+
+        preview = bundles.preview_bundle(data, name)
+        self.assertEqual(preview["dataset"]["id"], target.stem)
+        workbench.save_dataset({"name": name, "rows": ["newer edits"]})
+        newer = target.read_bytes()
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"):
+            bundles.import_bundle(data, name, True, preview["revision"])
+        self.assertEqual(target.read_bytes(), newer)
+        self.assertEqual(workbench._dataset_path(dataset["id"]).read_bytes(), original)
+        self.assertFalse(workbench.images_dir().exists())
+
+        updated = bundles.preview_bundle(data, name)
+        self.assertNotEqual(preview["revision"], updated["revision"])
+        self.assertEqual(bundles.import_bundle(data, name, True, updated["revision"])["id"], target.stem)
+
+    def test_replacement_preview_cannot_authorize_another_archive(self):
+        saved = self.saved()
+        first = bundles.export_bundle(saved["id"])["data"]
+        alternate = workbench.save_dataset({"name": "Other source", "rows": ["Different archive"]})
+        second = bundles.export_bundle(alternate["id"])["data"]
+        path = workbench._dataset_path(saved["id"])
+        before = path.read_bytes()
+        preview = bundles.preview_bundle(first, saved["name"])
+
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"):
+            bundles.import_bundle(second, saved["name"], True, preview["revision"])
+
+        self.assertEqual(path.read_bytes(), before)
+        alternate_preview = bundles.preview_bundle(second, saved["name"])
+        imported = bundles.import_bundle(second, saved["name"], True, alternate_preview["revision"])
+        self.assertEqual(imported["rows"], ["Different archive"])
+
+    def test_destination_creation_and_deletion_require_an_up_to_date_preview(self):
+        data = bundles.export_bundle(self.saved()["id"])["data"]
+        name = "New destination"
+        missing = bundles.preview_bundle(data, name)
+        self.assertFalse(missing["exists"])
+        saved = workbench.save_dataset({"name": name, "rows": ["created since preview"]})
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Confirm replacement"):
+            bundles.import_bundle(data, name)
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"):
+            bundles.import_bundle(data, name, True, missing["revision"])
+        self.assertEqual(workbench.load_dataset(saved["id"]), saved)
+        preview = bundles.preview_bundle(data, name)
+        workbench.delete_dataset(saved["id"])
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"):
+            bundles.import_bundle(data, name, True, preview["revision"])
+        self.assertFalse(workbench._dataset_path(saved["id"]).exists())
+        self.assertEqual(bundles.import_bundle(data, name)["id"], saved["id"])
 
     def test_picture_slice_follows_renamed_picture_and_still_passes_after_import(self):
         dataset = self.saved()

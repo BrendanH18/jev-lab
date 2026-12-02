@@ -80,7 +80,12 @@ class HistoryTests(unittest.TestCase):
             ("check remove", lambda: checks.remove_check("tickets")),
             ("test lock", lambda: testsplit.lock("tickets", 0.3, seed=1)),
             ("test remove", lambda: testsplit.remove("tickets")),
-            ("bundle replace", lambda: bundles.import_bundle(bundle, "Tickets", True)),
+            (
+                "bundle replace",
+                lambda: bundles.import_bundle(
+                    bundle, replace=True, preview_revision=bundles.preview_bundle(bundle)["revision"]
+                ),
+            ),
             ("delete", lambda: workbench.delete_dataset("tickets")),
         ]
         for name, write in writers:

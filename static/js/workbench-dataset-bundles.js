@@ -1,5 +1,5 @@
 // Portable ZIP bundles for saved Workbench datasets.
-import { api, h, handleError, toast } from "./common.js";
+import { $, api, h, handleError, toast } from "./common.js";
 import { slugOf } from "./dataset-catalog.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
@@ -45,17 +45,27 @@ async function previewBundle(file) {
 async function importBundle() {
   const bulk = W.bulk;
   const b = bulk.bundle;
+  if (b.busy || !b.report) return;
   const name = b.name.trim();
-  const id = slugOf(name);
-  if (!id) return toast("Give the imported dataset a name", "error");
-  const replace = bulk.datasets.some((x) => x.id === id);
-  if (!confirmReviewDiscard(id)) return;
-  if (replace && !confirm(`Replace the saved dataset “${id}” with this bundle, including its check and test history?`))
-    return;
+  if (!slugOf(name)) return toast("Give the imported dataset a name", "error");
   b.busy = true;
   render();
   try {
-    await api("/api/workbench/datasets/bundle/import", { data: b.data, name, replace });
+    if (b.report.dataset.name !== name || b.report.revision === undefined) {
+      b.report = await api("/api/workbench/datasets/bundle/preview", { data: b.data, name });
+    }
+    const { dataset, exists: replace, revision } = b.report;
+    const id = dataset.id;
+    if (!confirmReviewDiscard(id)) return;
+    if (
+      replace &&
+      !confirm(`Replace the saved dataset “${id}” with this bundle, including its check and test history?`)
+    )
+      return;
+    const spec = { data: b.data, name, replace };
+    if (replace) spec.preview_revision = revision;
+    delete b.report.revision; // An attempted write needs a fresh preview before retrying.
+    const { dataset: saved } = await api("/api/workbench/datasets/bundle/import", spec);
     // Reports and linked editors for an overwritten dataset refer to the old file.
     delete bulk.checkRuns[id];
     delete bulk.agreeRuns[id];
@@ -63,14 +73,22 @@ async function importBundle() {
       bulk.dataset.id = null;
       bulk.testScore = null;
     }
-    bulk.datasets = (await api("/api/workbench/datasets")).datasets;
     b.data = b.report = null;
+    bulk.datasets = bulk.datasets.some((entry) => entry.id === id)
+      ? bulk.datasets.map((entry) => (entry.id === id ? saved : entry))
+      : [...bulk.datasets, saved];
     toast(`Imported “${name}”. Load it to work with its rows; run it to get answers.`);
+    render();
+    // The import is already saved. Keep its returned summary if the broader refresh fails.
+    const catalog = await api("/api/workbench/datasets").catch(() => null);
+    if (catalog) bulk.datasets = catalog.datasets;
   } catch (e) {
     handleError(e);
+  } finally {
+    b.busy = false;
+    render();
+    if (b.report) $("#dataset-bundle-import")?.focus();
   }
-  b.busy = false;
-  render();
 }
 
 export function bundleImportForm() {
@@ -95,7 +113,7 @@ export function bundleImportForm() {
     h(
       "p",
       { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "Preview a ZIP before saving. Bundles carry rows, human labels, questions, gate settings, test history, and pictures. No model calls. Limit: 8 MiB. Review your input data before sharing it.",
+      "Preview a ZIP before saving. Bundles carry rows, human labels, questions, gate settings, test history, and pictures. The preview hides held-out labels. No model calls. Limit: 8 MiB. Review your input data before sharing it.",
     ),
     b.busy ? h("p", { class: "faint" }, "Reading or saving bundle…") : null,
     d
@@ -117,7 +135,11 @@ export function bundleImportForm() {
           h(
             "div",
             {},
-            h("button", { class: "btn sm primary", disabled: b.busy, onclick: importBundle }, "Import bundle"),
+            h(
+              "button",
+              { id: "dataset-bundle-import", class: "btn sm primary", disabled: b.busy, onclick: importBundle },
+              "Import bundle",
+            ),
             h(
               "button",
               {

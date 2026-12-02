@@ -58,9 +58,10 @@ remain pending in the receipt and the report.
 
 Portable dataset bundles (`jev/bundles.py`) contain only dataset inputs, human labels, question and gate
 configuration, test-split history, and referenced pictures. Never include model answers, measured check
-results, or application credentials. Preview imports before saving and require explicit replacement of
-an existing dataset. Bundled sample pictures become content-addressed uploads so their exact bytes travel
-without replacing built-in sample files.
+results, or application credentials. Bundle previews omit `_expect` from held-out rows. Preview imports
+before saving and require explicit replacement of an existing dataset. Bind replacement to the previewed
+archive, destination name and saved revision. Bundled sample pictures become content-addressed uploads so
+their exact bytes travel without replacing built-in sample files.
 
 Dataset replacement previews use the same candidate validation as saving, show counts and configuration
 changes without label values, and make no writes or model calls. Match exact input occurrences in order

@@ -243,7 +243,16 @@ test("all check and dataset queue-discarding actions honor cancellation before r
   for (const name of ["saveCheck", "removeCheck", "moveCheck", "deleteDataset", "importBundle"]) {
     const q = { edits: { 1: { topic: "delivery" } } };
     const W = state(q);
-    Object.assign(W.bulk, { dataset: { id: "coffee" }, policy: {}, datasets: [], bundle: { name: "coffee" } });
+    Object.assign(W.bulk, {
+      dataset: { id: "coffee" },
+      policy: {},
+      datasets: [],
+      bundle: {
+        name: "coffee",
+        data: "previewed ZIP",
+        report: { dataset: { id: "coffee", name: "coffee" }, exists: true, revision: "preview-token" },
+      },
+    });
     let guarded = false;
     const action = make(name, {
       W,
@@ -256,6 +265,9 @@ test("all check and dataset queue-discarding actions honor cancellation before r
       },
       api: () => assert.fail(`${name} must not mutate saved configuration when canceled`),
       confirm: () => assert.fail("Review warning should happen before normal confirmation"),
+      render: nothing,
+      $: () => null,
+      handleError: raise,
     });
     await action("coffee", {}, "upgrade");
     assert.equal(guarded, true, name);
