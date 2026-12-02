@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from . import calibrate
 from .calibrate import CalibrationError
-from .workbench import LABEL_KEY
+from .workbench import LABEL_KEY, TEST_KEY
 
 MAX_VALUES = 20  # more distinct values than this reads as free text, not a slice
 NONE = "(none)"
@@ -67,7 +67,7 @@ def fields(rows: List[dict]) -> List[dict]:
     for r in rows:
         state = r.get("row")
         if isinstance(state, dict):
-            names.extend(k for k in state if k != LABEL_KEY and k not in names)
+            names.extend(k for k in state if k not in (LABEL_KEY, TEST_KEY) and k not in names)
     out = []
     for name in names:
         values = {_value(r.get("row"), name) for r in rows}
