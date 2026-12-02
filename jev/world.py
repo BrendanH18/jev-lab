@@ -169,6 +169,10 @@ def _seed(today: dt.date) -> dict:
     }
 
 
+class MeetingSlotChanged(ValueError):
+    """A partial move no longer matches the calendar slot it was planned from."""
+
+
 class World:
     def __init__(self, today: Optional[dt.date] = None):
         self._lock = threading.RLock()
@@ -243,6 +247,9 @@ class World:
 
     def _do_reschedule_meeting(self, args: dict, context: dict) -> dict:
         meeting = self.state["meetings"][args["meeting"]]
+        expected = context.get("expected_meeting_slot")
+        if expected is not None and (meeting["day"], meeting["time"]) != expected:
+            raise MeetingSlotChanged("The meeting's day or time changed. Run the command again for a fresh preview.")
         before = "%s %s" % (meeting["day"].title(), meeting["time"])
         if args.get("day"):
             meeting["day"] = args["day"]

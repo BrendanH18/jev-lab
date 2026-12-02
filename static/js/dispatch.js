@@ -20,6 +20,7 @@ import { installPalette } from "./palette.js";
 const S = { world: null, last: null, pending: null, timer: null, busy: false };
 
 const editor = crypto.randomUUID();
+let sequence = 0;
 
 const TOOL_PREFIX = {
   refund_order: "refund.",
@@ -115,7 +116,7 @@ async function ask(text, execute) {
   S.pending = pending;
   mount("#cmd-status", h("span", { class: "spin" }), " Reading…");
   try {
-    const res = await api("/api/dispatch", { text, editor, execute: false });
+    const res = await api("/api/dispatch", { text, editor, sequence: ++sequence, execute: false });
     if (pending !== S.pending) return;
     S.last = { text, res, plan: res.plan, override: null };
     renderRead();

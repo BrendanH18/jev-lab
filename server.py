@@ -75,7 +75,7 @@ from jev.client import JevClient, JevError, is_versioned, price_per_input_token,
 from jev.config import PROJECT_ROOT, SAMPLES_DIR, Settings
 from jev.play import GameNotFound, Games
 from jev.scenarios import COMMANDS, INBOX
-from jev.world import TEMPLATES, World
+from jev.world import TEMPLATES, MeetingSlotChanged, World
 
 VERSION = "0.2.0"
 STATIC = PROJECT_ROOT / "static"
@@ -339,24 +339,41 @@ def _current_preview(body: dict) -> tuple[str, dict]:
     _require_current_dispatch(body.get("generation"))
     editor = _dispatch_editor(body)
     preview = _approved_plans.get(editor)
-    if not preview or preview["id"] != body.get("preview") or "plan" not in preview:
+    if not preview or "plan" not in preview or preview["id"] != body.get("preview"):
         raise BadRequest("This action was not approved by the current preview. Run the command again.")
     return editor, preview
 
 
-def _run_approved(editor: str, plan: dict, tool, exec_args):
+def _discard_dispatch_preview(editor: str, preview: dict) -> None:
+    # Keep the last sequence after approval ends so a delayed request still cannot replace it.
+    if preview["sequence"]:
+        _approved_plans[editor] = {"sequence": preview["sequence"]}
+    else:
+        del _approved_plans[editor]
+
+
+def _run_approved(editor: str, preview: dict, tool, exec_args):
+    plan = preview["plan"]
+    args = plan["exec_args"]
     if (
         plan["decision"] not in ("execute", "confirm")
         or not isinstance(tool, str)
         or not isinstance(exec_args, dict)
-        or _action_key(tool, exec_args) != _action_key(plan["tool"], plan["exec_args"])
+        or _action_key(tool, exec_args) != _action_key(plan["tool"], args)
     ):
         raise BadRequest("This action was not approved by the current preview. Run the command again.")
+    context = {"via": "dispatch"}
+    if tool == "reschedule_meeting" and (args["day"] is None or args["time"] is None):
+        context["expected_meeting_slot"] = preview["meeting_slots"][args["meeting"]]
     reason = dispatch.recheck(plan, dispatch_world)
     if reason:
         raise BadRequest(reason)
-    entry = dispatch_world.execute(plan["tool"], plan["exec_args"], {"via": "dispatch"})
-    del _approved_plans[editor]
+    try:
+        entry = dispatch_world.execute(plan["tool"], args, context)
+    except MeetingSlotChanged as err:
+        _discard_dispatch_preview(editor, preview)
+        raise BadRequest(str(err)) from err
+    _discard_dispatch_preview(editor, preview)
     return entry
 
 
@@ -376,20 +393,34 @@ def api_dispatch(body):
         raise BadRequest("text is required")
     cands = dispatch.candidates(text)
     editor = _dispatch_editor(body)
-    preview = {"id": security.new_token(), "text": text}
+    sequence = body.get("sequence", 0)
+    if type(sequence) is not int or sequence < 0:
+        raise BadRequest("Invalid Dispatch request sequence.")
     with _approved_lock:
+        previous_sequence = _approved_plans.get(editor, {}).get("sequence", 0)
+        if previous_sequence and sequence <= previous_sequence:
+            raise BadRequest("This command was replaced by a newer one.")
         _approved_plans.pop(editor, None)
         if len(_approved_plans) >= 256:
-            del _approved_plans[next(iter(_approved_plans))]
+            # Evict spent sequence records before living previews or in-flight plans.
+            spent = next((key for key, value in _approved_plans.items() if "id" not in value), None)
+            del _approved_plans[spent if spent is not None else next(iter(_approved_plans))]
+        world = dispatch_world.snapshot()
+        preview = {
+            "id": security.new_token(),
+            "text": text,
+            "sequence": sequence,
+            "meeting_slots": {mid: (m["day"], m["time"]) for mid, m in world["meetings"].items()},
+        }
         _approved_plans[editor] = preview
         generation = _dispatch_generation
-        questions = dispatch.questions(dispatch_world.state, cands, source="command")
+        questions = dispatch.questions(world, cands, source="command")
     try:
         result = client.system_one(dispatch.state_for_command(text), questions)
     except Exception:
         with _approved_lock:
             if _approved_plans.get(editor) is preview:
-                del _approved_plans[editor]
+                _discard_dispatch_preview(editor, preview)
         raise
     with _approved_lock:
         _require_current_dispatch(generation)
@@ -407,7 +438,7 @@ def api_dispatch(body):
             "preview": preview["id"],
         }
         if body.get("execute") and plan["decision"] == "execute":
-            out["executed"] = _run_approved(editor, plan, plan["tool"], plan["exec_args"])
+            out["executed"] = _run_approved(editor, preview, plan["tool"], plan["exec_args"])
             out["world"] = dispatch_world.snapshot()
         return out
 
@@ -425,7 +456,7 @@ def api_dispatch_execute(body):
     with _approved_lock:
         editor, preview = _current_preview(body)
         try:
-            entry = _run_approved(editor, preview["plan"], body.get("tool"), body.get("exec_args"))
+            entry = _run_approved(editor, preview, body.get("tool"), body.get("exec_args"))
         except (KeyError, ValueError) as err:
             raise BadRequest(str(err))
         return {"executed": entry, "world": dispatch_world.snapshot()}

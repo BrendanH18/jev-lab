@@ -868,6 +868,142 @@ class HttpTests(unittest.TestCase):
             server.api_dispatch({"text": "Create a task to restock", "execute": True})
         self.assertFalse(server._approved_plans)
 
+    def test_dispatch_late_request_cannot_replace_the_newer_preview(self):
+        server.api_dispatch_reset({})
+        self.addCleanup(server.api_dispatch_reset, {})
+        older = {"text": "Create a task to count coffee.", "editor": "same-tab", "sequence": 1}
+        newer = dict(older, text="Create a task to restock coffee.", sequence=2)
+        client = FakeClient(lambda state, questions: {"tool": "create_task"})
+        with patch.object(server, "client", client):
+            current = server.api_dispatch(newer)
+            with self.assertRaisesRegex(server.BadRequest, "newer"):
+                server.api_dispatch(older)
+            plan = current["plan"]
+            payload = {
+                "editor": newer["editor"],
+                "generation": current["generation"],
+                "preview": current["preview"],
+                "tool": plan["tool"],
+                "exec_args": plan["exec_args"],
+            }
+            tampered = dict(payload, exec_args=dict(plan["exec_args"], text=older["text"]))
+            with self.assertRaisesRegex(server.BadRequest, "not approved"):
+                server.api_dispatch_execute(tampered)
+            out = server.api_dispatch_execute(payload)
+            self.assertEqual([task["text"] for task in out["world"]["tasks"]], [newer["text"]])
+            with self.assertRaisesRegex(server.BadRequest, "not approved"):
+                server.api_dispatch_execute(payload)
+            with self.assertRaisesRegex(server.BadRequest, "newer"):
+                server.api_dispatch(older)
+        self.assertEqual(len(client.calls), 1)
+
+    def test_dispatch_keeps_active_approvals_when_spent_sequences_fill_the_cache(self):
+        server.api_dispatch_reset({})
+        self.addCleanup(server.api_dispatch_reset, {})
+
+        def choose(state, _questions):
+            if "fail" in state["request"]:
+                raise JevError("Unanswered test command")
+            return {"tool": "create_task"}
+
+        with patch.object(server, "client", FakeClient(choose)):
+            text = "Create a task to restock coffee."
+            active = server.api_dispatch({"text": text, "editor": "older-tab", "sequence": 1})
+            for index in range(256):
+                body = {"text": text, "editor": f"other-{index}", "sequence": 1, "execute": True}
+                if index % 2:
+                    with self.assertRaises(JevError):
+                        server.api_dispatch(dict(body, text="Create a task to fail."))
+                else:
+                    self.assertIn("executed", server.api_dispatch(body))
+
+            approved = server.api_dispatch_execute(
+                {
+                    "editor": "older-tab",
+                    "generation": active["generation"],
+                    "preview": active["preview"],
+                    "tool": active["plan"]["tool"],
+                    "exec_args": active["plan"]["exec_args"],
+                }
+            )
+            self.assertEqual(len(approved["world"]["tasks"]), 129)
+
+    def test_dispatch_partial_meeting_move_requires_a_fresh_preview_after_slot_changes(self):
+        day_only = "Move the team sync to Friday."
+        time_only = "Move the team sync to 3pm."
+        picks = {day_only: ("friday", "not_stated"), time_only: ("not_stated", "15:00")}
+
+        def picker(state, _questions):
+            day, time = picks[state["request"]]
+            return {
+                "tool": "reschedule_meeting",
+                "reschedule.meeting": "team_sync",
+                "reschedule.day": day,
+                "reschedule.time": time,
+            }
+
+        def preview(text, editor):
+            result = server.api_dispatch({"text": text, "editor": editor})
+            self.assertEqual(result["plan"]["decision"], "execute")
+            return {
+                "editor": editor,
+                "generation": result["generation"],
+                "preview": result["preview"],
+                "tool": result["plan"]["tool"],
+                "exec_args": result["plan"]["exec_args"],
+            }
+
+        self.addCleanup(server.api_dispatch_reset, {})
+        with patch.object(server, "client", FakeClient(picker)):
+            for shown, intervening in [(day_only, time_only), (time_only, day_only)]:
+                with self.subTest(shown=shown):
+                    server.api_dispatch_reset({})
+                    stale = preview(shown, "first-tab")
+                    out = server.api_dispatch_execute(preview(intervening, "other-tab"))
+                    with self.assertRaisesRegex(server.BadRequest, "meeting.*changed"):
+                        server.api_dispatch_execute(stale)
+                    self.assertEqual(server.api_dispatch_world({}), out["world"])
+                    with self.assertRaisesRegex(server.BadRequest, "not approved"):
+                        server.api_dispatch_execute(stale)
+                    fresh = server.api_dispatch_execute(preview(shown, "first-tab"))
+                    meeting = fresh["world"]["meetings"]["team_sync"]
+                    self.assertEqual((meeting["day"], meeting["time"]), ("friday", "15:00"))
+                    self.assertEqual(len(fresh["world"]["activity"]), 2)
+
+    def test_dispatch_rechecks_a_meeting_slot_inside_world_execution(self):
+        server.api_dispatch_reset({})
+        self.addCleanup(server.api_dispatch_reset, {})
+        answers = {
+            "tool": "reschedule_meeting",
+            "reschedule.meeting": "team_sync",
+            "reschedule.day": "not_stated",
+            "reschedule.time": "15:00",
+        }
+        with patch.object(server, "client", FakeClient(lambda state, questions: answers)):
+            preview = server.api_dispatch({"text": "Move the team sync to 3pm."})
+        execute = server.dispatch_world.execute
+
+        def change_slot_before_execution(tool, args, context):
+            execute("reschedule_meeting", {"meeting": "team_sync", "day": "friday"})
+            return execute(tool, args, context)
+
+        with (
+            patch.object(server.dispatch_world, "execute", side_effect=change_slot_before_execution),
+            self.assertRaisesRegex(server.BadRequest, "meeting.*changed"),
+        ):
+            server.api_dispatch_execute(
+                {
+                    "generation": preview["generation"],
+                    "preview": preview["preview"],
+                    "tool": preview["plan"]["tool"],
+                    "exec_args": preview["plan"]["exec_args"],
+                }
+            )
+        world = server.api_dispatch_world({})
+        meeting = world["meetings"]["team_sync"]
+        self.assertEqual((meeting["day"], meeting["time"]), ("friday", "09:00"))
+        self.assertEqual(len(world["activity"]), 1)
+
     def test_dispatch_execute_requires_a_plan_from_this_server(self):
         server.dispatch_world.reset()
         server._approved_plans.clear()
