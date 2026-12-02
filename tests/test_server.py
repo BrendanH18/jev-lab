@@ -1642,6 +1642,32 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(bad, 400)
         self.assertIn("rows", json.loads(err)["error"])
 
+    def test_slices_over_http_exclude_row_metadata(self):
+        inputs = [
+            {"_test": False, "_expect": {"urgent": True}, "_image": "intact-bag", "channel": 1},
+            {"_test": True, "_expect": {"urgent": False}, "_image": "torn-bag", "channel": " 1 "},
+            {"_image": "intact-bag", "channel": "chat"},
+            {},
+        ]
+        rows = [{"row": state, "correct": True, "automated": True} for state in inputs]
+        fields = [{"name": "_image", "values": 3}, {"name": "channel", "values": 3}]
+        pictures = {"intact-bag": 2, "torn-bag": 1, "(none)": 1}
+        for field, selected, groups in (
+            (None, "_image", pictures),
+            ("_test", "_image", pictures),
+            ("_expect", "_image", pictures),
+            ("channel", "channel", {"1": 2, "chat": 1, "(none)": 1}),
+        ):
+            with self.subTest(field=field):
+                status, _, body = self.request(
+                    "POST", "/api/workbench/slices", json.dumps({"rows": rows, "field": field}), self.post_headers()
+                )
+                self.assertEqual(status, 200, body)
+                report = json.loads(body)
+                counts = {group["value"]: group["rows"] for group in report["slices"]}
+                self.assertEqual((report["fields"], report["field"], counts), (fields, selected, groups))
+                self.assertEqual(report["overall"]["rows"], 4)
+
     def test_csv_import_over_http_is_pure_code(self):
         questions = {"u": {"type": "noul", "instructions": "Urgent?"}}
         text = "text,u\nShip it today,yes\nNo rush,maybe\n"
