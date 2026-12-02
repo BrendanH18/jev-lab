@@ -53,7 +53,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from jev import checks, drift, estimate, upgrade, workbench  # noqa: E402
-from jev.client import JevClient, JevError  # noqa: E402
+from jev.client import JevClient, JevError, is_versioned  # noqa: E402
 
 MISTAKES_PRINTED = 5
 
@@ -171,8 +171,23 @@ def print_report(rep: dict) -> None:
 
 def check_summary(rep: dict) -> dict:
     """Allowlist aggregate results for CI logs. Diagnostic strings can include input or label values."""
-    fields = ("id", "status", "rows", "answered", "skipped", "labeled", "automated", "targets")
+    fields = (
+        "id",
+        "status",
+        "rows",
+        "answered",
+        "skipped",
+        "labeled",
+        "automated",
+        "targets",
+        "model",
+        "unreported_model_rows",
+    )
     summary = {key: rep[key] for key in fields if key in rep}
+    if "answered_by" in rep:
+        summary["answered_by"] = [model for model in rep["answered_by"] if is_versioned(model)]
+    if tuned_on := rep.get("check", {}).get("tuned_on"):
+        summary["tuned_on"] = tuned_on
     if rep.get("interrupted"):
         summary["interrupted"] = True
     if "invalid" in rep:
@@ -238,6 +253,15 @@ def print_ci_result(output_format: str, result: dict) -> None:
                 elif target["status"] == "error":
                     flags.extend(row_diagnostics(target))
                 details.append(" · ".join([f"required slice {target['number']}: {target['status'].upper()}", *flags]))
+        if "model" in check:
+            details.append(f"asked {check['model']}")
+        if check.get("answered_by"):
+            details.append("answered by " + ", ".join(check["answered_by"]))
+        if "tuned_on" in check:
+            details.append(f"tuned on {check['tuned_on']}")
+        if unreported := check.get("unreported_model_rows"):
+            rows = "row" if unreported == 1 else "rows"
+            details.append(f"{unreported} answered {rows} without a reported version")
         github_annotation(status, " · ".join(details))
     total = f"{result['passed']} of {result['total']} checks passed"
     if result["not_run"]:
