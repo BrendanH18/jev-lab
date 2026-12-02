@@ -1,5 +1,5 @@
 // Build answers, question check and export output, and saving a test.
-import { answerCard, api, copyText, h, handleError, icon, pct, photoView, statusBadge, toast } from "./common.js";
+import { $, answerCard, api, copyText, h, handleError, icon, pct, photoView, statusBadge, toast } from "./common.js";
 import { buildRawText } from "./workbench-build-editor.js";
 import { imageFor } from "./build-box-image.js";
 import { imagesPayload } from "./workbench-build-inputs.js";
@@ -38,9 +38,10 @@ export function renderBuildAnswerCards() {
 // The Save as test button's toggle. Expectations default from the answers.
 export function openBuildSaveForm() {
   W.saveOpen = !W.saveOpen;
-  if (W.saveOpen && !Object.keys(W.expect).length)
+  if (W.saveOpen && !W.expectRepair && !W.editingId && !Object.keys(W.expect).length)
     W.expect = Object.fromEntries(Object.entries(W.result.answers).map(([k, a]) => [k, defaultExpect(a)]));
   render();
+  if (W.saveOpen && W.expectRepair) $("#saved-expectations-json")?.focus();
 }
 
 // Draw every Box answer on the picture its question points at.
@@ -246,21 +247,65 @@ export function renderSaveForm() {
   notes.addEventListener("input", () => {
     W.saveNotes = notes.value;
   });
-  const rows = Object.entries(W.result.answers).map(([qid, a]) => {
-    const e = W.expect[qid] || (W.expect[qid] = defaultExpect(a));
+  const repair = W.expectRepair;
+  const rows = Object.entries(repair ? {} : W.result.answers).map(([qid, a]) => {
+    const unchecked = W.editingId && !Object.keys(W.expect[qid] ?? {}).length;
+    if (!unchecked && !Object.hasOwn(W.expect, qid)) W.expect = { ...W.expect, [qid]: defaultExpect(a) };
+    const e = W.expect[qid] ?? {};
+    const invalidChoiceBounds =
+      a.type === "choice" &&
+      (["min", "max"].some((key) => Object.hasOwn(e, key) && (!Number.isFinite(e[key]) || e[key] < 0 || e[key] > 1)) ||
+        e.min > e.max);
+    // The user may have changed the kind since authoring a Choice or Box expectation.
+    if (
+      unchecked ||
+      invalidChoiceBounds ||
+      ("box" in e && a.type !== "box") ||
+      ("choice" in e && a.type !== "choice") ||
+      (a.type === "box" && !e.box)
+    ) {
+      return h(
+        "div",
+        { class: "callout" },
+        h("code", {}, qid),
+        unchecked ? " This answer is unchecked. " : " This expectation needs to match the current question type. ",
+        h(
+          "button",
+          {
+            class: "btn sm",
+            onclick: () => {
+              W.expect = { ...W.expect, [qid]: defaultExpect(a) };
+              render();
+            },
+          },
+          "Use current answer",
+        ),
+      );
+    }
     const numField = (key) => {
       const inp = h("input", { class: "input mono", value: e[key] ?? "", placeholder: key });
       inp.addEventListener("input", () => {
-        if (inp.value === "") delete e[key];
-        else e[key] = Number(inp.value);
+        if (inp.value.trim() === "") delete e[key];
+        else {
+          const number = Number(inp.value);
+          e[key] = Number.isFinite(number) ? number : inp.value;
+        }
       });
       return inp;
     };
     if (a.type === "choice") {
+      const options = Object.keys(a.probabilities);
       const sel = h(
         "select",
         { class: "input" },
-        Object.keys(a.probabilities).map((k) => h("option", { value: k, selected: e.choice === k }, k)),
+        !options.includes(e.choice)
+          ? h(
+              "option",
+              { value: "", selected: true, disabled: true },
+              e.choice === undefined ? "Any option" : "Choose an option",
+            )
+          : null,
+        options.map((k) => h("option", { value: k, selected: e.choice === k }, k)),
       );
       sel.addEventListener("change", () => {
         e.choice = sel.value;
@@ -297,6 +342,21 @@ export function renderSaveForm() {
       numField("max"),
     );
   });
+  const editor = repair
+    ? [
+        h("p", { class: "callout" }, repair.error),
+        h("textarea", {
+          id: "saved-expectations-json",
+          class: "input mono",
+          rows: 8,
+          "aria-label": "Saved expectations JSON",
+          value: repair.text,
+          oninput: (event) => {
+            repair.text = event.target.value;
+          },
+        }),
+      ]
+    : h("div", { class: "grid", style: { gap: "6px" } }, rows);
   return h(
     "div",
     { class: "panel pop" },
@@ -324,11 +384,13 @@ export function renderSaveForm() {
       h(
         "p",
         { class: "muted", style: { fontSize: "12.5px" } },
-        "Expectations start from the answers you just got. Edit them to what you believe is correct; the Tests tab re-runs this state live and checks the answers against them.",
+        repair
+          ? "Correct the expectations JSON or remove invalid entries. Save to update this test without running it."
+          : "Expectations start from the answers you just got. Edit them to what you believe is correct; the Tests tab re-runs this state live and checks the answers against them.",
       ),
       name,
       notes,
-      h("div", { class: "grid", style: { gap: "6px" } }, rows),
+      editor,
       h("div", {}, h("button", { class: "btn primary", onclick: saveTest }, icon("save"), "Save to data/workbench/")),
     ),
   );
@@ -336,15 +398,24 @@ export function renderSaveForm() {
 
 async function saveTest() {
   if (W.testSave) return;
+  const repair = W.expectRepair;
   try {
-    if (W.result && buildResultStale())
+    if (!repair && W.result && buildResultStale())
       return toast("Run the edited request before saving its expectations as a test.", "error");
     if (buildRawText !== null) return toast("Apply the Raw JSON edits before saving this request.", "error");
     const questions = toQuestions(W.questions);
     const error = questionEditorError();
     if (error) return toast(error, "error");
     const submittedContext = buildContext();
-    const expect = Object.fromEntries(Object.entries(W.expect).filter(([qid]) => Object.hasOwn(questions, qid)));
+    const submittedDocument = W.buildDocument;
+    const repairText = repair?.text;
+    const expect = repair
+      ? JSON.parse(repairText)
+      : Object.fromEntries(
+          Object.entries(W.expect).filter(
+            ([qid, checks]) => Object.hasOwn(questions, qid) && Object.keys(checks).length,
+          ),
+        );
     W.testSave = api("/api/workbench/items", {
       id: W.editingId || undefined,
       name: W.saveName,
@@ -355,15 +426,25 @@ async function saveTest() {
       images: imagesPayload(),
     }).then(async ({ item }) => {
       W.testCatalogRevision += 1;
-      W.items = (await api("/api/workbench/items")).items;
-      return item;
+      if (W.buildDocument === submittedDocument) {
+        W.editingId = item.id;
+        if (!repair || (W.expectRepair === repair && repair.text === repairText)) {
+          W.saveOpen = false;
+          if (repair) {
+            W.expect = expect;
+            W.expectRepair = null;
+          }
+        }
+        setBuildBaseline(submittedContext);
+      }
+      toast(`Saved data/workbench/${item.id}.json`);
+      try {
+        W.items = (await api("/api/workbench/items")).items;
+      } finally {
+        render();
+      }
     });
-    const item = await W.testSave;
-    W.editingId = item.id;
-    W.saveOpen = false;
-    setBuildBaseline(submittedContext);
-    toast(`Saved data/workbench/${item.id}.json`);
-    render();
+    await W.testSave;
   } catch (e) {
     handleError(e);
   } finally {

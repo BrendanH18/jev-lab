@@ -165,7 +165,8 @@ export async function openItem(it) {
       if (!latest) return missing();
       if (JSON.stringify(item.images) !== JSON.stringify(latest.images)) continue;
       const opened = loadInto(latest.state, latest.questions, {
-        expect: structuredClone(latest.expect),
+        expect: latest.expectation_repair ? {} : structuredClone(latest.expect),
+        expectRepair: latest.expectation_repair ? { ...latest.expectation_repair } : null,
         name: latest.name,
         notes: latest.notes,
         id: latest.id,

@@ -2,7 +2,9 @@ import json
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -25,6 +27,7 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(set(workbench.validate_questions(Q)), {"dept", "mood", "urgent"})
         for ex in examples.EXAMPLES:
             workbench.validate_questions(ex["questions"])
+            self.assertEqual(workbench.item_expectation_errors(ex), {}, ex["id"])
 
     def test_rejects_bad_shapes(self):
         bad = [
@@ -133,7 +136,7 @@ class ItemTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertFalse(result["results"]["removed"]["ok"])
 
-    def test_a_malformed_expectation_fails_its_question_not_the_suite(self):
+    def test_a_malformed_expectation_fails_its_test_without_running_it(self):
         q = {
             "urgent": {"type": "noul", "instructions": "Urgent?"},
             "where": {"type": "box", "instructions": "the tear in `photo`"},
@@ -153,13 +156,139 @@ class ItemTests(unittest.TestCase):
             "questions": {"urgent": q["urgent"]},
             "expect": {"urgent": {"max": 0.5}},
         }
-        report = workbench.run_items(FakeClient(), [bad, good])
+        (self.dir / "bad.json").write_text(json.dumps(bad))
+        self.assertEqual(workbench.list_items(), [bad])
+        client = FakeClient()
+        with patch.object(client, "system_one", wraps=client.system_one) as call:
+            report = workbench.run_items(client, [workbench.load_item("bad"), good])
+        call.assert_called_once()
         runs = {r["id"]: r for r in report["runs"]}
         self.assertFalse(runs["bad"]["ok"])
+        self.assertIn("invalid expectation", runs["bad"]["error"])
         self.assertIn("invalid expectation", runs["bad"]["results"]["where"]["checks"][0])
         self.assertFalse(runs["bad"]["results"]["urgent"]["ok"])
         self.assertTrue(runs["good"]["ok"], "the other test still runs and reports")
         self.assertEqual((report["passed"], report["failed"]), (1, 1))
+
+    def test_invalid_authored_expectations_cannot_write_test_or_pictures(self):
+        questions = dict(Q, where={"type": "box", "instructions": "the tear in `photo`"})
+        spec = {"name": "Authored", "state": {"photo": "photo-test"}, "questions": questions}
+        box = {"left": 0.1, "top": 0.2, "right": 0.8, "bottom": 0.9}
+        cases = [
+            (False, "object keyed by question id"),
+            ([], "object keyed by question id"),
+            (None, "object keyed by question id"),
+            ({"urgent": None}, "use an object of checks"),
+            ({"urgent": {"minimum": 0.5}}, "supported noul check"),
+            ({"urgent": {"min": 0.5, "choice": "yes"}}, "supported noul check"),
+            ({"urgent": {"min": True}}, "finite number"),
+            ({"urgent": {"min": "0.5"}}, "finite number"),
+            ({"urgent": {"min": float("nan")}}, "finite number"),
+            ({"urgent": {"max": 1.1}}, "between 0 and 1"),
+            ({"dept": {"choice": "sales"}}, "question's options"),
+            ({"dept": {"choice": []}}, "question's options"),
+            ({"dept": {"min": -0.1}}, "between 0 and 1"),
+            ({"mood": {"min": 1.5, "max": 1}}, "less than or equal"),
+            ({"mood": {"max": float("inf")}}, "finite number"),
+            ({"where": {"iou_min": 0.5}}, "box must contain"),
+            ({"where": {"box": box, "iou_min": 1.5}}, "between 0 and 1"),
+            ({"where": {"box": dict(box, left=0.9)}}, "box edges must be ordered"),
+            ({"where": {"box": dict(box, bottom=-0.1)}}, "between 0 and 1"),
+        ]
+        with patch.object(workbench, "_store_images") as store_images:
+            for expect, error in cases:
+                with self.subTest(expect=expect), self.assertRaisesRegex(workbench.WorkbenchError, error):
+                    workbench.save_item(dict(spec, expect=expect))
+        store_images.assert_not_called()
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_documented_expectation_forms_remain_supported(self):
+        box = {"left": 0.4, "top": 0.3, "right": 0.6, "bottom": 0.5}
+        questions = dict(Q, where={"type": "box", "instructions": "the tear in `photo`"})
+        spec = {
+            "id": "documented",
+            "state": {"photo": "photo-test"},
+            "questions": questions,
+            "images": {"photo-test": {"sample": "torn-bag"}},
+        }
+        client = FakeClient(lambda _state, _questions: {"dept": "billing", "mood": 2, "urgent": 0.5})
+        for choice in ({"min": 0.5}, {"choice": "billing", "min": 0.5}):
+            expect = {
+                "dept": choice,
+                "mood": {"min": 1.5, "max": 2.5},
+                "urgent": {"min": 0.5, "max": 0.5},
+                "where": {"box": box},
+            }
+            item = workbench.save_item(dict(spec, expect=expect))
+            self.assertEqual(item["expect"], expect)
+            self.assertTrue(workbench.run_item(client, item)["ok"])
+
+    def test_legacy_invalid_expectation_maps_are_editable(self):
+        spec = {"id": "legacy", "name": "Legacy", "state": "x", "questions": Q}
+        path = self.dir / "legacy.json"
+        for expect in (False, ["urgent"], None, {"urgent": {"min": float("nan")}}):
+            with self.subTest(expect=expect):
+                original = json.dumps(dict(spec, expect=expect))
+                path.write_text(original)
+                (item,) = workbench.list_items()
+                view = workbench.item_for_browser(item)
+                json.dumps(view, allow_nan=False)
+                self.assertEqual(view["expectation_repair"]["text"], json.dumps(expect, indent=2))
+                with patch.object(FakeClient, "system_one") as call:
+                    run = workbench.run_item(FakeClient(), item)
+                call.assert_not_called()
+                self.assertFalse(run["ok"])
+                self.assertEqual(run["error"], view["expectation_repair"]["error"])
+                self.assertEqual(path.read_text(), original)
+                repaired = workbench.save_item(dict(spec, expect={"urgent": {"min": 0.2}}))
+                self.assertNotIn("expectation_repair", workbench.item_for_browser(repaired))
+                self.assertEqual(workbench.load_item("legacy"), repaired)
+
+    def test_legacy_empty_checks_remain_unchecked(self):
+        saved = workbench.save_item({"name": "Empty checks", "state": "x", "questions": Q, "expect": {"urgent": {}}})
+        item = workbench.load_item(saved["id"])
+        view = workbench.item_for_browser(item)
+        self.assertNotIn("expectation_repair", view)
+        self.assertEqual(view["expect"], {})
+        self.assertEqual(item["expect"], {"urgent": {}})
+        client = FakeClient()
+        run = workbench.run_item(client, item)
+        self.assertTrue(run["ok"])
+        self.assertIsNone(run["results"]["urgent"]["ok"])
+        self.assertEqual(len(client.calls), 1)
+
+    def test_colliding_name_leaves_the_existing_test_unchanged(self):
+        spec = {"name": "Refund request", "state": "Original", "questions": Q}
+        original = workbench.save_item(spec)
+        path = self.dir / "refund-request.json"
+        saved_text = path.read_text()
+        with patch.object(workbench, "_store_images") as store_images:
+            with self.assertRaisesRegex(workbench.WorkbenchError, "refund-request.*different test name"):
+                workbench.save_item(dict(spec, name="Refund, request!", state="Unrelated"))
+        store_images.assert_not_called()
+        self.assertEqual(path.read_text(), saved_text)
+
+        updated = workbench.save_item(dict(original, name="Renamed refund", state="Updated"))
+        self.assertEqual(updated["id"], original["id"])
+        self.assertEqual(workbench.list_items(), [updated])
+
+    def test_concurrent_creates_have_only_one_winner(self):
+        start = threading.Barrier(2)
+
+        def create(state):
+            start.wait(timeout=5)
+            try:
+                return workbench.save_item({"name": "Refund", "state": state, "questions": Q})
+            except workbench.WorkbenchError as err:
+                return str(err)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(create, ["First content", "Second content"]))
+        self.assertEqual(
+            [outcome for outcome in outcomes if isinstance(outcome, str)],
+            ["A saved test already uses 'refund'. Choose a different test name."],
+        )
+        self.assertEqual([outcome for outcome in outcomes if isinstance(outcome, dict)], workbench.list_items())
 
     def test_save_list_run_delete(self):
         item = workbench.save_item(

@@ -131,7 +131,7 @@ export function markBuildEdited() {
     error.hidden = !error.textContent;
   }
   const save = $("#build-save-test");
-  if (save) save.disabled = !W.result || buildResultStale();
+  if (save) save.disabled = !W.expectRepair && (!W.result || buildResultStale());
   const summary = $("#build-request-summary");
   if (summary) summary.textContent = buildRequestSummary(W.stateText, W.questions, W.images.length);
   if ($(".qlist")) refreshQuestionVisibility();
@@ -248,6 +248,17 @@ async function run() {
   }
 }
 
+async function toggleBuildSaveForm() {
+  const repair = W.expectRepair;
+  try {
+    if (!buildResults) await loadBuildResults();
+    if (repair !== W.expectRepair || (!repair && (!W.result || buildResultStale()))) return;
+    buildResults.openBuildSaveForm();
+  } catch (e) {
+    handleError(e);
+  }
+}
+
 async function checkQuestions({ scroll = true } = {}) {
   const questions = validBuildQuestions();
   if (!questions) return;
@@ -314,16 +325,27 @@ export const sampleUrl = (name) => `/img/samples/${name}.png`;
 export function loadInto(
   state,
   questions,
-  { expect = {}, name = "", notes = "", id = null, example = null, images = {}, handoff = null } = {},
+  {
+    expect = {},
+    expectRepair = null,
+    name = "",
+    notes = "",
+    id = null,
+    example = null,
+    images = {},
+    handoff = null,
+  } = {},
 ) {
   if (buildUnsaved() && !window.confirm("Replace the unsaved Build request? Download a Build draft first to keep it."))
     return false;
   invalidateBuildRun();
+  W.buildDocument++;
   W.stateText = typeof state === "string" ? state : JSON.stringify(state, null, 2);
   W.loadedScalarState = ["number", "boolean", "string"].includes(typeof state) ? state : undefined;
   W.questions = fromQuestions(questions);
   W.images = imagesFromSpecs(images);
   W.expect = expect || {};
+  W.expectRepair = expectRepair;
   W.saveName = name;
   W.saveNotes = notes;
   W.editingId = id;
@@ -698,11 +720,11 @@ export function renderBuild() {
           {
             class: "btn sm",
             id: "build-save-test",
-            disabled: !W.result || buildResultStale(),
-            onclick: () => buildResults.openBuildSaveForm(),
+            disabled: !W.expectRepair && (!W.result || buildResultStale()),
+            onclick: toggleBuildSaveForm,
           },
           icon("save"),
-          "Save as test",
+          W.expectRepair ? "Repair expectations" : "Save as test",
         ),
         runBtn,
       ),
@@ -727,7 +749,7 @@ export function renderBuild() {
           ),
     ),
     W.lint ? buildResults.renderLint() : null,
-    W.saveOpen && W.result && !buildResultStale() ? buildResults.renderSaveForm() : null,
+    W.saveOpen && (W.expectRepair || (W.result && !buildResultStale())) ? buildResults.renderSaveForm() : null,
     W.exported ? buildResults.renderExport() : null,
     h(
       "div",

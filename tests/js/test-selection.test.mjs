@@ -135,7 +135,7 @@ function runHarness(overrides = {}) {
     messages = [],
     errors = [];
   let previewDone, runDone;
-  const confirmSpend = async (api, kind, request) => {
+  const confirmSavedSpend = async (api, kind, request) => {
     calls.push(["preview", kind, request]);
     return new Promise((resolve) => {
       previewDone = resolve;
@@ -154,7 +154,7 @@ function runHarness(overrides = {}) {
     selectedTestIds,
     pruneTestResults,
     mergeTestResults,
-    confirmSpend,
+    confirmSavedSpend,
     api,
     toast: (...args) => messages.push(args),
     handleError: (e) => errors.push(e),
@@ -177,7 +177,7 @@ function runHarness(overrides = {}) {
     calls,
     messages,
     errors,
-    approve: (value = true) => previewDone(value),
+    approve: (value = "saved-tests-revision") => previewDone(value),
     finish: (value = result) => runDone.resolve(value),
     fail: (e) => runDone.reject(e),
   };
@@ -194,7 +194,10 @@ test("run busy state spans preview and paid request; the same explicit IDs reach
   h.approve();
   await tick();
   assert.deepEqual(h.calls[0][2], { ids: ["billing", "damage"] });
-  assert.deepEqual(h.calls[1], ["/api/workbench/items/run", h.calls[0][2]]);
+  assert.deepEqual(h.calls[1], [
+    "/api/workbench/items/run",
+    { ...h.calls[0][2], preview_revision: "saved-tests-revision" },
+  ]);
   await h.runTests();
   assert.equal(h.calls.length, 2);
   h.finish({ runs: [passed, error], cost_usd: 0.02, wall_ms: 12 });

@@ -211,6 +211,8 @@ In that case, open the Workbench and add the photo there.
 
 Save a run as a test, name it, and edit its expectations to the behavior you intend. Defaults
 reflect the observed answer; review them rather than treating them as ground truth.
+If the name produces an ID that is already in use, choose another name and save again. To update
+an existing test, open it from **Tests**.
 
 Expectations are keyed by question ID:
 
@@ -229,11 +231,18 @@ Expectations are keyed by question ID:
 | Score | `min`/`max` bound the returned numeric score |
 | Box | `box` holds the expected edges; `iou_min` (default `0.5`) is the least overlap, as intersection over union, that passes |
 
-Bounds are inclusive. A returned answer without an expectation is marked unchecked and does not fail
-the run. Missing answers and expectations for questions no longer in the saved request fail the run.
-Saving rejects unknown expectation IDs; the editor drops expectations for questions you removed.
-Rerunning saved tests makes new API calls. Pin `TYPESAFE_DEFAULT_MODEL` to a specific
-version when you want to compare wording changes against the same model.
+Bounds are inclusive and must be finite numbers. Use a minimum no greater than the maximum.
+Probability bounds, box edges and IoU bounds must be between 0 and 1. Use an option from the
+Choice question and order the box edges left to right and top to bottom. Omit the question ID
+to leave an answer unchecked. A saved test keeps those answers unchecked when opened in Build.
+
+Saving rejects invalid expectations and unknown expectation IDs. The editor drops expectations
+for questions you removed. A saved test with invalid expectations reports an error before making
+a model call. Open it from **Tests**, choose **Repair expectations**, and save the corrected JSON.
+Valid saved tests make new API calls on each run. Missing answers fail the run. Pin
+`TYPESAFE_DEFAULT_MODEL` to a specific version when you want to compare wording changes against
+the same model. If a test changes between the spend preview and the run, preview the saved tests
+again before running them.
 
 In **Tests**, combine text search with status and question-type filters, then sort by name,
 question count, or saved order. Status reflects the latest result for the unchanged saved test

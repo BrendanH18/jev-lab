@@ -649,7 +649,7 @@ def api_wb_dataset_edits_apply(body):
 
 
 def api_wb_items(_body):
-    return {"items": workbench.list_items()}
+    return {"items": [workbench.item_for_browser(item) for item in workbench.list_items()]}
 
 
 def api_wb_save(body):
@@ -677,7 +677,10 @@ def selected_items(body):
 
 
 def api_wb_run_items(body):
-    return workbench.run_items(client, selected_items(body))
+    items = selected_items(body)
+    if "preview_revision" in body and body["preview_revision"] != workbench.items_revision(items):
+        raise BadRequest("The saved tests changed after the spend preview. Run again for a fresh preview.")
+    return workbench.run_items(client, items)
 
 
 def bulk_rows(body, fallback=True):

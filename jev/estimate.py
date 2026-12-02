@@ -214,10 +214,17 @@ def for_upgrade(client: JevClient, dataset_id: str, candidate: Any) -> dict:
 
 
 def for_items(client: JevClient, chosen: List[dict]) -> dict:
-    """workbench.run_items: one call per saved test, with its saved pictures, asking the current model."""
+    """One call per runnable saved test, with its saved pictures, asking the current model."""
     model = client.model
     costs = [
         request_reserve_usd(it.get("state"), it.get("questions") or {}, model, list((it.get("images") or {}).keys()))
         for it in chosen
+        if not workbench.item_expectation_errors(it)
     ]
-    return summarize(client, "items", [_part("saved tests", model, costs)], rows=len(costs))
+    return summarize(
+        client,
+        "items",
+        [_part("saved tests", model, costs)],
+        rows=len(costs),
+        preview_revision=workbench.items_revision(chosen),
+    )

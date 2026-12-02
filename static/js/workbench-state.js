@@ -19,6 +19,8 @@ export const W = {
   runResults: null,
   saveOpen: false,
   expect: {},
+  expectRepair: null,
+  buildDocument: 0, // Changes when a different request replaces the Build editor.
   saveName: "",
   saveNotes: "",
   editingId: null,

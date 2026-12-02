@@ -1,6 +1,6 @@
 // Tests tab: saved requests, current-page selection, and results from user-triggered live runs.
 import { $, api, callStats, copyText, h, handleError, icon, inspect, ms, statusBadge, toast, usd } from "./common.js";
-import { confirmSpend, estimateLine } from "./estimate.js";
+import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import {
   testResultStatus,
   visibleTests,
@@ -51,6 +51,7 @@ export function renderTests() {
     render();
   }
   const search = h("input", {
+    id: "saved-test-search",
     class: "input",
     type: "search",
     value: query,
@@ -164,6 +165,7 @@ export function renderTests() {
           : null,
         search,
         h("input", {
+          id: "saved-test-exclude",
           class: "input",
           type: "search",
           value: testView.exclude,
@@ -175,6 +177,7 @@ export function renderTests() {
           },
         }),
         h("input", {
+          id: "saved-test-id-prefix",
           class: "input",
           type: "search",
           value: testView.idPrefix,
@@ -186,6 +189,7 @@ export function renderTests() {
           },
         }),
         h("input", {
+          id: "saved-test-question-id",
           class: "input",
           type: "search",
           value: testView.questionId,
@@ -309,6 +313,7 @@ export function renderTests() {
               label,
               " ",
               h("input", {
+                id: `saved-test-number-${field}`,
                 class: "input sm",
                 type: "number",
                 min: 0,
@@ -363,6 +368,7 @@ export function renderTests() {
               ["Test ID ends with", "idSuffix"],
             ].map(([label, field]) =>
               h("input", {
+                id: `saved-test-text-${field}`,
                 class: "input",
                 type: "search",
                 "aria-label": label,
@@ -406,6 +412,7 @@ export function renderTests() {
                 label,
                 " ",
                 h("input", {
+                  id: `saved-test-number-${field}`,
                   class: "input sm",
                   type: "number",
                   min: 0,
@@ -527,6 +534,7 @@ export function renderTests() {
                 label,
                 " ",
                 h("input", {
+                  id: `saved-test-number-${field}`,
                   class: "input sm",
                   type: "number",
                   min: 0,
@@ -588,6 +596,7 @@ export function renderTests() {
               { class: "faint" },
               "Saved test IDs, one per line",
               h("textarea", {
+                id: "saved-test-pasted-ids",
                 class: "input",
                 rows: 4,
                 value: testView.pastedIds,
@@ -657,6 +666,7 @@ export function renderTests() {
               "Visible selection limit",
               " ",
               h("input", {
+                id: "saved-test-visible-limit",
                 class: "input sm",
                 type: "number",
                 min: 1,
@@ -892,6 +902,7 @@ export function renderTests() {
           "label",
           { class: "faint" },
           h("input", {
+            id: "saved-test-show-details",
             type: "checkbox",
             checked: testView.details,
             onchange: (event) => {
@@ -964,7 +975,9 @@ export function renderTests() {
                     ),
                   ),
                   it.notes ? h("div", { class: "muted", style: { fontSize: "12.5px" } }, it.notes) : null,
-                  r?.error ? h("div", { class: "checks", style: { color: "var(--critical-text)" } }, r.error) : null,
+                  r?.error
+                    ? h("div", { class: "checks", role: "alert", style: { color: "var(--critical-text)" } }, r.error)
+                    : null,
                   testView.details && r && !r.error
                     ? h(
                         "div",
@@ -1007,10 +1020,11 @@ export function renderTests() {
                   h(
                     "button",
                     {
+                      id: `saved-test-run-${it.id}`,
                       class: "btn sm ghost",
                       disabled: busy,
                       "aria-label": `Run test ${it.name || it.id}`,
-                      onclick: () => runTests([it.id]),
+                      onclick: ({ currentTarget }) => runTests([it.id], false, currentTarget),
                     },
                     icon("play"),
                   ),
@@ -1070,17 +1084,20 @@ function downloadTestMetadata(items, format) {
   URL.revokeObjectURL(url);
 }
 
-async function runTests(ids = null, fromSelection = false) {
+async function runTests(ids = null, fromSelection = false, opener = null) {
   if (testView.busy) return;
   reconcileTests();
   const body = testRunBody(W.items, ids);
   if (!body) return;
   const snapshot = testRunSnapshot(W.items, body);
   const requestedItems = JSON.parse(JSON.stringify(W.items.filter((item) => body.ids.includes(item.id))));
+  const doc = opener?.ownerDocument;
+  const restoreId = opener && doc.activeElement === opener ? opener.id : null;
   testView.busy = true;
   render();
   try {
-    if (!(await confirmSpend(api, "items", body))) return;
+    const revision = await confirmSavedSpend(api, "items", body);
+    if (!revision) return;
     const now = testRunBody(W.items, fromSelection ? testView.selected : ids);
     if (testRunSnapshot(W.items, now) !== snapshot) {
       toast(
@@ -1089,13 +1106,22 @@ async function runTests(ids = null, fromSelection = false) {
       );
       return;
     }
-    const batch = await api("/api/workbench/items/run", body);
+    const batch = await api("/api/workbench/items/run", { ...body, preview_revision: revision });
     W.runResults = mergeTestResults(W.runResults, batch, W.items, requestedItems);
   } catch (e) {
     handleError(e);
   } finally {
+    const active = doc?.activeElement;
+    const focusId = active?.closest("#view") ? active.id : active === doc?.body ? restoreId : null;
+    const selection =
+      typeof active?.selectionStart === "number"
+        ? [active.selectionStart, active.selectionEnd, active.selectionDirection]
+        : null;
     testView.busy = false;
     render();
+    const target = focusId && W.tab === "tests" ? doc.getElementById(focusId) : null;
+    target?.focus();
+    if (selection) target?.setSelectionRange(...selection);
   }
 }
 

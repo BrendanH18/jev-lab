@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import statistics
@@ -140,6 +141,67 @@ def run(client: JevClient, state: Any, questions: Any, image_specs: Any = None, 
 
 
 EDGES = ("left", "top", "right", "bottom")
+EXPECTATION_KEYS = {
+    "choice": {"choice", "min", "max"},
+    "noul": {"min", "max"},
+    "score": {"min", "max"},
+    "box": {"box", "iou_min"},
+}
+
+
+def _expectation_number(value: Any, field: str, *, fraction: bool) -> None:
+    try:
+        finite = type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise WorkbenchError("%s must be a finite number" % field)
+    if fraction and not 0 <= value <= 1:
+        raise WorkbenchError("%s must be between 0 and 1" % field)
+
+
+def _validate_expectation(question: dict, expect: Any) -> None:
+    if not isinstance(expect, dict):
+        raise WorkbenchError("use an object of checks, or omit this question's expectation")
+    if not expect:  # Earlier Build versions saved {} when all bounds were cleared.
+        return
+    kind = question["type"]
+    for key in expect:
+        if key not in EXPECTATION_KEYS[kind]:
+            raise WorkbenchError("%r is not a supported %s check" % (key, kind))
+    if "choice" in expect and (not isinstance(expect["choice"], str) or expect["choice"] not in question["criteria"]):
+        raise WorkbenchError("choice must name one of the question's options")
+    for key in ("min", "max"):
+        if key in expect:
+            _expectation_number(expect[key], key, fraction=kind != "score")
+    if "min" in expect and "max" in expect and expect["min"] > expect["max"]:
+        raise WorkbenchError("min must be less than or equal to max")
+    if kind == "box":
+        box = expect.get("box")
+        if not isinstance(box, dict) or set(box) != set(EDGES):
+            raise WorkbenchError("box must contain left, top, right and bottom edges")
+        for edge in EDGES:
+            _expectation_number(box[edge], "box.%s" % edge, fraction=True)
+        if box["left"] > box["right"] or box["top"] > box["bottom"]:
+            raise WorkbenchError("box edges must be ordered left to right and top to bottom")
+        if "iou_min" in expect:
+            _expectation_number(expect["iou_min"], "iou_min", fraction=True)
+
+
+def item_expectation_errors(item: dict) -> Dict[str | None, str]:
+    expect = item.get("expect", {})
+    if not isinstance(expect, dict):
+        return {None: "expect must be an object keyed by question id"}
+    errors: Dict[str | None, str] = {}
+    for qid, checks in expect.items():
+        if qid not in item["questions"]:
+            errors[qid] = "Expectation refers to unknown question %r" % qid
+            continue
+        try:
+            _validate_expectation(item["questions"][qid], checks)
+        except WorkbenchError as err:
+            errors[qid] = "Question %r has an invalid expectation: %s" % (qid, err)
+    return errors
 
 
 def iou(a: dict, b: dict) -> float:
@@ -158,8 +220,6 @@ def check_expectation(answer: dict, expect: dict) -> dict:
     checks: List[str] = []
     ok = True
     if answer["type"] == "box":
-        if "box" not in expect:
-            return {"ok": True, "checks": ["no box expected"]}
         overlap = iou({k: float(answer["box"][k]) for k in EDGES}, {k: float(expect["box"][k]) for k in EDGES})
         floor = float(expect.get("iou_min", 0.5))
         hit = overlap >= floor
@@ -200,6 +260,8 @@ def default_expectation(answer: dict) -> dict:
 
 
 # --- saved items ---------------------------------------------------------------------------
+
+_ITEM_LOCK = threading.Lock()
 
 
 def slugify(name: str) -> str:
@@ -284,26 +346,28 @@ def item_images_for_browser(item: dict) -> Dict[str, dict]:
 def save_item(spec: dict) -> dict:
     name = (spec.get("name") or "").strip()
     state, questions = validate_state(spec.get("state")), validate_questions(spec.get("questions"))
+    item_id = spec.get("id")
     item = {
-        "id": spec.get("id") or slugify(name),
-        "name": name or spec.get("id"),
+        "id": item_id or slugify(name),
+        "name": name or item_id,
         "notes": (spec.get("notes") or "")[:2000],
         "state": state,
         "questions": questions,
-        "expect": spec.get("expect") or {},
+        "expect": spec.get("expect", {}),
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    if not isinstance(item["expect"], dict):
-        raise WorkbenchError("expect must be an object keyed by question id")
-    unknown = [qid for qid in item["expect"] if qid not in questions]
-    if unknown:
-        raise WorkbenchError("Expectation refers to unknown question %r" % unknown[0])
-    stored = _store_images(state, questions, spec.get("images"))
-    if stored:
-        item["images"] = stored
+    errors = item_expectation_errors(item)
+    if errors:
+        raise WorkbenchError(next(iter(errors.values())))
     path = _path(item["id"])
-    text = json.dumps(item, indent=2, ensure_ascii=False) + "\n"
-    _write_atomic(path, text)
+    with _ITEM_LOCK:
+        if not item_id and (path.exists() or path.is_symlink()):
+            raise WorkbenchError("A saved test already uses %r. Choose a different test name." % item["id"])
+        stored = _store_images(state, questions, spec.get("images"))
+        if stored:
+            item["images"] = stored
+        text = json.dumps(item, indent=2, ensure_ascii=False) + "\n"
+        _write_atomic(path, text)
     return item
 
 
@@ -318,6 +382,27 @@ def list_items() -> List[dict]:
     return items
 
 
+def items_revision(items: List[dict]) -> str:
+    """Bind a spend preview to these saved inputs and their question order."""
+    return hashlib.sha256(json.dumps(items, separators=(",", ":")).encode()).hexdigest()
+
+
+def item_for_browser(item: dict) -> dict:
+    errors = item_expectation_errors(item)
+    if errors:
+        draft = json.dumps(item["expect"], indent=2, ensure_ascii=False)
+        # Old hand-edited files can contain NaN and Infinity, which browsers cannot parse as JSON.
+        item = dict(
+            item,
+            expect=json.loads(draft, parse_constant=lambda _: None),
+            expectation_repair={"error": next(iter(errors.values())), "text": draft},
+        )
+    expect = item.get("expect")
+    if isinstance(expect, dict) and {} in expect.values():
+        return dict(item, expect={qid: checks for qid, checks in expect.items() if checks != {}})
+    return item
+
+
 def load_item(item_id: str) -> dict:
     try:
         return json.loads(_path(item_id).read_text())
@@ -327,10 +412,11 @@ def load_item(item_id: str) -> dict:
 
 def delete_item(item_id: str) -> bool:
     path = _path(item_id)
-    if path.exists():
-        path.unlink()
-        return True
-    return False
+    with _ITEM_LOCK:
+        if path.exists():
+            path.unlink()
+            return True
+        return False
 
 
 # --- saved datasets ------------------------------------------------------------------------
@@ -708,6 +794,20 @@ def delete_dataset(dataset_id: str) -> bool:
 
 def run_item(client: JevClient, item: dict) -> dict:
     started = time.perf_counter()
+    errors = item_expectation_errors(item)
+    if errors:
+        return {
+            "id": item.get("id"),
+            "name": item.get("name"),
+            "error": next(iter(errors.values())),
+            "ok": False,
+            "results": {
+                qid: {"ok": False, "checks": [message], "answer": None}
+                for qid, message in errors.items()
+                if qid is not None
+            },
+            "elapsed_ms": (time.perf_counter() - started) * 1000,
+        }
     try:
         assets = item_images(item)
         result = client.system_one(item["state"], item["questions"], assets=assets or None)
@@ -721,20 +821,19 @@ def run_item(client: JevClient, item: dict) -> dict:
             "elapsed_ms": (time.perf_counter() - started) * 1000,
         }
     results = {}
-    expectations = item.get("expect") or {}
+    expectations = item.get("expect", {})
     ok = True
-    for qid in dict.fromkeys([*item["questions"], *expectations, *result.answers]):
+    for qid in dict.fromkeys([*item["questions"], *result.answers]):
         answer = result.answers.get(qid)
-        expect = expectations.get(qid)
-        if qid in expectations and qid not in item["questions"]:
-            verdict = {"ok": False, "checks": ["expectation refers to an unknown question"]}
-        elif answer is None:
+        if answer is None:
             verdict = {"ok": False, "checks": ["missing answer"]}
-        elif expect:
+        elif expectations.get(qid):
             try:
-                verdict = check_expectation(answer, expect)
+                if answer["type"] != item["questions"][qid]["type"]:
+                    raise ValueError("answer type does not match the question")
+                verdict = check_expectation(answer, expectations[qid])
             except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
-                verdict = {"ok": False, "checks": ["invalid expectation %s: %r" % (json.dumps(expect)[:120], err)]}
+                verdict = {"ok": False, "checks": ["could not check answer: %s" % err]}
         else:
             verdict = {"ok": None, "checks": ["no expectation"]}
         if verdict["ok"] is False:
