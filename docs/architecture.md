@@ -157,4 +157,9 @@ with a dataset, which says when those rows stop looking like it, not whether the
 For setup and contribution checks, see [CONTRIBUTING.md](../CONTRIBUTING.md). For trust boundaries,
 key handling, and the limitations of estimated spending guards, see [SECURITY.md](../SECURITY.md).
 
-Counter sends the labeled conversation and latest customer message in one request per turn. The browser owns the transcript; the server stores no chats. `/api/counter/decide` replays saved answers without a call. Policy replay shows alternative decisions without rewriting sent replies or the context of later judgments.
+Counter sends the labeled conversation and latest customer message in one request per turn. The
+browser owns the transcript and the server stores no chats. `/api/counter/decide` replays saved
+answers without a call. Policy replay shows alternative decisions and preserves sent replies and the
+context of later judgments. Sending pauses until replay succeeds for the current policy. The turn
+endpoint checks the transcript for a sent handoff and applies the current policy to the prior answers
+before calling Jev.

@@ -80,8 +80,11 @@ test("Counter preserves the draft selection through policy replay", async ({ pag
   await page.getByRole("button", { name: /Next sample turn/ }).click();
   expect((await turn).status()).toBe(200);
   const input = page.getByRole("textbox", { name: "Customer message" });
+  const send = page.getByRole("button", { name: "Send customer turn" });
+  const next = page.getByRole("button", { name: /Next sample turn/ });
   await expect(input).toBeEnabled();
   await input.fill("This order needs tracking.");
+  await expect(send).toBeEnabled();
   let release;
   const resume = new Promise((resolve) => {
     release = resolve;
@@ -95,6 +98,8 @@ test("Counter preserves the draft selection through policy replay", async ({ pag
   const replay = page.waitForRequest("**/api/counter/decide");
   await slider.press("ArrowLeft");
   await replay;
+  await expect(send).toBeDisabled();
+  await expect(next).toBeDisabled();
   await expect(slider).toBeFocused();
   await expect(input).toHaveJSProperty("selectionStart", 5);
   await expect(input).toHaveJSProperty("selectionEnd", 10);
@@ -103,8 +108,45 @@ test("Counter preserves the draft selection through policy replay", async ({ pag
   release();
   await completed;
   await expect(page.locator("#result")).toContainText("Re-decided in");
+  await expect(send).toBeEnabled();
+  await expect(next).toBeEnabled();
   await expect(input).toBeFocused();
   await expect(input).toHaveJSProperty("selectionStart", 5);
   await expect(input).toHaveJSProperty("selectionEnd", 10);
   await expect(input).toHaveValue("This order needs tracking.");
+});
+
+test("Counter fits the next sample and keeps keyboard focus after a handoff on a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`${app.base}/counter`);
+  const slider = page.getByRole("slider", { name: "Ask for a person" });
+  const next = page.getByRole("button", { name: /Next sample turn/ });
+  const input = page.getByRole("textbox", { name: "Customer message" });
+  await slider.press("End");
+  const turn = page.waitForResponse("**/api/counter/turn");
+  await next.click();
+  expect((await turn).status()).toBe(200);
+  await expect(next).toBeEnabled();
+  const bounds = await next.boundingBox();
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+
+  const { promise, resolve } = Promise.withResolvers();
+  await page.route("**/api/counter/decide", async (route) => {
+    await promise;
+    await route.continue();
+  });
+  const requested = page.waitForRequest("**/api/counter/decide");
+  await slider.press("Home");
+  try {
+    await requested;
+    await input.fill("Keep this draft.");
+    await expect(input).toBeFocused();
+  } finally {
+    resolve();
+  }
+  const hint = page.locator("#compose-hint");
+  await expect(hint).toContainText("The current policy hands this chat to a person");
+  await expect(hint).toBeFocused();
+  await expect(input).toBeDisabled();
+  await expect(input).toHaveValue("Keep this draft.");
 });

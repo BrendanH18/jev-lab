@@ -209,14 +209,18 @@ def decide(turn_answers: list, policy: Optional[dict] = None) -> list:
 
 
 def turn(client: JevClient, transcript: Any, turn_answers: Any, policy: Any = None) -> dict:
-    transcript, saved, p = clean_transcript(transcript), check_answers(turn_answers), full_policy(policy)
-    if len(saved) != len(transcript) // 2:
+    transcript, p = clean_transcript(transcript), full_policy(policy)
+    previous = decide(turn_answers, p)
+    if len(previous) != len(transcript) // 2:
         raise ValueError("Provide one saved answer object per previous customer turn.")
+    if any(reply["text"] == REPLIES["handoff"] for reply in transcript[1::2]):
+        raise ValueError("This chat was handed to a person. Start a new chat.")
+    if previous and previous[-1]["action"] == "handoff":
+        raise ValueError("The current policy hands this chat to a person. Adjust the policy or start a new chat.")
     result = client.system_one(state_for(transcript), questions())
-    answers = saved + [result.answers]
     return {
         "answers": result.answers,
-        "decisions": decide(answers, p),
+        "decisions": decide(turn_answers + [result.answers], p),
         "policy": p,
         "meta": result.meta(),
         "trace": result.trace(),

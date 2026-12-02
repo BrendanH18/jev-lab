@@ -392,8 +392,10 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
             got.append(d["action"])
             transcript.append({"speaker": "bot", "text": d["text"]})
             out["counter"].append({"label": ex["label"], "turn": len(saved), "decision": d, "meta": r["meta"]})
+            if d["action"] == "handoff":
+                break
         ok = got == ex["expect"]
-        if len(got) == len(ex["turns"]):
+        if len(got) == len(ex["turns"]) or got[-1:] == ["handoff"]:
             validation.check(ok)
         print("%s expect=%s got=%s %s" % (ex["label"], ex["expect"], got, "ok" if ok else "??"))
 
