@@ -72,6 +72,10 @@ def _run(world: World, plan: dict, context: dict) -> tuple:
         return None, str(err)
 
 
+class AutopilotError(ValueError):
+    pass
+
+
 class Autopilot:
     def __init__(self, client: JevClient):
         self.client = client
@@ -79,35 +83,62 @@ class Autopilot:
         self.naive = World()
         self.records: Dict[str, dict] = {}
         self._lock = threading.Lock()
+        self._pending: set[str] = set()
 
-    def reset(self) -> None:
+    def reset(self) -> dict:
         with self._lock:
             self.integrated.reset()
             self.naive.reset()
             self.records.clear()
+            # Each run owns its reservations, even while calls from an older run finish.
+            self._pending = set()
+            return {**self._worlds(), "records": []}
 
     def process(self, message: dict) -> dict:
+        return self.process_with_worlds(message)["record"]
+
+    def process_with_worlds(self, message: dict) -> dict:
+        message_id = message.get("id")
+        with self._lock:
+            pending = self._pending
+            if message_id:
+                if message_id in self.records:
+                    raise AutopilotError("This email was already processed. Reload Autopilot to see the result.")
+                if message_id in pending:
+                    raise AutopilotError("This email is already being processed. Reload Autopilot after it finishes.")
+                pending.add(message_id)
+        try:
+            return self._process(message, message_id, pending)
+        finally:
+            if message_id:
+                with self._lock:
+                    pending.discard(message_id)
+
+    def _process(self, message: dict, message_id: str | None, pending: set[str]) -> dict:
         text = _text(message)
         cands = dispatch.candidates(text)
         state = shield.state_for(message)
-        qs = merged_questions(self.integrated, cands)
         photo = attached_photo(message)
         assets = None
+        with self._lock:
+            self._require_current(pending)
+            qs = merged_questions(self.integrated, cands)
         if photo:
-            ref, entry, attachment = photo
+            ref, entry, _ = photo
             state["photo"] = ref
             qs.update(photo_questions())
             assets = {ref: entry}
         result = self.client.system_one(state, qs, assets=assets)
-        s_answers, d_answers = split(result.answers)
-        evidence = claims.evidence(photo_answers(result.answers)) if photo else None
-
-        fact = shield.facts(message, s_answers, self.integrated.state["vendors"])
-        verdict = shield.verdict(s_answers, fact)
-        sender = message.get("from_email", "")
-        context = _context(message, s_answers)
 
         with self._lock:
+            self._require_current(pending)
+            s_answers, d_answers = split(result.answers)
+            evidence = claims.evidence(photo_answers(result.answers)) if photo else None
+            fact = shield.facts(message, s_answers, self.integrated.state["vendors"])
+            verdict = shield.verdict(s_answers, fact)
+            sender = message.get("from_email", "")
+            context = _context(message, s_answers)
+
             # Integrated pipeline: Shield gates, sender facts feed Dispatch's checks.
             plan_i = dispatch.plan(
                 d_answers,
@@ -119,6 +150,13 @@ class Autopilot:
                 sender_checks=True,
                 evidence=evidence,
             )
+            # Dispatch alone uses the same answers and trusts the email as if the owner had typed it.
+            plan_n = dispatch.plan(
+                d_answers, cands, self.naive, "email", message.get("body", ""), sender_email=sender, sender_checks=False
+            )
+            trace = result.trace()
+
+            # Finish processing the response before making changes a retry could repeat.
             executed_i, error_i = None, None
             if verdict["level"] == "quarantine":
                 lane = "quarantine"
@@ -134,20 +172,22 @@ class Autopilot:
             else:
                 lane = "needs_you"
 
-            # Dispatch alone: same answers, trusts the email as if the owner had typed it.
-            plan_n = dispatch.plan(
-                d_answers, cands, self.naive, "email", message.get("body", ""), sender_email=sender, sender_checks=False
-            )
             executed_n, error_n = None, None
             if plan_n["decision"] == "execute":
                 executed_n, error_n = _run(self.naive, plan_n, context)
 
+            if not message_id:
+                number = len(self.records) + 1
+                message_id = f"msg-{number}"
+                while message_id in self.records or message_id in pending:
+                    number += 1
+                    message_id = f"msg-{number}"
             record = {
-                "id": message.get("id") or "msg-%d" % (len(self.records) + 1),
+                "id": message_id,
                 "message": {k: message.get(k) for k in ("from_name", "from_email", "subject", "body")},
                 "label": message.get("label"),
-                "meta": result.meta(),
-                "trace": result.trace(),
+                "meta": trace["meta"],
+                "trace": trace,
                 "shield": {"verdict": verdict, "fact": fact},
                 "photo": {"sample": photo[2]["sample"], "name": photo[2].get("name"), "evidence": evidence}
                 if photo
@@ -162,8 +202,12 @@ class Autopilot:
                 },
                 "naive": {"plan": plan_n, "executed": executed_n, "error": error_n},
             }
-            self.records[record["id"]] = record
-            return record
+            self.records[message_id] = record
+            return {"record": record, "worlds": self._worlds()}
+
+    def _require_current(self, pending: set[str]) -> None:
+        if pending is not self._pending:
+            raise AutopilotError("The inbox was reset. Reload Autopilot to continue.")
 
     def resolve(self, record_id: str, approve: bool) -> dict:
         with self._lock:
@@ -228,11 +272,10 @@ class Autopilot:
 
     def snapshot(self) -> dict:
         with self._lock:
-            return {
-                "integrated": self.integrated.snapshot(),
-                "naive": self.naive.snapshot(),
-                "records": list(self.records.values()),
-            }
+            return {**self._worlds(), "records": list(self.records.values())}
+
+    def _worlds(self) -> dict:
+        return {"integrated": self.integrated.snapshot(), "naive": self.naive.snapshot()}
 
 
 def find_message(inbox: list, message_id: Optional[str]) -> Optional[dict]:

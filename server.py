@@ -70,7 +70,7 @@ from jev import (
     upgrade,
     workbench,
 )
-from jev.autopilot import Autopilot, find_message
+from jev.autopilot import Autopilot, AutopilotError, find_message
 from jev.client import JevClient, JevError, is_versioned, price_per_input_token, supports_box
 from jev.config import PROJECT_ROOT, SAMPLES_DIR, Settings
 from jev.play import Games
@@ -439,7 +439,7 @@ def api_autopilot_process(body):
     message = find_message(INBOX, body.get("id")) if body.get("id") else body.get("message")
     if not message:
         raise BadRequest("Unknown message")
-    return {"record": autopilot.process(message), "worlds": _autopilot_worlds()}
+    return autopilot.process_with_worlds(message)
 
 
 def api_autopilot_resolve(body):
@@ -451,8 +451,7 @@ def api_autopilot_state(_body):
 
 
 def api_autopilot_reset(_body):
-    autopilot.reset()
-    return autopilot.snapshot()
+    return autopilot.reset()
 
 
 def api_autopilot_benchmark(body):
@@ -1340,6 +1339,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, route(body))
             except (
                 BadRequest,
+                AutopilotError,
                 workbench.WorkbenchError,
                 calibrate.CalibrationError,
                 envfile.EnvFileError,
