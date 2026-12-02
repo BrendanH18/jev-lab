@@ -6,7 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -514,7 +514,9 @@ class ScriptTests(Temp):
     def configured(self):
         fake = self.client()
         fake.configured, fake.backend = True, "fake"
-        fake.guard = type("G", (), {"snapshot": lambda self: {"live_calls": 0, "input_tokens": 0, "spent_usd": 0.0}})()
+        fake.guard = type(
+            "G", (), {"snapshot": lambda self: {"live_calls": len(fake.calls), "input_tokens": 0, "spent_usd": 0.0}}
+        )()
         return fake
 
     def rows_file(self, lines, name="new.jsonl"):
@@ -523,16 +525,23 @@ class ScriptTests(Temp):
         return str(path)
 
     def test_repeated_selection_compares_only_tuning_rows(self):
-        same = self.rows_file(["billing again %d" % i for i in range(12)])
+        same = self.rows_file(
+            ["billing again %d" % i for i in range(12)]
+            + ["billing 0", '{"text": "billing 0"}', '{"text": "billing marked", "_test": true}']
+        )
         dataset = workbench.load_dataset("tickets")
         dataset["rows"][0]["_test"] = True
         workbench.write_dataset(dataset)
         client = self.configured()
         code, out = self.main("tickets", "tickets", "--drift", same, client=client)
-        self.assertNotIn({"text": "billing 0"}, [state for state, _ in client.calls])
+        sent = [state["text"] for state, _ in client.calls]
+        self.assertNotIn("billing 0", sent)
+        self.assertNotIn("billing marked", sent)
         self.assertEqual(len(client.calls), 23)
         self.assertEqual(code, 0, out)
-        self.assertIn("11 dataset rows and 12 new rows", out)
+        self.assertIn("11 dataset rows and 12 new rows", out.splitlines()[0])
+        self.assertIn("3 of the new rows are test rows", out)
+        self.assertIn("23 live calls", out)
 
     def test_exit_status_follows_the_comparison(self):
         same = self.rows_file(["billing again %d" % i for i in range(12)])
@@ -547,6 +556,33 @@ class ScriptTests(Temp):
         self.assertIn("SHIFT", out)
         self.assertIn("worth labeling, new row 11 (dept=tech, refund=yes): tech 0", out)
         self.assertEqual(json.loads(out_file.read_text())["status"], "shift")
+
+    def test_unwritable_report_preserves_the_drift_summary(self):
+        same = self.rows_file(["billing again %d" % i for i in range(12)])
+        for destination in (str(self.dir), ""):
+            with self.subTest(destination=destination), redirect_stderr(io.StringIO()) as err:
+                code, out = self.main("--drift", same, "--out", destination, client=self.configured())
+                self.assertEqual(code, 2, out)
+                self.assertIn("STEADY", out)
+                self.assertIn("24 live calls", out)
+                self.assertIn("Could not write the detailed report", err.getvalue())
+
+    def test_drift_rejects_a_new_row_without_a_required_picture_before_any_calls(self):
+        workbench.save_dataset(
+            {
+                "name": "Photos",
+                "questions": dict(Q, damage={"type": "box", "instructions": "The damage in `photo`"}),
+                "rows": [{"text": "billing photo", "_image": "intact-bag"}],
+            }
+        )
+        checks.save_check("photos", SPEC)
+        client = self.configured()
+        code, out = self.main("photos", "--drift", self.rows_file(["no picture"]), client=client)
+        self.assertEqual(code, 2, out)
+        self.assertIn("Box questions need a picture", out)
+        self.assertNotIn("one call per row", out)
+        self.assertIn("0 live calls", out)
+        self.assertEqual(client.calls, [])
 
     def test_errors_exit_2(self):
         workbench.save_dataset(

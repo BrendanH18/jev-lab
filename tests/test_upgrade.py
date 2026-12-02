@@ -7,7 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -268,7 +268,9 @@ class ScriptTests(Temp):
     def configured(candidate):
         fake = VersionClient({"jev-1.14.0": same, "jev-1.15.0": candidate})
         fake.configured, fake.backend = True, "fake"
-        fake.guard = type("G", (), {"snapshot": lambda self: {"live_calls": 0, "input_tokens": 0, "spent_usd": 0.0}})()
+        fake.guard = type(
+            "G", (), {"snapshot": lambda self: {"live_calls": len(fake.calls), "input_tokens": 0, "spent_usd": 0.0}}
+        )()
         return fake
 
     def test_exit_status_follows_the_verdict(self):
@@ -287,6 +289,28 @@ class ScriptTests(Temp):
         self.assertEqual(
             workbench.load_dataset("tickets")["check"]["tuned_on"], "jev-1.14.0", "the script never moves it"
         )
+
+    def test_unwritable_report_preserves_the_upgrade_summary(self):
+        with redirect_stderr(io.StringIO()) as err:
+            code, out = self.main("--upgrade-to", "jev-1.15.0", "--out", str(self.dir), client=self.configured(same))
+        self.assertEqual(code, 2, out)
+        self.assertIn("KEEP", out)
+        self.assertIn("40 live calls", out)
+        self.assertIn("Could not write the detailed report", err.getvalue())
+
+    def test_rejects_the_ignored_model_override_for_runs_and_estimates(self):
+        for mode in ([], ["--estimate"]):
+            with (
+                self.subTest(mode=mode),
+                redirect_stderr(io.StringIO()) as err,
+                patch.object(check_script, "JevClient", side_effect=AssertionError("Unexpected client creation")),
+            ):
+                with self.assertRaises(SystemExit) as exit_error:
+                    check_script.main([*mode, "--upgrade-to", "jev-1.15.0", "--model", "jev-1.13.0"])
+                self.assertEqual(exit_error.exception.code, 2)
+                message = err.getvalue().splitlines()[-1]
+                self.assertIn("--model", message)
+                self.assertIn("--upgrade-to", message)
 
     def test_errors_exit_2(self):
         code, out = self.main("--upgrade-to", "jev-1.14.0", client=self.configured(same))

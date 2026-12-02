@@ -1232,14 +1232,17 @@ uv run --locked scripts/check.py --list              # show the checks, and any 
 uv run --locked scripts/check.py support-tickets --estimate  # calls and an upper bound on their cost; no model calls
 ```
 
-`--list` and `--estimate` make no calls and need no key. The other forms make one live call per row.
-[Drift](#compare-new-rows-with-a-checks-dataset) and [version moves](#move-a-check-to-a-new-version)
-have their own options.
+`--list` and `--estimate` make no calls and need no key. Use `--list` on its own or with dataset IDs.
+`--estimate` prints to the terminal and cannot be combined with `--out`. Ordinary reruns make one
+live call per tuning row. [Drift](#compare-new-rows-with-a-checks-dataset) and
+[version moves](#move-a-check-to-a-new-version) have their own options. Conflicting options exit 2
+before any model calls.
 
 It makes paid calls with the configured key and prints one report per check. It exits 0 when every
 check passed, 1 when any failed, and 2 when a check could not be judged or none was found. `--out
 report.json` writes the reports, which include rows and answers, so review the file before sharing
-it. If the detailed report cannot be written, a check rerun still prints its summary and exits 2.
+it. If the detailed report cannot be written, the command still prints its summary and exits 2.
+This also applies to drift and upgrade reports.
 Saved checks live in their datasets under the gitignored `data/workbench/datasets/` directory.
 Jev Lab maintainers run live checks manually on Boat using the `jev-lab-live` environment and
 synthetic or approved datasets. Jev Lab's GitHub Actions runs offline tests with stubbed model
@@ -1317,7 +1320,9 @@ changes the least; the retuned ones may automate more, and the cross-validated n
 
 From a terminal, `scripts/check.py --upgrade-to jev-1.15.0` runs the same comparison for every check, or for the
 ids you name, and prints each verdict. It never changes a check. It exits 0 when every check can move, 1 when any
-should stay, and 2 when one could not be judged. `--out` writes the reports, which include rows.
+should stay, and 2 when one could not be judged. The comparison uses the saved tuned-on version and the
+candidate named by `--upgrade-to`. `--model` cannot be combined with `--upgrade-to`, including when estimating
+the upgrade. `--out` writes the reports, which include rows.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
