@@ -149,6 +149,35 @@ class HistoryTests(unittest.TestCase):
         for secret in ("secret-label", "private-input", "_expect", "ticket 1"):
             self.assertNotIn(secret, text)
 
+    def test_listing_keeps_other_revisions_when_an_older_file_cannot_be_read(self):
+        for version in ("first", "second", "third", "current"):
+            workbench.save_dataset(self.spec(notes=version))
+        paths = history._revisions("tickets")
+        blocked = paths[1]
+        original = {path: path.read_bytes() for path in [*paths, workbench._dataset_path("tickets")]}
+        expected = history.revisions("tickets")
+        entry = expected["revisions"][1]
+        expected["revisions"][1] = {
+            "revision": blocked.stem,
+            "at": entry["at"],
+            "current": False,
+            "error": "Not a readable dataset file",
+        }
+        read_bytes = Path.read_bytes
+
+        for failure in (PermissionError, OSError):
+
+            def read_with_error(path, failure=failure):
+                if path == blocked:
+                    raise failure("cannot read archived file")
+                return read_bytes(path)
+
+            with self.subTest(failure=failure), patch.object(Path, "read_bytes", read_with_error):
+                self.assertEqual(history.revisions("tickets"), expected)
+
+        self.assertEqual(history._revisions("tickets"), paths)
+        self.assertEqual({path: path.read_bytes() for path in original}, original)
+
     def test_delete_keeps_history_and_restore_recreates_the_dataset(self):
         workbench.save_dataset(self.spec(notes="keep me"))
         workbench.delete_dataset("tickets")
@@ -272,17 +301,19 @@ class HistoryTests(unittest.TestCase):
                 self.assertIn("error", history.revisions("tickets")["revisions"][0])
                 self.assertEqual(history.recovery_list(), {"datasets": [], "damaged": []})
 
-    def test_recovery_catalog_keeps_other_results_when_a_current_file_cannot_be_read(self):
+    def test_recovery_catalog_keeps_other_results_when_current_or_newest_files_cannot_be_read(self):
         workbench.save_dataset(self.spec())
         workbench.save_dataset(self.spec(notes="later version"))
         workbench.save_dataset(dict(self.spec(), name="Deleted"))
         workbench.delete_dataset("deleted")
-        blocked = workbench._dataset_path("tickets")
+        workbench.save_dataset(dict(self.spec(), name="Archived"))
+        workbench.delete_dataset("archived")
+        blocked = {workbench._dataset_path("tickets"), history._revisions("archived")[-1]}
         read_bytes = Path.read_bytes
 
         def read_with_permissions(path):
-            if path == blocked:
-                raise PermissionError("cannot read current file")
+            if path in blocked:
+                raise PermissionError("cannot read dataset file")
             return read_bytes(path)
 
         with patch.object(Path, "read_bytes", read_with_permissions):
