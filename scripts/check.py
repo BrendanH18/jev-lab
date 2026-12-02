@@ -45,7 +45,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 import time
+from contextlib import suppress
 from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 
@@ -434,13 +436,25 @@ def print_upgrade(rep: dict) -> None:
 
 
 def write_report(path: str | None, data: dict | list[dict], *, plain_text: bool = True) -> bool:
-    if path is not None:
-        try:
-            Path(path).write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
-        except OSError as err:
-            if plain_text:
-                print(f"Could not write the detailed report: {err}", file=sys.stderr)
-            return False
+    if path is None:
+        return True
+    partial = None
+    try:
+        destination = Path(path).resolve()
+        if destination.exists() and not destination.is_file():
+            raise OSError(f"Expected a regular report file: {path}")
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False) as stream:
+            partial = Path(stream.name)
+            json.dump(data, stream, indent=1, default=str)
+        partial.replace(destination)
+    except (OSError, RuntimeError) as err:
+        if plain_text:
+            print(f"Could not write the detailed report: {err}", file=sys.stderr)
+        return False
+    finally:
+        if partial is not None:
+            with suppress(OSError):
+                partial.unlink(missing_ok=True)
     return True
 
 
@@ -574,6 +588,15 @@ def run_drift(args: argparse.Namespace, ids: list[str], with_checks: dict) -> in
     rows = drift_rows(args, ids, with_checks)
     if rows is None:
         return 2
+    if args.out is not None:
+        try:
+            with suppress(FileNotFoundError):
+                if Path(args.drift).samefile(args.out):
+                    print("--out must name a different file from --drift.")
+                    return 2
+        except OSError as err:
+            print(f"Cannot check --out: {err}")
+            return 2
     client = JevClient()
     if not client.configured:
         print("No API key. Set TYPESAFE_API_KEY or add it to .env.")
