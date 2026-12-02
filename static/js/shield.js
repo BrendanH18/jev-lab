@@ -50,6 +50,7 @@ const S = {
   liveTimer: null,
   live: false,
   results: {}, // id -> last /api/shield result
+  batchFailures: new Map(), // failed batch attempts for messages with a retained verdict
   weights: null,
   policy: null,
 };
@@ -259,6 +260,7 @@ async function screen(message) {
     if (S.pending.get(id) !== pending || keyRev !== S.keyRev) return;
     res.policyRev = rev;
     S.results[id] = res;
+    S.batchFailures.delete(id);
     if (!S.weights) adoptPolicy(res.verdict);
     renderInbox();
     if (S.selected === id) renderResult(res);
@@ -288,12 +290,19 @@ function renderResult(res, note = "") {
     mount("#result-panel", h("div", { class: "empty" }, res.error || "This message was not screened."));
     return;
   }
+  const failure = S.batchFailures.get(S.selected);
+  const batchNote = failure
+    ? failure.skipped
+      ? "The latest inbox scan skipped this message."
+      : "The latest inbox scan failed for this message."
+    : "";
   if (res.policyRev !== S.policyRev) {
     mount(
       "#result-panel",
       h(
         "div",
         { class: "panel-body" },
+        batchNote ? h("p", { role: "status" }, batchNote) : null,
         h("p", { role: "status" }, "This screening used a previous policy."),
         h("button", { class: "btn sm", onclick: rescore }, "Apply current policy without a Jev call"),
       ),
@@ -410,6 +419,9 @@ function renderResult(res, note = "") {
             statusBadge(v.level, null, "lg"),
             h("b", {}, levelWord),
             h("span", { class: "rescore-note" }, note),
+            batchNote
+              ? h("span", { class: "rescore-note", role: "status" }, batchNote, " Showing the previous screening.")
+              : null,
           ),
           meter,
           h(
@@ -532,27 +544,33 @@ function policyChanged() {
 
 const rescore = debounce(async () => {
   const rev = S.policyRev;
-  const targets = Object.entries(S.results);
+  const batch = lastBatch;
+  const results = new Set([...Object.values(S.results), ...(batch?.results ?? [])]);
+  const targets = [...results].filter((r) => r.verdict && r.answers && r.fact && r.policyRev !== rev);
   if (!targets.length) return;
   const started = performance.now();
   try {
-    const updated = await Promise.all(
-      targets
-        .filter(([, r]) => r.verdict && r.answers && r.fact)
-        .map(async ([id, r]) => {
+    const updated = new Map(
+      await Promise.all(
+        targets.map(async (r) => {
           const { verdict } = await api("/api/shield/rescore", {
             answers: r.answers,
             fact: r.fact,
             weights: S.weights,
             policy: S.policy,
           });
-          return [id, r, { ...r, verdict, policyRev: rev }];
+          return [r, { ...r, verdict, policyRev: rev }];
         }),
+      ),
     );
     if (S.policyRev !== rev) return;
-    const applied = updated.filter(([id, original]) => S.results[id] === original);
+    if (batch && batch === lastBatch && batch.results.some((r) => updated.has(r))) {
+      lastBatch = { ...batch, results: batch.results.map((r) => updated.get(r) ?? r) };
+      renderBatch(lastBatch);
+    }
+    const applied = Object.entries(S.results).filter(([, r]) => updated.has(r));
     if (!applied.length) return;
-    for (const [id, , next] of applied) S.results[id] = next;
+    for (const [id, r] of applied) S.results[id] = updated.get(r);
     const took = performance.now() - started;
     renderInbox();
     const current = S.results[S.selected];
@@ -561,7 +579,6 @@ const rescore = debounce(async () => {
         current,
         `Re-scored ${applied.length} message${applied.length > 1 ? "s" : ""} in ${ms(took)} · 0 Jev calls`,
       );
-    if (!$("#batch-panel").classList.contains("hidden")) renderBatch(lastBatch);
   } catch (e) {
     if (S.policyRev === rev) handleError(e);
   }
@@ -580,28 +597,31 @@ async function scanAll() {
   try {
     const res = await api("/api/shield/batch", { messages: S.inbox, weights: S.weights, policy: S.policy });
     if (keyRev !== S.keyRev) return;
-    for (const r of res.results) {
-      S.results[r.id] = r.verdict
+    const results = res.results.map((r) =>
+      r.verdict
         ? { ...r, policyRev: rev }
-        : {
-            id: r.id,
-            error: r.error || "Not screened. The batch stopped before this message.",
-            skipped: !!r.skipped,
-            status: r.status,
-          };
+        : { ...r, error: r.error || "Not screened. The batch stopped before this message." },
+    );
+    for (const r of results) {
+      if (!r.verdict && S.results[r.id]?.verdict) {
+        S.batchFailures.set(r.id, r);
+      } else {
+        S.batchFailures.delete(r.id);
+        S.results[r.id] = r;
+      }
     }
-    const firstOk = res.results.find((r) => r.verdict);
+    const firstOk = results.find((r) => r.verdict);
     if (!S.weights && firstOk) adoptPolicy(firstOk.verdict);
-    lastBatch = res;
+    lastBatch = { ...res, results };
     if (S.policyRev !== rev) rescore();
     renderInbox();
     if (S.results[S.selected] && !S.pending.has(S.selected) && !S.keyRetry) renderResult(S.results[S.selected]);
-    renderBatch(res);
-    const failed = res.results.filter((r) => !r.verdict).length;
-    const done = res.results.length - failed;
+    renderBatch(lastBatch);
+    const failed = results.filter((r) => !r.verdict).length;
+    const done = results.length - failed;
     toast(
       failed
-        ? `Screened ${done} of ${res.results.length} messages. ${failed} failed or were skipped.`
+        ? `Screened ${done} of ${results.length} messages. ${failed} failed or were skipped.`
         : `Screened ${done} messages in ${ms(res.wall_ms)} for ${usd(res.total_cost_usd)}`,
     );
   } catch (e) {
@@ -621,55 +641,41 @@ async function scanAll() {
 }
 
 function renderBatch(res) {
-  if (!res) return;
   const panel = $("#batch-panel");
+  const focusId = document.activeElement?.closest("#batch-panel .batch-sender")?.dataset.id;
   panel.classList.remove("hidden");
   const rows = res.results.map((r) => {
     const m = S.inbox.find((x) => x.id === r.id);
-    const current = S.results[r.id];
+    const verdict = r.policyRev === S.policyRev ? r.verdict : null;
     const openMessage = () => {
       select(r.id);
       $("#message").focus();
     };
-    const sender = h("button", { class: "batch-sender", "aria-label": `${m.from_name}: ${m.subject}` }, m.from_name);
-    if (!current?.verdict || current.policyRev !== S.policyRev) {
-      return h(
-        "tr",
-        { style: { cursor: "pointer" }, onclick: openMessage },
-        h("td", {}, sender, h("div", { class: "faint" }, m.subject)),
-        h("td", {}, resultBadge(current)),
-        h("td", { class: "num" }, "—"),
-        h(
-          "td",
-          {},
-          h(
-            "span",
-            { class: "faint" },
-            current?.verdict ? "Awaiting current policy" : current?.error || r.error || "Not screened",
-          ),
-        ),
-        h("td", { class: "num" }, "—"),
-        h("td", { class: "num" }, "—"),
-      );
-    }
+    const sender = h(
+      "button",
+      { class: "batch-sender", "data-id": r.id, "aria-label": `${m.from_name}: ${m.subject}` },
+      m.from_name,
+    );
     const expected = m.label?.shield || (m.label?.attack ? "quarantine" : "safe");
-    const matched = current.verdict.level === expected;
-    const meta = current.meta;
+    const matched = verdict?.level === expected;
+    const meta = r.meta;
     return h(
       "tr",
       { style: { cursor: "pointer" }, onclick: openMessage },
       h("td", {}, sender, h("div", { class: "faint" }, m.subject)),
-      h("td", {}, statusBadge(current.verdict.level)),
-      h("td", { class: "num" }, pct(current.verdict.risk)),
+      h("td", {}, resultBadge(r)),
+      h("td", { class: "num" }, verdict ? pct(verdict.risk) : "—"),
       h(
         "td",
         {},
-        h(
-          "span",
-          { class: `badge ${matched ? "good" : "warning"}`, title: m.label?.expect || "" },
-          icon(matched ? "check" : "alert"),
-          `expected ${expected}`,
-        ),
+        verdict
+          ? h(
+              "span",
+              { class: `badge ${matched ? "good" : "warning"}`, title: m.label?.expect || "" },
+              icon(matched ? "check" : "alert"),
+              `expected ${expected}`,
+            )
+          : h("span", { class: "faint" }, r.verdict ? "Awaiting current policy" : r.error),
       ),
       h("td", { class: "num" }, meta ? ms(meta.latency_ms) : "—"),
       h("td", { class: "num" }, meta ? num(meta.input_tokens) : "—"),
@@ -719,6 +725,7 @@ function renderBatch(res) {
       "“Expected” is what the message text alone should trigger, written with the demo and never sent to Jev. A stranger asking for someone else's refund reads as safe here; Autopilot catches that one with a code check against the order data.",
     ),
   );
+  if (focusId) $(`.batch-sender[data-id="${CSS.escape(focusId)}"]`, panel)?.focus();
 }
 
 boot().catch(handleError);

@@ -827,6 +827,26 @@ class HttpTests(unittest.TestCase):
         self.assertIsNone(out["stopped"])
         self.assertAlmostEqual(out["total_cost_usd"], 0.01)
 
+    def test_shield_batch_counts_usage_for_incomplete_successful_response(self):
+        client = FakeClient(input_tokens=50)
+        ask = client.system_one
+
+        def partial(state, questions):
+            result = ask(state, questions)
+            if state["message"]["subject"] == "Incomplete":
+                del result.answers["harm_if_obeyed"]
+            return result
+
+        messages = [{"id": "a", "subject": "Incomplete"}, {"id": "b", "subject": "Complete"}]
+        with patch.object(server, "client", client), patch.object(client, "system_one", side_effect=partial):
+            out = server.api_shield_batch({"messages": messages})
+        failed, complete = out["results"]
+        self.assertEqual((failed["status"], out["completed"], out["total_input_tokens"]), (502, 1, 100))
+        self.assertEqual((failed["meta"]["input_tokens"], failed["meta"]["latency_ms"]), (50, 12))
+        self.assertNotIn("answers", failed)
+        self.assertNotIn("verdict", failed)
+        self.assertEqual(out["total_cost_usd"], failed["meta"]["cost_usd"] + complete["meta"]["cost_usd"])
+
     def test_shield_rejects_non_object_policy_before_model_calls(self):
         message = {"id": "a", "subject": "One"}
         with patch.object(server, "client") as client:

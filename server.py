@@ -241,6 +241,12 @@ def api_hello(body):
     return hello.ask(client, text[:4000])
 
 
+class _IncompleteShieldResponse(JevError):
+    def __init__(self, missing: list[str], meta: dict):
+        super().__init__("TypeSafe did not return required Shield answers for %s." % ", ".join(missing), status=502)
+        self.meta = meta
+
+
 def api_shield(body):
     message = body.get("message") or {}
     if not (message.get("body") or message.get("subject")):
@@ -249,14 +255,19 @@ def api_shield(body):
     if policy is not None and not isinstance(policy, dict):
         raise BadRequest("policy must be an object")
     vendors = dispatch_world.state["vendors"]
-    result = client.system_one(shield.state_for(message), shield.questions(vendors))
-    fact = shield.facts(message, result.answers, vendors)
+    questions = shield.questions(vendors)
+    result = client.system_one(shield.state_for(message), questions)
+    answers = result.answers
+    missing = [qid for qid in questions if not isinstance(answers, dict) or answers.get(qid) is None]
+    if missing:
+        raise _IncompleteShieldResponse(missing, result.meta())
+    fact = shield.facts(message, answers, vendors)
     return {
         "meta": result.meta(),
         "trace": result.trace(),
-        "answers": result.answers,
+        "answers": answers,
         "fact": fact,
-        "verdict": shield.verdict(result.answers, fact, body.get("weights"), policy),
+        "verdict": shield.verdict(answers, fact, body.get("weights"), policy),
     }
 
 
@@ -277,6 +288,8 @@ def api_shield_batch(body):
     def one(message):
         try:
             return dict(api_shield({"message": message, "weights": weights, "policy": policy}), id=message.get("id"))
+        except _IncompleteShieldResponse as err:
+            return {"id": message.get("id"), "error": str(err), "status": err.status, "meta": err.meta}
         except JevError as err:
             if err.status in (401, 402):
                 stop.set()
@@ -288,15 +301,15 @@ def api_shield_batch(body):
         return {"id": message.get("id"), "skipped": True}
 
     results = workbench.map_until_stopped(one, messages, min(16, len(messages)) or 1, stop, skipped)
-    done = [r for r in results if "meta" in r]
+    billed = [r["meta"] for r in results if "meta" in r]
     stopped = next((r["error"] for r in results if r.get("status") in (401, 402)), None)
     return {
         "results": results,
         "wall_ms": round((time.perf_counter() - started) * 1000, 1),
-        "completed": len(done),
+        "completed": sum("verdict" in r for r in results),
         "stopped": stopped,
-        "total_cost_usd": sum(r["meta"]["cost_usd"] for r in done),
-        "total_input_tokens": sum(r["meta"]["input_tokens"] for r in done),
+        "total_cost_usd": sum(meta["cost_usd"] for meta in billed),
+        "total_input_tokens": sum(meta["input_tokens"] for meta in billed),
     }
 
 
