@@ -1278,8 +1278,8 @@ Interrupting either CI format during a check prints a partial summary and exits 
 identifies the interrupted check, completed checks and IDs still waiting to run.
 The JSON summary covers status, counts, targets and usage, with slice targets identified by
 position. Both CI formats identify the requested model, any versions reported by the responses,
-and the tuning version when it was saved. They also count answered rows whose response named an
-alias or another unversioned model. Check status still comes from the saved targets. The CI formats
+and the tuning version when it was saved. They also count answered rows without a versioned ID in
+the response. Check status still comes from the saved targets. The CI formats
 leave row inputs, labels, and answers out of their output. The default text report remains useful for
 a local investigation.
 

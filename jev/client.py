@@ -162,6 +162,7 @@ class JevResult:
     def meta(self) -> dict:
         return {
             "model": self.model,
+            "reported_model": self.response.get("model"),
             "latency_ms": round(self.latency_ms, 1),
             "question_count": len(self.request.get("questions", {})),
             "input_tokens": self.input_tokens,

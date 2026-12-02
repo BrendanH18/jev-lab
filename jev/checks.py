@@ -386,7 +386,7 @@ def run(client: JevClient, dataset_id: str, model: Optional[str] = None, *, prev
     done = [r for r in bulk["results"] if "answers" in r]
     latencies = [r["meta"]["latency_ms"] for r in done]
     report = evaluate(bulk["results"], check, bulk["stopped"])
-    reported_models = [r["meta"].get("model") for r in done]
+    reported_models = [r["meta"].get("reported_model") for r in done]
     answered_by = sorted({model for model in reported_models if model})
     report.update(
         {

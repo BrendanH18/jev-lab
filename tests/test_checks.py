@@ -640,6 +640,23 @@ class ScriptTests(Temp):
             self.assertIn("1 answered row without a reported version", out)
             self.assertNotIn("jev-preview", out)
 
+    def test_ci_never_attributes_answers_to_the_requested_version_as_a_fallback(self):
+        self.save()
+        client = JevClient(Settings(environ={"TYPESAFE_API_KEY": "sk-test"}, env_file=self.dir / ".env"))
+
+        def response(payload):
+            p = ROWS[payload["state"]["text"]][0]
+            return {"answers": fake_answers(Q, {"refund": p})}
+
+        # The locked SDK requires `model`. Exercise the result fallback directly at the transport seam.
+        with patch.object(client, "_post_system_one", side_effect=response):
+            code, out = self.main("refunds", "--format", "json", client=client)
+            self.assertEqual(code, 0, out)
+            [summary] = json.loads(out)["checks"]
+            self.assertEqual(summary["model"], "jev-1.13.0")
+            self.assertEqual(summary["answered_by"], [])
+            self.assertEqual(summary["unreported_model_rows"], len(ROWS))
+
     def test_unwritable_detailed_report_preserves_the_check_results(self):
         self.save()
         destination = self.dir / "private-report-directory"
