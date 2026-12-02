@@ -381,7 +381,7 @@ export function driftReport(x, run) {
       h(
         "span",
         { class: "faint", style: { fontSize: "12px" } },
-        `${ref.rows} dataset rows · ${nu.rows} new rows · asked ${rep.model}${rep.answered_by?.length ? `, answered by ${rep.answered_by.join(", ")}` : ""}`,
+        `${ref.rows} dataset rows · ${nu.rows} new rows · asked ${rep.model}${rep.answered_by?.length ? `, reported ${rep.answered_by.join(", ")}` : ""}`,
       ),
     ),
     h(

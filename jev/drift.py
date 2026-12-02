@@ -31,7 +31,7 @@ from math import comb, erfc, exp, lgamma, pi, sqrt
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import calibrate, checks, decisions, driftsession, policy, rules as rulebook, workbench
-from .client import JevClient
+from .client import JevClient, is_versioned
 from .workbench import WorkbenchError
 
 ALPHA = 0.05
@@ -748,20 +748,27 @@ def run(
     if problems:
         report["status"] = "error"
         report["reasons"] = problems + report["reasons"]
-    by = {
-        side: sorted({r["meta"].get("model") for r in bulk["results"] if "answers" in r and r["meta"].get("model")})
-        for side, bulk in (("reference", ref), ("new", new))
-    }
-    notes = checks.run_notes(check, asked, by["reference"])
+    ref_models, ref_unreported = checks.reported_models(ref["results"])
+    new_models, new_unreported = checks.reported_models(new["results"])
+    ref_versions = [model for model in ref_models if is_versioned(model)]
+    new_versions = [model for model in new_models if is_versioned(model)]
+    notes = checks.run_notes(check, asked, ref_versions, partial=bool(ref_unreported))
+    unreported = ref_unreported + new_unreported
+    if unreported:
+        rows = "row" if unreported == 1 else "rows"
+        notes.append(
+            f"{unreported} answered {rows} without a reported version ({ref_unreported} from the dataset, "
+            f"{new_unreported} from new rows)."
+        )
     if held_out:
         notes.append(
             "%d of the new rows %s test rows, left out so their answers stay hidden."
             % (held_out, "is a" if held_out == 1 else "are")
         )
-    if by["reference"] and by["new"] and by["reference"] != by["new"]:
+    if ref_versions and new_versions and ref_versions != new_versions:
         notes.append(
-            "The dataset rows were answered by %s and the new rows by %s, so a difference may come from the "
-            "model rather than the rows. Run it again." % (", ".join(by["reference"]), ", ".join(by["new"]))
+            "The dataset responses reported %s and the new responses reported %s. Model version differences "
+            "could affect the comparison. Run it again." % (", ".join(ref_versions), ", ".join(new_versions))
         )
     gate_check = checks.evaluate(ref["results"], check, ref["stopped"])
     latencies = [r["meta"]["latency_ms"] for bulk in (ref, new) for r in bulk["results"] if "answers" in r]
@@ -771,7 +778,8 @@ def run(
             "name": dataset.get("name") or dataset_id,
             "check": check,
             "model": asked,
-            "answered_by": sorted(set(by["reference"]) | set(by["new"])),
+            "answered_by": sorted(set(ref_models) | set(new_models)),
+            "unreported_model_rows": unreported,
             "notes": notes,
             "check_status": gate_check["status"],
             "check_reasons": gate_check["reasons"],

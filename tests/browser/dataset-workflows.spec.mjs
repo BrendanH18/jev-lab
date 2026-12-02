@@ -236,3 +236,78 @@ test("saved checks and version comparisons require a fresh spend preview after a
     await app.close();
   }
 });
+
+test("drift and version comparisons distinguish requested models from reported versions", async ({ page, request }) => {
+  const app = await startBrowserApp(({ state, model }) => {
+    const unversioned =
+      state.text === "New refund request" || (model === "jev-1.15.0" && state.text === "Refund my bag");
+    const omitModel = ["jev-1.14.0", "jev-1.18.0"].includes(model) && state.text === "Refund my bag";
+    return [
+      200,
+      {
+        model: omitModel ? undefined : unversioned ? "jev-preview" : model === "jev-1.16.0" ? "jev-1.17.0" : model,
+        answers: { refund: { type: "noul", noul: 0.99 } },
+        usage: { input_tokens: 100, output_tokens: 1 },
+      },
+    ];
+  });
+  try {
+    await page.goto(`${app.base}/workbench#bulk`);
+    const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+    const post = (path, data) =>
+      request.post(`${app.base}/api/workbench${path}`, { data, headers: { "X-Jev-Token": token } });
+    await expect(
+      await post("/datasets", {
+        name: "Refund requests",
+        rows: ["Refund my order", "Refund my bag"].map((text) => ({ text, _expect: { refund: true } })),
+        questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
+      }),
+    ).toBeOK();
+    await expect(
+      await post("/checks", {
+        id: "refund-requests",
+        check: { gates: { refund: 0.8 }, model: "jev-1.14.0", tuned_on: "jev-1.13.0", min_accuracy: 0.9 },
+      }),
+    ).toBeOK();
+    await page.reload();
+
+    const dataset = page.locator('[data-dataset-id="refund-requests"]');
+    await dataset.getByRole("button", { name: "Run check · 2 calls" }).click();
+    const report = dataset.locator(".check-report");
+    await expect(report.getByText("2 rows · asked jev-1.14.0, reported jev-1.14.0")).toBeVisible();
+    await expect(report.getByText("1 answered row without a reported version.")).toBeVisible();
+
+    await dataset.getByRole("button", { name: "Compare new rows" }).click();
+    await dataset.getByRole("textbox", { name: /^New rows to compare with/ }).fill("New refund request");
+    await dataset.getByRole("button", { name: "Compare · 3 calls" }).click();
+    const driftReport = dataset.locator(".check-report").filter({ hasText: /dataset rows · \d+ new rows · asked/ });
+    await expect(driftReport.getByText(/asked jev-1\.14\.0, reported jev-1\.14\.0, jev-preview/)).toBeVisible();
+    await expect(
+      driftReport.getByText("2 answered rows without a reported version (1 from the dataset, 1 from new rows)."),
+    ).toBeVisible();
+    await expect(
+      driftReport.getByText(/reported a version were answered by jev-1\.14\.0.*tuned on answers from jev-1\.13\.0/),
+    ).toBeVisible();
+
+    await dataset.getByRole("button", { name: "Try a new version" }).click();
+    const model = dataset.getByLabel(/^Model to try for/);
+    const compare = dataset.getByRole("button", { name: "Compare · 4 calls" });
+    await model.fill("jev-1.15.0");
+    await compare.click();
+    await expect(dataset.getByText("The candidate side has 1 answered row without a reported version.")).toBeVisible();
+    await expect(dataset.getByRole("button", { name: /^Move to/ })).toHaveCount(0);
+
+    await model.fill("jev-1.18.0");
+    await compare.click();
+    await expect(dataset.getByText(/asked jev-1\.18\.0, reported jev-1\.18\.0/)).toBeVisible();
+    await expect(dataset.getByText("The candidate side has 1 answered row without a reported version.")).toBeVisible();
+    await expect(dataset.getByRole("button", { name: /^Move to/ })).toHaveCount(0);
+
+    await model.fill("jev-1.16.0");
+    await compare.click();
+    await expect(dataset.getByText(/asked jev-1\.16\.0, reported jev-1\.17\.0/)).toBeVisible();
+    await expect(dataset.getByRole("button", { name: "Move to jev-1.17.0, same thresholds" })).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});

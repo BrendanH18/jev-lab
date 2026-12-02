@@ -15,9 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import check as check_script  # noqa: E402
-from helpers import FakeClient  # noqa: E402
+from helpers import FakeClient, fake_answers  # noqa: E402
 from jev import checks, policy, upgrade, workbench  # noqa: E402
-from jev.client import JevError  # noqa: E402
+from jev.client import JevClient, JevError  # noqa: E402
+from jev.config import Settings  # noqa: E402
 from jev.workbench import WorkbenchError  # noqa: E402
 
 Q = {
@@ -52,6 +53,7 @@ class VersionClient(FakeClient):
         self.picker = lambda st, qs: self.answers[model](st["text"])
         res = super().system_one(state, questions, assets, model)
         res.model = self.answered.get(model, model)
+        res.response["model"] = res.model
         return res
 
 
@@ -214,24 +216,68 @@ class RunTests(Temp):
     def test_both_sides_answered_by_one_version_is_noted(self):
         fake = VersionClient({"jev-1.14.0": same, "jev-latest": same}, answered={"jev-latest": "jev-1.14.0"})
         rep = upgrade.run(fake, "tickets", "jev-latest")
-        self.assertIn("only shows run-to-run variation", " ".join(rep["notes"]))
+        self.assertIn("reflect run-to-run variation", " ".join(rep["notes"]))
 
-    def test_a_candidate_answered_by_two_versions_cannot_be_pinned(self):
-        fake = VersionClient({"jev-1.14.0": same, "jev-latest": same})
-        answered = iter(["jev-1.15.0", "jev-1.16.0"] * 10)
-        original = fake.system_one
+    def test_candidate_pin_requires_every_answer_to_report_the_same_version(self):
+        version, other = "jev-1.15.0", "jev-1.16.0"
+        profiles = (
+            (version, None, None, same, [], 20, "error"),
+            (version, "jev-preview", "jev-preview", same, ["jev-preview"], 20, "error"),
+            (version, version, None, same, [version], 1, "error"),
+            (version, version, "jev-preview", unsure, [version, "jev-preview"], 1, "error"),
+            ("jev-latest", version, other, same, [version, other], 0, "error"),
+            ("jev-latest", version, version, same, [version], 0, "keep"),
+            (version, other, other, unsure, [other], 0, "retune"),
+        )
+        for model, reported, first, picks, answered_by, unreported, verdict in profiles:
+            with self.subTest(model=model, reported=reported, first=first, verdict=verdict):
+                client = JevClient(Settings(environ={"TYPESAFE_API_KEY": "sk-test"}, env_file=self.dir / ".env"))
 
-        def system_one(state, questions, assets=None, model=None):
-            res = original(state, questions, assets, model)
-            if model == "jev-latest":
-                res.model = next(answered)
-            return res
+                def response(payload):
+                    text = payload["state"]["text"]
+                    candidate = payload["model"] == model
+                    version_id = (first if text == "thanks 0" else reported) if candidate else "jev-1.14.0"
+                    body = {"answers": fake_answers(payload["questions"], (picks if candidate else same)(text))}
+                    if version_id is not None:
+                        body["model"] = version_id
+                    return body
 
-        fake.system_one = system_one
-        rep = upgrade.run(fake, "tickets", "jev-latest")
-        self.assertEqual(rep["verdict"], "error")
-        self.assertIn("no one version to pin", rep["reasons"][-1])
-        self.assertEqual(rep["proposals"], {"saved": None, "retuned": None})
+                with patch.object(client, "_post_system_one", side_effect=response) as transport:
+                    rep = upgrade.run(client, "tickets", model)
+                self.assertEqual((rep["calls"], transport.call_count), (40, 40))
+                side = rep["sides"]["candidate"]
+                self.assertEqual(
+                    (side["model"], side["answered_by"], side["unreported_model_rows"]),
+                    (model, answered_by, unreported),
+                )
+                self.assertEqual(rep["verdict"], verdict)
+                if verdict == "error":
+                    self.assertIn("no one version to pin", rep["reasons"][-1])
+                    self.assertEqual(rep["proposals"], {"saved": None, "retuned": None})
+                else:
+                    proposal = rep["proposals"]["saved" if verdict == "keep" else "retuned"]
+                    self.assertEqual((proposal["model"], proposal["tuned_on"]), (reported, reported))
+                with redirect_stdout(out := io.StringIO()):
+                    check_script.print_upgrade(rep)
+                self.assertIn(f"asked {model}, reported " + (", ".join(answered_by) or "none"), out.getvalue())
+                self.assertEqual("The candidate side has" in out.getvalue(), bool(unreported))
+
+    def test_a_partial_current_version_does_not_imply_both_sides_match(self):
+        client = JevClient(Settings(environ={"TYPESAFE_API_KEY": "sk-test"}, env_file=self.dir / ".env"))
+
+        def response(payload):
+            text = payload["state"]["text"]
+            body = {"answers": fake_answers(payload["questions"], same(text))}
+            if payload["model"] == "jev-latest" or text != "thanks 0":
+                body["model"] = "jev-1.14.0"
+            return body
+
+        with patch.object(client, "_post_system_one", side_effect=response):
+            rep = upgrade.run(client, "tickets", "jev-latest")
+        self.assertEqual(rep["verdict"], "keep")
+        self.assertEqual(rep["proposals"]["saved"]["model"], "jev-1.14.0")
+        self.assertEqual(rep["sides"]["current"]["unreported_model_rows"], 1)
+        self.assertNotIn("reflect run-to-run variation", " ".join(rep["notes"]))
 
     def test_a_stopped_run_does_not_spend_on_the_candidate(self):
         class Broke(FakeClient):
