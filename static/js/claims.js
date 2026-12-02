@@ -278,12 +278,17 @@ async function check() {
   try {
     const image = submitted.sample ? { sample: submitted.sample } : { data_base64: submitted.data_base64 };
     S.result = await api("/api/claims/check", { order: S.order, note: S.note, image, policy: S.policy });
+    const { facts } = S.result;
+    const order = S.setup.orders.find((o) => o.id === facts.order);
+    if (order) Object.assign(order, facts);
     S.resultImage = submitted;
     S.result.policyRev = rev;
     S.note2 = "";
     // A slider moved while the call ran: decide again with the current policy before showing anything.
-    if (S.policyRev !== rev) await decideAgain();
-    else renderResult();
+    if (S.policyRev !== rev) {
+      renderForm();
+      await decideAgain();
+    } else renderResult();
   } catch (e) {
     handleError(e);
   } finally {

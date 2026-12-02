@@ -35,10 +35,11 @@ test("choosing a sample supersedes a photo still decoding", async ({ page }) => 
 
 function startClaimsApp() {
   return startBrowserApp(({ questions }) => {
+    const dispatchPicks = { tool: "refund_order", "refund.order": "A-1041", "refund.reason": "damaged" };
     const answers = {};
     for (const [id, q] of Object.entries(questions)) {
       if (q.type === "choice") {
-        const choice = Object.keys(q.criteria)[0];
+        const choice = dispatchPicks[id] || Object.keys(q.criteria)[0];
         answers[id] = { type: "choice", choice, probabilities: { [choice]: 1 }, confidence: 1 };
       } else if (q.type === "score") {
         answers[id] = {
@@ -53,6 +54,46 @@ function startClaimsApp() {
       } else answers[id] = { type: "noul", noul: 0.9 };
     }
     return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 100, output_tokens: 10 } }];
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`Claims reconciles a refund from another tab at ${width}px`, async ({ page, context }) => {
+    const app = await startClaimsApp();
+    const dispatch = await context.newPage();
+    try {
+      await page.setViewportSize({ width, height: 850 });
+      await page.goto(`${app.base}/claims`);
+      const order = page.getByRole("combobox", { name: "Order" });
+      const refunded = page.locator(".order-facts dt:has-text('Refunded') + dd");
+      const note = "A bag arrived open.";
+      await expect(order).toHaveValue("A-1041");
+      await expect(refunded).toHaveText("No");
+      await page.getByRole("textbox", { name: "Customer's note" }).fill(note);
+
+      await dispatch.goto(`${app.base}/dispatch`);
+      await dispatch.getByRole("button", { name: "refund maya's order, the bag arrived torn open" }).click();
+      await dispatch.getByRole("button", { name: "Run command" }).click();
+      await expect(dispatch.locator("#read")).toContainText("Executed");
+
+      await page.bringToFront();
+      const run = page.getByRole("button", { name: "Check claim" });
+      await run.click();
+      await expect(page.locator("#result .decision")).toContainText("Reject claim");
+      await expect(page.locator("#result .reasons")).toContainText("Already refunded");
+      await expect(refunded).toHaveText("Yes");
+      await expect(order).toHaveValue("A-1041");
+      await expect(page.getByRole("textbox", { name: "Customer's note" })).toHaveValue(note);
+      await expect(page.getByRole("button", { name: /^Sample: / }).first()).toHaveAttribute("aria-pressed", "true");
+      await expect(run).toBeFocused();
+      await order.selectOption("A-1042");
+      await expect(refunded).toHaveText("No");
+      await order.selectOption("A-1041");
+      await expect(refunded).toHaveText("Yes");
+    } finally {
+      await dispatch.close();
+      await app.close();
+    }
   });
 }
 

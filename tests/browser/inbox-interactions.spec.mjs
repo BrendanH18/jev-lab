@@ -2,8 +2,11 @@ import { expect, test } from "@playwright/test";
 import { startBrowserApp } from "./app.mjs";
 
 let app;
+let mergedInputTokens = 50;
+let modelCalls = 0;
 test.beforeAll(async () => {
   app = await startBrowserApp(({ questions }) => {
+    modelCalls++;
     const answers = {};
     for (const [id, q] of Object.entries(questions)) {
       if (q.type === "choice") {
@@ -25,7 +28,11 @@ test.beforeAll(async () => {
         };
       } else answers[id] = { type: "noul", noul: 0 };
     }
-    return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 50, output_tokens: 12 } }];
+    const merged = "shield.claimed_identity" in questions;
+    return [
+      200,
+      { model: "jev-1.14.0", answers, usage: { input_tokens: merged ? mergedInputTokens : 50, output_tokens: 12 } },
+    ];
   });
 });
 
@@ -34,6 +41,29 @@ test.afterAll(async () => {
 });
 
 for (const width of [390, 1280]) {
+  test(`Autopilot reports fewer, equal and greater input tokens at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto(`${app.base}/autopilot`);
+    const button = page.locator("#bench-btn");
+    const panel = page.locator("#bench");
+    for (const [tokens, text] of [
+      [60, "40 fewer input tokens than the sequential pair and the parallel pair"],
+      [100, "the same number of input tokens as the sequential pair and the parallel pair"],
+      [120, "20 more input tokens than the sequential pair and the parallel pair"],
+    ]) {
+      mergedInputTokens = tokens;
+      const previousCalls = modelCalls;
+      await button.click();
+      await expect(panel).toContainText(text);
+      await expect(button).toHaveText("Run again (5 live calls)");
+      expect(modelCalls - previousCalls).toBe(5);
+    }
+    mergedInputTokens = 50;
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.locator("#rows .mail-preview summary").first().press("Enter");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+
   test(`Shield invalidates a changed draft and cancels disabled live previews at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     await page.clock.install();
@@ -128,6 +158,7 @@ test("Autopilot retries a failed step and updates the pending review count", asy
   await expect(page.locator("#rows .mail-text")).toBeVisible();
   const needs = page.locator("#scores .tile").filter({ has: page.getByText("Needs you", { exact: true }) });
   await expect(needs.locator(".v")).toHaveText("1");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   let release;
   const resume = new Promise((resolve) => {
     release = resolve;

@@ -97,10 +97,12 @@ reads each threshold's accuracy, cost, and latency from those same answers and p
 Autopilot merges both sets of questions into a single request with prefixed IDs, splits the
 answers, and evaluates integrated and Dispatch-alone paths against separate worlds. The
 Dispatch-alone comparison reuses those answers; it does not make an additional model call.
-The explicit benchmark makes five calls: two sequential, two parallel, and one merged.
+The explicit benchmark makes five calls: two sequential, two parallel, and one merged. The
+summary compares the merged call's measured input tokens with each two-call mode.
 When an email has a photo attached, Claims' photo questions join the same merged request, and an
-emailed damage refund needs the photo to show the damage it describes. Claims changes its policy
-without another call, the same way Shield reweights.
+emailed damage refund needs the photo to show the damage it describes. Claims displays the order
+facts used by the last successful check for that order. Claims changes its policy without another
+call, the same way Shield reweights.
 Reviews does too, and so does changing a review's stars: they never reach the request, because
 code compares them with the tone Jev reads from the words.
 
@@ -108,7 +110,8 @@ code compares them with the tone Jev reads from the words.
 
 - Dispatch has one in-memory `World`. Autopilot has independent integrated and comparison worlds.
   Resets and server restarts restore their seed state. Actions do not call real business systems.
-- Games and Autopilot processing records also live in memory.
+- Games and Autopilot processing records also live in memory. When a game is evicted, Play keeps
+  the turns already shown and offers a new game. Starting it makes no model call.
 - Workbench items are written to `data/workbench/<id>.json`. They persist across restarts and are
   intentionally available for version control. They contain input data and expectations.
 - `.env` stores optional local configuration and an API key; it must stay gitignored and untracked.

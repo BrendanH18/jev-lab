@@ -21,6 +21,10 @@ MAX_TURNS = 20
 MAX_GAMES = 200
 
 
+class GameNotFound(LookupError):
+    """The requested game is no longer in memory."""
+
+
 def load_words() -> List[dict]:
     words = []
     for line in (SAMPLES_DIR / "words.txt").read_text().splitlines():
@@ -108,7 +112,7 @@ class Games:
         with self._lock:
             game = self._games.get(game_id)
         if not game:
-            raise KeyError("Unknown game")
+            raise GameNotFound("This game is no longer available. Start a new game.")
         return game
 
     def public(self, game: dict) -> dict:
