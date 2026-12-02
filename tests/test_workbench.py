@@ -186,6 +186,51 @@ class ItemTests(unittest.TestCase):
             with self.assertRaises(workbench.WorkbenchError):
                 workbench.load_item(bad)
 
+    def test_interrupted_overwrite_preserves_saved_test(self):
+        original = workbench.save_item({"name": "Refund", "state": "Original", "questions": Q})
+        updated = dict(original, state="Updated")
+        write_text = Path.write_text
+
+        def interrupted_write(path, text):
+            write_text(path, text[:5])
+            self.assertEqual(workbench.list_items(), [original])
+            raise OSError("interrupted save")
+
+        with (
+            patch.object(Path, "write_text", interrupted_write),
+            self.assertRaisesRegex(OSError, "interrupted save"),
+        ):
+            workbench.save_item(updated)
+        self.assertEqual(workbench.load_item("refund"), original)
+        self.assertEqual(list(self.dir.iterdir()), [self.dir / "refund.json"])
+        saved = workbench.save_item(updated)
+        self.assertEqual(workbench.load_item("refund"), saved)
+
+    def test_interrupted_picture_write_preserves_saved_test_and_can_be_retried(self):
+        original = workbench.save_item({"name": "Refund", "state": "Original", "questions": Q})
+        picture = images.sample_asset("crushed-box")
+        updated = dict(original, state={"photo": "photo-up1234"}, images={"photo-up1234": images.wire_asset(picture)})
+        path = self.dir / "images" / ("%s.%s" % (picture["sha"], picture["format"]))
+        write_bytes = Path.write_bytes
+
+        def interrupted_write(partial, data):
+            write_bytes(partial, data[:5])
+            self.assertFalse(path.exists())
+            raise OSError("interrupted picture write")
+
+        with (
+            patch.object(Path, "write_bytes", interrupted_write),
+            self.assertRaisesRegex(OSError, "interrupted picture write"),
+        ):
+            workbench.save_item(updated)
+        self.assertEqual(workbench.load_item("refund"), original)
+        self.assertEqual(list(path.parent.iterdir()), [])
+
+        path.write_bytes(picture["data"][:5])  # simulate a partial file left by older saves
+        saved = workbench.save_item(updated)
+        self.assertEqual(path.read_bytes(), picture["data"])
+        self.assertEqual(workbench.item_images(saved)["photo-up1234"]["sha"], picture["sha"])
+
     def test_saved_images_go_to_files_and_run_again(self):
         upload = images.wire_asset(images.sample_asset("crushed-box"))
         q = {

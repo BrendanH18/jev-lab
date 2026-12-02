@@ -79,6 +79,12 @@ test("restore confirmation says it can be undone, or that it recreates a deleted
   );
   const warning = "Some scoring history could not be verified because a saved record was unreadable.";
   assert.ok(restoreMessage({ ...REPORT, history_warning: warning }, ENTRY).includes(warning));
+  const damage = "The current dataset file is damaged. Its contents are unavailable for comparison.";
+  const recovery = restoreMessage({ ...REPORT, current_warning: damage, history_warning: warning }, ENTRY);
+  assert.ok(recovery.includes(damage));
+  assert.ok(recovery.includes(warning));
+  assert.match(recovery, /keeps the damaged file’s original bytes/);
+  assert.doesNotMatch(recovery, /Inputs: 3 → 7/);
   const deleted = restoreMessage({ ...REPORT, exists: false, revision: "missing" }, ENTRY);
   assert.match(deleted, /deleted; restoring recreates it/);
   assert.doesNotMatch(deleted, /can be undone/);
@@ -96,6 +102,7 @@ function harness({ confirmAnswer = true, failRestore = null, beforeRestore = nul
     },
     "/api/workbench/datasets/history/deleted": () => ({
       datasets: [{ id: "old", name: "Old", revisions: 2, latest: ENTRY.at }],
+      damaged: [{ id: "damaged", name: "Unreadable", revisions: 1, latest: ENTRY.at }],
     }),
   };
   const asked = [];
@@ -172,14 +179,17 @@ test("a stale preview error drops the preview so it must be made again", async (
   assert.deepEqual(restored, []);
 });
 
-test("deleted datasets load when the section opens and offer their own history", async () => {
+test("deleted and damaged datasets load when the recovery section opens and offer their own history", async () => {
   const { ui, calls } = harness();
   ui.deleted().attrs.ontoggle({ target: { open: true } });
   await settle();
   assert.deepEqual(calls[0], ["/api/workbench/datasets/history/deleted", undefined]);
   const section = ui.deleted();
   assert.match(text(section), /Old/);
-  assert.ok(buttonNamed(section, "History"));
+  const [damaged] = nodes(section, (entry) => entry.attrs["data-deleted-dataset"] === "damaged");
+  assert.ok(damaged);
+  assert.equal(nodes(damaged, (entry) => entry.tag === "span" && text(entry) === "damaged").length, 1);
+  assert.ok(buttonNamed(damaged, "History"));
 });
 
 test("Review discard cancellation prevents history writes and keeps the restore preview", async () => {

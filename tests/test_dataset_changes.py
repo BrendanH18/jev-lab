@@ -116,6 +116,19 @@ class DatasetChangeTests(unittest.TestCase):
             with self.assertRaisesRegex(workbench.WorkbenchError, "changed after preview"):
                 dataset_changes.save(spec, report["revision"])
 
+    def test_replacement_previews_reset_when_a_held_out_input_changes(self):
+        spec = self.spec([{"text": "held out", "_test": True}, {"text": "tuning"}])
+        saved = workbench.save_dataset(spec)
+        saved["test"]["looks"].append({"at": "earlier"})
+        workbench.write_dataset(saved)
+
+        spec["rows"][0]["text"] = "different held-out input"
+        report = dataset_changes.preview(spec)
+        self.assertEqual(report["test"], {"before": 1, "after": 1, "changed_membership": 0, "history": "reset"})
+        self.assertEqual(workbench.load_dataset(saved["id"])["test"]["looks"], [{"at": "earlier"}])
+        replaced = dataset_changes.save(spec, report["revision"])
+        self.assertEqual(replaced["test"]["looks"], [])
+
     def test_choice_order_picture_identity_and_split_movement(self):
         q = {"kind": {"type": "choice", "instructions": "Which?", "criteria": {"a": "a", "b": "b"}}}
         spec = {

@@ -38,7 +38,12 @@ def preview(spec: dict) -> dict:
     candidate = workbench.prepare_dataset(spec)
     revision = _revision(candidate["id"])
     prior = workbench.load_dataset(candidate["id"]) if revision != "missing" else {}
-    return summarize(prior, candidate, revision)
+    report = summarize(prior, candidate, revision)
+    if report["test"]["history"] == "preserved" and workbench.test_split_members(
+        prior["rows"]
+    ) != workbench.test_split_members(candidate["rows"]):
+        report["test"]["history"] = "reset"
+    return report
 
 
 def summarize(prior: dict, candidate: dict, revision: str) -> dict:
