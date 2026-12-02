@@ -583,7 +583,10 @@ class HttpTests(unittest.TestCase):
             workbench.save_dataset(
                 {
                     "name": "Portable tickets",
-                    "rows": [{"text": "A ticket", "_expect": {"urgent": True}}],
+                    "rows": [
+                        {"text": "A ticket", "_expect": {"urgent": True}},
+                        {"text": "Another ticket", "_expect": {"urgent": False}, "_test": True},
+                    ],
                     "questions": {"urgent": {"type": "noul", "instructions": "Is it urgent?"}},
                 }
             )
@@ -599,12 +602,21 @@ class HttpTests(unittest.TestCase):
             status, preview = post("preview", {"data": exported["data"]})
             self.assertEqual(status, 200)
             self.assertEqual(preview["dataset"]["rows"][0]["_expect"], {"urgent": True})
+            self.assertEqual(preview["dataset"]["rows"][1], {"text": "Another ticket", "_test": True})
+            self.assertEqual(preview["summary"]["test"]["labeled"], 1)
             status, imported = post("import", {"data": exported["data"], "name": "Imported tickets"})
             self.assertEqual(status, 200)
             self.assertEqual(imported["dataset"]["id"], "imported-tickets")
-            status, _ = post("import", {"data": exported["data"], "name": "Imported tickets"})
+            self.assertEqual(workbench.load_dataset("imported-tickets")["rows"][1]["_expect"], {"urgent": False})
+            spec = {"data": exported["data"], "name": "Imported tickets"}
+            status, _ = post("import", spec)
             self.assertEqual(status, 400)
-            status, _ = post("import", {"data": exported["data"], "name": "Imported tickets", "replace": True})
+            status, _ = post("import", dict(spec, replace=True, preview_revision=preview["revision"]))
+            self.assertEqual(status, 400)
+            status, renamed = post("preview", spec)
+            self.assertEqual(status, 200)
+            self.assertEqual(renamed["dataset"]["id"], "imported-tickets")
+            status, _ = post("import", dict(spec, replace=True, preview_revision=renamed["revision"]))
             self.assertEqual(status, 200)
             status, _ = post("preview", {"data": "not a zip"})
             self.assertEqual(status, 400)

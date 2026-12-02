@@ -70,6 +70,84 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
   }
 });
 
+test("bundle preview hides held-out labels and a renamed replacement needs a current revision", async ({
+  page,
+  request,
+}) => {
+  const calls = [];
+  const app = await startBrowserApp((body) => {
+    calls.push(body);
+    return [500, { detail: { message: "Unexpected model call" } }];
+  });
+  try {
+    await page.goto(`${app.base}/workbench#bulk`);
+    const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+    const post = (path, data) =>
+      request.post(`${app.base}/api/workbench/datasets${path}`, { data, headers: { "X-Jev-Token": token } });
+    const bundle = {
+      name: "Source tickets",
+      rows: [
+        { text: "Tuning ticket", _expect: { department: "visible-tuning-label" } },
+        { text: "Held-out ticket", _test: true, _expect: { department: "hidden-test-label" } },
+      ],
+    };
+    const destination = { name: "Destination tickets", rows: ["Saved destination"] };
+    await expect(await post("", bundle)).toBeOK();
+    await expect(await post("", destination)).toBeOK();
+    const exported = await post("/bundle/export", { id: "source-tickets" });
+    await expect(exported).toBeOK();
+    const { filename, data } = await exported.json();
+    await page.getByLabel("Choose dataset bundle").setInputFiles({
+      name: filename,
+      mimeType: "application/zip",
+      buffer: Buffer.from(data, "base64"),
+    });
+
+    const summary = page.getByText("Preview dataset contents", { exact: true });
+    await summary.click();
+    const preview = page.locator("details").filter({ has: summary }).locator("pre");
+    await expect(preview).toContainText("visible-tuning-label");
+    await expect(preview).toContainText("Held-out ticket");
+    await expect(preview).not.toContainText("hidden-test-label");
+
+    await page.getByRole("textbox", { name: "Imported dataset name" }).fill(destination.name);
+    const confirmations = [];
+    page.on("dialog", async (dialog) => {
+      confirmations.push(dialog.message());
+      await dialog.accept();
+    });
+    const importPath = "/api/workbench/datasets/bundle/import";
+    await page.route(
+      `**${importPath}`,
+      async (route) => {
+        await expect(await post("", { ...destination, rows: ["Newer saved edit"] })).toBeOK();
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const importButton = page.getByRole("button", { name: "Import bundle", exact: true });
+    const attempt = () =>
+      Promise.all([page.waitForResponse((response) => response.url().endsWith(importPath)), importButton.click()]);
+    const [stale] = await attempt();
+    expect(stale.status()).toBe(400);
+    await expect(page.getByRole("alert").filter({ hasText: "Preview the bundle again" })).toBeVisible();
+    await expect(importButton).toBeFocused();
+    const id = "destination-tickets";
+    const current = await (await post("/load", { id })).json();
+    expect(current.dataset.rows).toEqual(["Newer saved edit"]);
+
+    const [retried] = await attempt();
+    expect(retried.ok()).toBe(true);
+    expect(confirmations).toHaveLength(2);
+    expect(confirmations.every((message) => message.includes(`“${id}”`))).toBe(true);
+    const imported = await (await post("/load", { id })).json();
+    expect(imported.dataset.rows).toEqual(bundle.rows);
+    expect(calls).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
 test("saved checks and version comparisons require a fresh spend preview after a model edit", async ({
   page,
   request,

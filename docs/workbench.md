@@ -706,9 +706,11 @@ the rows, labels, notes, and pictures are your data, so review them before shari
 
 In another checkout, use **Import dataset bundle** on the Bulk tab. Choosing a ZIP validates it
 and shows a preview, without writing anything. Expand **Preview dataset contents** to inspect
-the rows and configuration, choose a name, then select **Import bundle**. An existing dataset
-requires explicit confirmation before replacement, including its check and test history. Import
-does not change unsaved rows in the editor; select **Load** when ready, then run to get new answers.
+the rows and configuration. The preview hides held-out label values. Choose a name, then select
+**Import bundle**. An existing dataset requires explicit confirmation before replacement, including
+its check and test history. If the saved destination changes, select **Import bundle** again to
+preview its current revision and confirm. Import preserves unsaved editor rows. Select **Load** when
+ready, then run to get new answers.
 
 Bundles are limited to 8 MiB compressed and expanded. They contain a versioned `dataset.json`
 manifest and referenced files under `images/`. Import validates names, sizes, image bytes, and
@@ -719,8 +721,8 @@ No dependencies or model calls are needed.
 | Endpoint | Body | Returns |
 | --- | --- | --- |
 | `POST /api/workbench/datasets/bundle/export` | `id` | `filename`, `data`: base64 ZIP |
-| `POST /api/workbench/datasets/bundle/preview` | `data`: base64 ZIP | `dataset`: validated contents, `summary`, `images`: count, `exists`: whether its ID is saved |
-| `POST /api/workbench/datasets/bundle/import` | `data`, optional `name`, `replace` (default false) | `dataset`: saved summary |
+| `POST /api/workbench/datasets/bundle/preview` | `data`: base64 ZIP, optional destination `name` | `dataset`: validated contents with held-out `_expect` fields removed, `summary`, `images`: count, `exists`: whether the destination ID is saved, `revision`: token for this ZIP and destination revision (`null` for a new destination) |
+| `POST /api/workbench/datasets/bundle/import` | `data`, optional `name`, `replace` (default false), `preview_revision` (required for replacement, from the preview for the same ZIP and destination name) | `dataset`: saved summary |
 
 #### Write labeling guidelines
 

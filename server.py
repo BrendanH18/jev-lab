@@ -939,11 +939,13 @@ def api_wb_bundle_export(body):
 
 
 def api_wb_bundle_preview(body):
-    return bundles.preview_bundle(body.get("data"))
+    return bundles.preview_bundle(body.get("data"), body.get("name"))
 
 
 def api_wb_bundle_import(body):
-    dataset = bundles.import_bundle(body.get("data"), body.get("name"), body.get("replace", False))
+    dataset = bundles.import_bundle(
+        body.get("data"), body.get("name"), body.get("replace", False), body.get("preview_revision")
+    )
     return {"dataset": workbench.dataset_summary(dataset)}
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import io
 import json
 import secrets
@@ -12,7 +13,7 @@ import zipfile
 import zlib
 from typing import Any, Dict, Tuple
 
-from . import calibrate, checks, guidelines, images, policy, rules, testsplit, workbench
+from . import calibrate, checks, dataset_changes, guidelines, images, policy, rules, testsplit, workbench
 from .workbench import WorkbenchError
 
 FORMAT = "jev-lab-dataset"
@@ -235,25 +236,44 @@ def _check_picture_collisions(pictures: Dict[str, bytes]) -> None:
             raise WorkbenchError("An existing picture has different bytes: %s" % filename)
 
 
+def _replacement_token(dataset: dict, data: str) -> str | None:
+    revision = dataset_changes._revision(dataset["id"])
+    if revision == "missing":
+        return None
+    token = hashlib.sha256(json.dumps([dataset["id"], dataset["name"], revision]).encode())
+    token.update(data.encode("ascii"))
+    return token.hexdigest()
+
+
 def preview_bundle(data: Any, name: Any = None) -> dict:
-    """Validate without writing; return the dataset, list summary, picture count, and destination conflict."""
+    """Validate without writing and capture the destination revision for replacement."""
     dataset, pictures = _read(data, name)
     _check_picture_collisions(pictures)
+    with workbench.dataset_update():
+        revision = _replacement_token(dataset, data)
+    rows = [
+        {k: v for k, v in row.items() if k != workbench.LABEL_KEY} if workbench.row_test(row) else row
+        for row in dataset["rows"]
+    ]
     return {
-        "dataset": dataset,
+        "dataset": dict(dataset, rows=rows),
         "summary": workbench.dataset_summary(dataset),
         "images": len(pictures),
-        "exists": workbench._dataset_path(dataset["id"]).exists(),
+        "exists": revision is not None,
+        "revision": revision,
     }
 
 
 @workbench.dataset_update()
-def import_bundle(data: Any, name: Any = None, replace: Any = False) -> dict:
+def import_bundle(data: Any, name: Any = None, replace: Any = False, preview_revision: Any = None) -> dict:
     """Validate completely before storing pictures and atomically saving the dataset; replacement is opt-in."""
     if not isinstance(replace, bool):
         raise WorkbenchError("replace must be true or false")
     dataset, pictures = _read(data, name)
-    if workbench._dataset_path(dataset["id"]).exists() and not replace:
+    if replace:
+        if not isinstance(preview_revision, str) or preview_revision != _replacement_token(dataset, data):
+            raise WorkbenchError("The saved dataset changed or has no matching preview. Preview the bundle again.")
+    elif workbench._dataset_path(dataset["id"]).exists():
         raise WorkbenchError(
             "A dataset named %r already exists. Confirm replacement or choose another name." % dataset["name"]
         )
