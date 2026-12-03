@@ -111,6 +111,20 @@ class EstimateTests(unittest.TestCase):
         workbench.run_bulk(rec.client, rows, Q, field="message", model="jev-1.13.0")
         self.same(preview, rec)
 
+    def test_saved_test_preview_uses_the_token_floor_and_rounds_long_text_up(self):
+        rec = Recorder(self.dir)
+        questions = {"q": {"type": "noul", "instructions": "Ready?"}}
+        cases = [
+            ("x", 64),
+            # Compact JSON adds 91 characters around the text. 102 + 91 = 193, or 97 tokens.
+            ("é" * 102, 97),
+        ]
+        for state, tokens in cases:
+            with self.subTest(tokens=tokens):
+                preview = estimate.for_items(rec.client, [{"state": state, "questions": questions}])
+                self.assertEqual(preview["calls"], 1)
+                self.assertAlmostEqual(preview["usd"], tokens * 0.042 / 1_000_000, places=15)
+
     def test_compare_counts_each_variant_and_both_orders_and_leaves_test_rows_out(self):
         rows = [{"text": "row %d" % i} for i in range(10)] + [{"text": "held %d" % i, "_test": True} for i in range(2)]
         variants = [

@@ -146,6 +146,14 @@ class EstimateTests(unittest.TestCase):
         low2, high2 = drift.interval(two, [(("a",), 2)] * 10 + [(("b",), 2)] * 10)
         self.assertLess(high2 - low2, high1 - low1)
 
+    def test_single_borrowed_group_matches_jeffreys_interval(self):
+        ref = [(("billing",), 2, True), (("billing",), 2, False)]
+        low, high = drift.interval(ref, [(("billing",), 2)] * 3, reps=20_000)
+        # With only one borrowed group, resampling rows always picks the same posterior draw.
+        # Integrating the Beta(3/2, 3/2) semicircle density gives these 2.5% and 97.5% quantiles.
+        self.assertAlmostEqual(low, 0.06083, delta=0.006)
+        self.assertAlmostEqual(high, 0.93917, delta=0.006)
+
     def test_every_labeled_row_right_is_not_certainty(self):
         low, high = drift.interval([(("billing",), 2, True)] * 40, [(("billing",), 2)] * 30)
         self.assertEqual(high, 1.0, "the interval holds the estimate, 100%")
