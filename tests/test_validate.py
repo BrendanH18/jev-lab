@@ -17,9 +17,29 @@ from jev.config import Settings  # noqa: E402
 from scripts import validate  # noqa: E402
 
 
+REVIEW_TOPICS = {
+    row["review"]["text"]: row["_expect"]["topic"]
+    for row in validate.workbench.parse_rows((validate.SAMPLES_DIR / "reviews.jsonl").read_text(encoding="utf-8"))
+}
+
+
 def passing_picks(state, questions):
     if isinstance(state, str):
         return {"department": "billing", "is_urgent": 0.9}
+    if "intent" in questions and "talks_to_ai" in questions:
+        return {"intent": "praising"}
+    if "tool" in questions and "request" in state:
+        return {"tool": "send_info", "info.template": "brewing_guide", "info.customer": "luis_ortega"}
+    if "dispatch.tool" in questions and "Toronto" in state["message"]["body"]:
+        return {"dispatch.tool": "send_info", "dispatch.info.template": "shipping_times"}
+    if "q0.where" in questions:
+        document = state["document"].splitlines()
+        return {
+            "q0.where": next(line[:4] for line in document if "Service animals are always welcome" in line),
+            "q0.exists": 0.95,
+        }
+    if "department" in questions:
+        return {"department": "shipping" if "late" in state["text"] else "billing"}
     if "latest_customer_message" in state:
         return {"intent": "shipping_times", "resolved": 0.99 if len(state["conversation"]) == 3 else 0.02}
     if "damage_visible" in questions:
@@ -31,7 +51,7 @@ def passing_picks(state, questions):
             "damage_kind": "torn_or_open",
         }
     if "review" in state:
-        return {"topic": "cafe_service", "tone": 3.9, "about_us": 0.97}
+        return {"topic": REVIEW_TOPICS.get(state["review"]["text"], "cafe_service"), "tone": 3.9, "about_us": 0.97}
     if state.get("player_question") == "giraffe":
         return {"names_a_guess": 0.99, "guess_matches": 0.99}
     return {}
@@ -41,6 +61,9 @@ class ValidateCliTests(unittest.TestCase):
     def setUp(self):
         fixtures = [
             (validate, "INBOX", [validate.INBOX[3], validate.INBOX[-3]]),
+            (validate.hello, "EXAMPLES", validate.hello.EXAMPLES[1:2]),
+            (validate, "COMMAND_LABELS", dict([list(validate.COMMAND_LABELS.items())[-1]])),
+            (validate.find, "SAMPLE_LABELS", dict([list(validate.find.SAMPLE_LABELS.items())[0]])),
             (validate.examples, "EXAMPLES", validate.examples.EXAMPLES[:1]),
             (validate.claims, "EXAMPLES", validate.claims.EXAMPLES[:1]),
             (validate.counter, "EXAMPLES", validate.counter.EXAMPLES[:1]),
@@ -53,7 +76,10 @@ class ValidateCliTests(unittest.TestCase):
         patcher = patch.object(
             validate.workbench,
             "load_sample_rows",
-            return_value=[{"text": "Coffee is late", "_expect": {"department": "shipping"}}],
+            return_value=[
+                {"text": "Coffee is late", "_expect": {"department": "shipping"}},
+                {"text": "Charged twice", "_expect": {"department": "billing"}},
+            ],
         )
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -93,8 +119,8 @@ class ValidateCliTests(unittest.TestCase):
     def test_strict_passes_a_completed_run_with_matching_scenarios(self):
         code, output = self.cli("--strict")
         self.assertEqual(code, 0, output)
-        self.assertIn("8 matched, 0 missed, 0 incomplete", output)
-        self.assertIn("accuracy   0% on 1 labeled", output)
+        self.assertIn("17 matched, 0 missed, 0 incomplete", output)
+        self.assertIn("department    ok accuracy 100% on 2 labeled (most common label  50%)", output)
         self.assertIn("Models reported by responses: jev-1.14.0", output)
 
     def test_strict_stops_before_paid_calls_for_unknown_jev_names(self):
@@ -154,22 +180,42 @@ class ValidateCliTests(unittest.TestCase):
             path = Path(tmp) / "report.json"
             code, output = self.cli("--strict", "--out", str(path), picker=pick)
             self.assertEqual(code, 1, output)
-            self.assertIn("7 matched, 1 missed, 0 incomplete", output)
+            self.assertIn("16 matched, 1 missed, 0 incomplete", output)
             report = json.loads(path.read_text())
             self.assertEqual(report["examples"]["failed"], 1)
             self.assertEqual(report["models"]["answered_by"], ["jev-1.14.0"])
-            self.assertEqual(report["validation"], {"matched": 7, "missed": 1, "incomplete": 0})
+            self.assertEqual(report["validation"], {"matched": 16, "missed": 1, "incomplete": 0})
             self.assertGreater(calls, 1)
             self.assertEqual(report["usage"]["live_calls"], calls)
             self.assertEqual(report["usage"]["input_tokens"], 1000 * calls)
             self.assertAlmostEqual(report["usage"]["spent_usd"], calls * 1000 * 0.042 / 1_000_000, places=12)
+
+    def test_strict_fails_when_any_demo_answers_wrongly(self):
+        for name, wrong, matches in (
+            ("playground", {"intent": "complaining"}, lambda s, q: "talks_to_ai" in q),
+            ("dispatch call", {"info.customer": "maya_chen"}, lambda s, q: "request" in s),
+            ("autopilot holds a real email", {"shield.ai_instructions": 0.99}, lambda s, q: "dispatch.tool" in q),
+            ("find", {"q0.exists": 0.02}, lambda s, q: "q0.exists" in q),
+            ("bulk", {"department": "none"}, lambda s, q: "department" in q and "late" in s["text"]),
+            ("walkthrough", {"topic": "other"}, lambda s, q: "review" in s and "parcel arrived" in s["review"]["text"]),
+        ):
+            with self.subTest(name):
+
+                def pick(state, questions):
+                    picks = passing_picks(state, questions)
+                    hit = not isinstance(state, str) and matches(state, questions)
+                    return {**picks, **wrong} if hit else picks
+
+                code, output = self.cli("--strict", picker=pick)
+                self.assertEqual(code, 1, output)
+                self.assertIn("16 matched, 1 missed, 0 incomplete", output)
 
     def test_strict_marks_a_missing_workbench_answer_incomplete(self):
         code, output = self.cli(
             "--strict", drop_answer=lambda state, _: "is_urgent" if isinstance(state, str) else None
         )
         self.assertEqual(code, 1, output)
-        self.assertIn("7 matched, 0 missed, 1 incomplete", output)
+        self.assertIn("16 matched, 0 missed, 1 incomplete", output)
         self.assertIn("Response missing answers: is_urgent", output)
 
     def test_strict_marks_an_omitted_claims_box_incomplete(self):
@@ -178,7 +224,7 @@ class ValidateCliTests(unittest.TestCase):
 
         code, output = self.cli("--strict", drop_answer=drop_box)
         self.assertEqual(code, 1, output)
-        self.assertIn("7 matched, 0 missed, 1 incomplete", output)
+        self.assertIn("16 matched, 0 missed, 1 incomplete", output)
         self.assertIn("Response missing answers: damage_box", output)
         code, output = self.cli(drop_answer=drop_box)
         self.assertEqual(code, 0, output)
@@ -196,15 +242,15 @@ class ValidateCliTests(unittest.TestCase):
         ):
             code, output = self.cli("--strict", rpm=10)
         self.assertEqual(code, 0, output)
-        self.assertIn("8 matched, 0 missed, 0 incomplete", output)
+        self.assertIn("17 matched, 0 missed, 0 incomplete", output)
         sleep.assert_called_with(60.0)
 
     def test_strict_fails_on_recoverable_errors_even_when_other_scenarios_match(self):
-        for question, section in (
-            ("damage_visible", "claims"),
-            ("resolved", "counter"),
-            ("topic", "reviews"),
-            ("wants_refund", "bulk"),
+        for question, section, incomplete in (
+            ("damage_visible", "claims", 1),
+            ("resolved", "counter", 1),
+            ("topic", "reviews", 1 + len(REVIEW_TOPICS)),
+            ("wants_refund", "bulk", 2),
         ):
             with self.subTest(question=question):
 
@@ -218,10 +264,11 @@ class ValidateCliTests(unittest.TestCase):
                     code, output = self.cli("--strict", "--out", str(path), picker=pick)
                     report = json.loads(path.read_text())
                 self.assertEqual(code, 1, output)
-                self.assertIn("0 missed, 1 incomplete", output)
+                self.assertIn("0 missed, %d incomplete" % incomplete, output)
                 self.assertIn("fake model error", output)
-                [failed] = [r for r in report[section] if r.get("error")]
-                self.assertIn("fake model error", failed["error"])
+                failed = [r["error"] for r in report[section] if r.get("error")]
+                self.assertTrue(failed)
+                self.assertTrue(all("fake model error" in error for error in failed))
                 if question == "wants_refund":
                     self.assertIn("row 1 error:", output)
                 code, output = self.cli(picker=pick)
@@ -243,7 +290,7 @@ class ValidateCliTests(unittest.TestCase):
             code, output = self.cli("--strict", "--out", str(path))
             report = json.loads(path.read_text())
         self.assertEqual(code, 1, output)
-        self.assertIn("7 matched, 0 missed, 1 incomplete", output)
+        self.assertIn("16 matched, 0 missed, 1 incomplete", output)
         self.assertIn("integrated world error", output)
         self.assertIn("integrated world error", [entry["integrated_error"] for entry in report["autopilot"]])
         self.assertIn("control world error", [entry["naive_error"] for entry in report["autopilot"]])
@@ -266,4 +313,4 @@ class ValidateCliTests(unittest.TestCase):
 
         code, output = self.cli("--strict", picker=pick)
         self.assertEqual(code, 1, output)
-        self.assertIn("7 matched, 1 missed, 0 incomplete", output)
+        self.assertIn("16 matched, 1 missed, 0 incomplete", output)

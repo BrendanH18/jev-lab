@@ -18,14 +18,19 @@ MAX_QUERIES = 8
 MAX_DOC_CHARS = 60_000
 FOUND, ABSENT = 0.7, 0.35  # example thresholds from the cookbook; tune on your own documents
 
-SAMPLE_QUERIES = [
-    "can I bring my dog to work?",
-    "how much notice do I have to give before I quit?",
-    "what do I do if a customer says the coffee tastes stale?",
-    "do we ship to Canada?",
-    "is there paid parental leave?",
-    "what is the wifi password?",
-]
+# Sample searches of the handbook: the verdict to expect, and how the line with the answer starts.
+SAMPLE_LABELS = {
+    "can I bring my dog to work?": ("answered", "Service animals are always welcome"),
+    "how much notice do I have to give before I quit?": ("answered", "Please give at least two weeks notice"),
+    "what do I do if a customer says the coffee tastes stale?": (
+        "answered",
+        "A customer who says a bag of coffee tastes stale",
+    ),
+    "do we ship to Canada?": ("answered", "We ship to every US state and to Canada"),
+    "is there paid parental leave?": ("absent", None),
+    "what is the wifi password?": ("absent", None),
+}
+SAMPLE_QUERIES = list(SAMPLE_LABELS)
 
 
 def load_sample() -> str:
