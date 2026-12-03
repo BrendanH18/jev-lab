@@ -99,8 +99,8 @@ The bundled sample pictures are simple drawings, so try your own photos too.
 
 </details>
 
-Screenshots show example runs; answers and timings vary with inputs, model version, and service
-conditions.
+The screenshots use synthetic inputs and model responses. Live answers and timings vary with inputs,
+model version, and service conditions.
 
 ## Build with the Workbench
 
@@ -110,6 +110,13 @@ conditions.
 3. In **Policy**, gate the `topic` answer and compare accuracy with the share of rows automated.
 4. **Export as a module** and save the thresholds with the dataset as a check.
 5. In **Bulk**, scroll to **Datasets** and select **Run check · 4 calls** on your saved dataset.
+
+<details>
+<summary>Workbench on a narrow screen</summary>
+
+![The Workbench guide expanded in the narrow Basic view](docs/screenshots/workbench-narrow.png)
+
+</details>
 
 Use **Basic** for this path and **Advanced** to find the other Workbench tools. Try **Autopilot**
 next to see how one request combines two sets of judgments. For exact steps and the other
