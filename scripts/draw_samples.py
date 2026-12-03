@@ -254,7 +254,7 @@ def grinder_ok(rng: random.Random) -> Canvas:
     c.ellipse(cx + 66, 280, 13, 13, steel)  # dial
     c.ellipse(cx + 66, 280, 7, 7, (120, 124, 130))
     c.rect(cx - 52, 206, cx + 52, 224, steel)  # collar
-    # Clear, intact hopper with beans inside.
+    # Clear, intact hopper with beans inside. No glare: a pale line across the beans reads as a crack.
     hopper = [(cx - 52, 206), (cx + 52, 206), (cx + 92, 70), (cx - 92, 70)]
     c.polygon(hopper, (210, 220, 226), alpha=0.55)
     for _ in range(120):
@@ -265,7 +265,6 @@ def grinder_ok(rng: random.Random) -> Canvas:
     c.polygon(hopper, (240, 246, 250), alpha=0.18)
     c.line(cx - 92, 70, cx - 52, 206, 3, (150, 160, 168))
     c.line(cx + 92, 70, cx + 52, 206, 3, (150, 160, 168))
-    c.line(cx - 70, 92, cx - 44, 186, 5, (255, 255, 255), alpha=0.45)  # glare
     c.rect(cx - 96, 56, cx + 96, 72, (40, 42, 46))  # lid
     c.ellipse(cx, 56, 22, 6, (60, 62, 66))
     return c
