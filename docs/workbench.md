@@ -1252,8 +1252,9 @@ before any model calls.
 It makes paid calls with the configured key and prints one report per check. It exits 0 when every
 check passed, 1 when any failed, and 2 when a check could not be judged or none was found. `--out
 report.json` writes the reports, which include rows and answers, so review the file before sharing
-it. If the detailed report cannot be written, the command still prints its summary and exits 2.
-This also applies to drift and upgrade reports.
+it. For checks, drift, and upgrades, choose a report path outside `data/workbench/datasets/`.
+If the destination resolves inside the dataset directory or the `.history` directory, the command
+exits 2 before any model calls. If writing the report fails after a run, the command still prints its summary and exits 2.
 Saved checks live in their datasets under the gitignored `data/workbench/datasets/` directory.
 Jev Lab maintainers run live checks manually on Boat using the `jev-lab-live` environment and
 synthetic or approved datasets. Jev Lab's GitHub Actions runs offline tests with stubbed model

@@ -344,6 +344,21 @@ class ScriptTests(Temp):
         self.assertIn("40 live calls", out)
         self.assertIn("Could not write the detailed report", err.getvalue())
 
+    def test_upgrade_report_cannot_create_a_file_in_dataset_history(self):
+        history = workbench.datasets_dir() / ".history"
+        archive = self.dir / "archive"
+        history.rename(archive)
+        history.symlink_to(archive, target_is_directory=True)
+        for folder in (history, archive):
+            with self.subTest(folder=folder):
+                destination = folder / "report.json"
+                client = self.configured(same)
+                code, out = self.main("--upgrade-to", "jev-1.15.0", "--out", str(destination), client=client)
+                self.assertEqual(code, 2, out)
+                self.assertIn("--out", out)
+                self.assertEqual(client.calls, [])
+                self.assertFalse(destination.exists())
+
     def test_rejects_the_ignored_model_override_for_runs_and_estimates(self):
         for mode in ([], ["--estimate"]):
             with (
