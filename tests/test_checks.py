@@ -704,6 +704,39 @@ class ScriptTests(Temp):
         self.assertEqual(destination.read_bytes(), b"previous report")
         self.assertEqual(set(self.dir.iterdir()), before)
 
+    def test_report_cannot_replace_saved_dataset(self):
+        self.save()
+        dataset = workbench.datasets_dir() / "refunds.json"
+        original = dataset.read_bytes()
+        for output_format in ("text", "json", "github"):
+            with self.subTest(output_format=output_format):
+                client = self.configured()
+                code, out = self.main("refunds", "--out", str(dataset), "--format", output_format, client=client)
+                self.assertEqual(dataset.read_bytes(), original)
+                self.assertEqual(client.calls, [])
+                self.assertEqual(code, 2, out)
+                if output_format == "json":
+                    result = json.loads(out)
+                    self.assertEqual(result["error"], "invalid_report_path")
+                    self.assertEqual(result["not_run"], ["refunds"])
+                else:
+                    self.assertIn("--out", out)
+
+    def test_report_path_respects_filesystem_case_sensitivity(self):
+        self.save()
+        upper = self.dir / "DATASETS"
+        upper.mkdir(exist_ok=True)
+        destination = upper / "report.json"
+        client = self.configured()
+        code, out = self.main("refunds", "--out", str(destination), client=client)
+        if upper.samefile(workbench.datasets_dir()):
+            self.assertEqual(code, 2, out)
+            self.assertEqual(client.calls, [])
+            self.assertFalse(destination.exists())
+        else:
+            self.assertEqual(code, 0, out)
+            self.assertEqual(json.loads(destination.read_text())[0]["id"], "refunds")
+
     def test_unwritable_detailed_report_preserves_the_check_results(self):
         self.save()
         destination = self.dir / "private-report-directory"

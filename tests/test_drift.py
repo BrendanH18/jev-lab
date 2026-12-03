@@ -608,6 +608,18 @@ class ScriptTests(Temp):
                 self.assertIn("24 live calls", out)
                 self.assertIn("Could not write the detailed report", err.getvalue())
 
+    def test_drift_report_cannot_follow_a_link_to_a_dataset(self):
+        dataset = workbench.datasets_dir() / "tickets.json"
+        original = dataset.read_bytes()
+        alias = self.dir / "report.json"
+        alias.symlink_to(dataset)
+        client = self.configured()
+        code, out = self.main("--drift", self.rows_file(["billing again"]), "--out", str(alias), client=client)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--out", out)
+        self.assertEqual(client.calls, [])
+        self.assertEqual(dataset.read_bytes(), original)
+
     def test_drift_rejects_a_new_row_without_a_required_picture_before_any_calls(self):
         workbench.save_dataset(
             {

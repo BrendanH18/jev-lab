@@ -53,7 +53,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jev import checks, drift, estimate, upgrade, workbench  # noqa: E402
+from jev import checks, drift, estimate, history, upgrade, workbench  # noqa: E402
 from jev.client import JevClient, JevError, is_versioned  # noqa: E402
 
 MISTAKES_PRINTED = 5
@@ -435,12 +435,24 @@ def print_upgrade(rep: dict) -> None:
     print("  %s" % rep["verdict"].upper())
 
 
+def report_destination(path: str) -> Path:
+    target = Path(path)
+    destination = target.resolve()
+    roots = [root for root in (workbench.datasets_dir(), history.history_dir()) if root.exists()]
+    # Check directory identity so aliases on case-insensitive volumes match too.
+    for location in (destination, target.parent.resolve()):
+        for ancestor in (location, *location.parents):
+            if ancestor.exists() and any(ancestor.samefile(root) for root in roots):
+                raise OSError("--out must name a file outside the Workbench datasets directory.")
+    return destination
+
+
 def write_report(path: str | None, data: dict | list[dict], *, plain_text: bool = True) -> bool:
     if path is None:
         return True
     partial = None
     try:
-        destination = Path(path).resolve()
+        destination = report_destination(path)
         if destination.exists() and not destination.is_file():
             raise OSError(f"Expected a regular report file: {path}")
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False) as stream:
@@ -639,7 +651,9 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--format", choices=("text", "json", "github"), default="text", help="format for ordinary saved-check reruns"
     )
-    parser.add_argument("--out", help="write the reports as JSON here (they include rows and answers)")
+    parser.add_argument(
+        "--out", help="write detailed JSON outside the Workbench datasets directory (includes rows and answers)"
+    )
     parser.add_argument("--drift", metavar="FILE", help="compare the unlabeled rows in FILE with one check's dataset")
     parser.add_argument(
         "--upgrade-to",
@@ -696,6 +710,16 @@ def main(argv=None) -> int:
         return 2
     if args.estimate:
         return run_estimate(args, ids, with_checks)
+    if args.out is not None:
+        try:
+            report_destination(args.out)
+        except (OSError, RuntimeError):
+            return check_preflight_error(
+                args.format,
+                ids,
+                "invalid_report_path",
+                "--out must resolve to a file outside the Workbench datasets directory.",
+            )
     if args.upgrade_to is not None:
         return run_upgrade(args, ids)
     if args.drift is not None:  # an empty path is an error, not a request for the ordinary check
