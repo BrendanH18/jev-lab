@@ -50,7 +50,7 @@ TOOLS = {
     "none": {
         "label": "No action",
         "risk": "none",
-        "threshold": 0.0,
+        "threshold": 0.80,  # below: something vague may still be asked for, so ask what was meant
         "about": "None of these: a thank-you, feedback with no request, a newsletter or promotion, "
         "or something the shop assistant cannot do",
     },
@@ -522,6 +522,11 @@ def decide(call: dict, check_list: List[dict]) -> dict:
             "reasons": ["Not sure which action is meant (%.0f%%)" % (call["tool_prob"] * 100)],
         }
     if tool == "none":
+        if call["tool_prob"] < meta["threshold"]:
+            return {
+                "decision": "clarify",
+                "reasons": ["Only %.0f%% sure that no action is wanted" % (call["tool_prob"] * 100)],
+            }
         return {"decision": "none", "reasons": ["No supported action requested"]}
     if call["missing"]:
         return {"decision": "clarify", "reasons": ["Missing: %s" % ", ".join(call["missing"])]}

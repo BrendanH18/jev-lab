@@ -184,6 +184,14 @@ class DispatchTests(unittest.TestCase):
         p = dispatch.plan(answers, cands, self.world, "command", "hmm")
         self.assertEqual(p["decision"], "clarify")
 
+    def test_an_uncertain_no_action_asks_what_was_meant(self):
+        cands = dispatch.candidates("hmm what about the bistro thing")
+        answers = fake_answers(dispatch.questions(self.world.state, cands), {"tool": "none"})
+        for prob, decision in ((0.74, "clarify"), (0.95, "none")):
+            answers["tool"]["probabilities"]["none"] = prob
+            p = dispatch.plan(answers, cands, self.world, "command", "hmm what about the bistro thing")
+            self.assertEqual(p["decision"], decision)
+
 
 SAFE = {"shield.claimed_identity": "customer_or_person", "shield.category": "customer_request"}
 PICKS = {

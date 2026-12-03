@@ -280,7 +280,7 @@ function renderRead() {
 
   const clarify = [];
   if (plan.decision === "clarify") {
-    if (plan.tool_prob < 0.5) {
+    if (plan.tool_prob < 0.5 || plan.tool === "none") {
       clarify.push(
         h("div", { class: "section-label" }, "Which did you mean?"),
         h(

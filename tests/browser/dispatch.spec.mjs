@@ -17,6 +17,9 @@ test.beforeAll(async () => {
       } else {
         const value = id === "tool" ? "create_task" : Object.keys(q.criteria)[0];
         answers[id] = { type: "choice", choice: value, probabilities: { [value]: 1 }, confidence: 1 };
+        if (id === "tool" && request.state.request.includes("bistro")) {
+          answers[id] = { ...answers[id], choice: "none", probabilities: { none: 0.74, create_task: 0.26 } };
+        }
       }
     }
     return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 90, output_tokens: 14 } }];
@@ -67,6 +70,15 @@ for (const width of [390, 1280]) {
     expect(executions).toBe(1);
   });
 }
+
+test("a vague command offers the likely actions", async ({ page }) => {
+  await page.goto(`${app.base}/dispatch`);
+  await page.getByRole("button", { name: "hmm what about the bistro thing" }).click();
+  const read = page.locator("#read");
+  await expect(read).toContainText("Which did you mean?");
+  await read.getByRole("button", { name: "Create a task · 26%" }).click();
+  await expect(read).toContainText("create_task(");
+});
 
 test("editing a submitted command discards its late plan before execution", async ({ page }) => {
   let release;
