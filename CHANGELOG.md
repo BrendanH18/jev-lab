@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Retired the Lab extension layer. Build checkpoints, Policy rule effects, Review input comparisons,
   Toolbox calculators and the command palette now live with the workflows that use them.
@@ -16,6 +16,8 @@
   and a repeatable check from the terminal. See the [Workbench tutorial](docs/workbench.md#route-reviews-by-topic).
 - Added Basic and Advanced Workbench views. Basic surfaces the Build, Bulk, Policy, gate export,
   and saved-check workflow.
+- Removed duplicate dataset filter reset and saved-test metadata export controls.
+- Refreshed the README screenshots and added the narrow Workbench view.
 - Consolidated the historical Workbench improvement notes into this changelog. The [Workbench
   reference](docs/workbench.md#reference) describes how to use the current tools.
 
@@ -57,6 +59,9 @@ finding example requests. The original inventories are available in the correspo
 - **Compare** added slice reports for the current run and a labeling handoff for disagreements.
   The handoff preserves original row positions, existing labels, pictures, and held-out markers.
   Applying labels and saving the resulting rows are separate actions.
+
+See the historical mobile screenshots for [Build](docs/screenshots/workbench-next100-mobile.png)
+and the [dataset catalog](docs/screenshots/workbench-next100-catalog-mobile.png).
 
 See the original changes in [#73](https://github.com/BrendanH18/jev-lab/pull/73),
 [#74](https://github.com/BrendanH18/jev-lab/pull/74),
