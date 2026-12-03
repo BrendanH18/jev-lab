@@ -1,15 +1,48 @@
 import { expect, test } from "@playwright/test";
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { startBrowserApp } from "./app.mjs";
 
 const calls = [];
 let app;
 let topics = new Map();
+const heldReviews = new Set();
+
+function runPython(args, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      "uv",
+      ["run", "--offline", "--locked", "python", ...args],
+      {
+        env: {
+          ...process.env,
+          TYPESAFE_API_KEY: "sk-browser-test",
+          TYPESAFE_BASE_URL: app.stubUrl,
+          JEV_LAB_BUDGET_USD: "2",
+          JEV_LAB_RPM: "120",
+          NO_PROXY: "127.0.0.1",
+          no_proxy: "127.0.0.1",
+        },
+        timeout: 15_000,
+      },
+      (error, stdout, stderr) => {
+        if (error && typeof error.code !== "number") reject(error);
+        else resolve({ code: error?.code ?? 0, stdout, stderr });
+      },
+    );
+    child.stdin.on("error", reject);
+    child.stdin.end(input);
+  });
+}
 
 test.beforeAll(async () => {
   app = await startBrowserApp((request) => {
     calls.push(request);
-    const topic = topics.get(request.state.review.text) || "cafe_service";
+    const text = request.state.review.text;
+    const topic = topics.get(text) || "cafe_service";
+    // Confidence straddles the gate at 0.80. Top probability clears it for every row.
+    const confidence = heldReviews.has(text) ? 0.79 : 0.8;
+    const probabilities = { [topic]: 0.9, other: 0.1 };
     const score = (id, level) => ({
       type: "score",
       score: level,
@@ -22,7 +55,7 @@ test.beforeAll(async () => {
       {
         model: "jev-1.14.0",
         answers: {
-          topic: { type: "choice", choice: topic, probabilities: { [topic]: 1 }, confidence: 1 },
+          topic: { type: "choice", choice: topic, probabilities, confidence },
           severity: score("severity", 0),
           tone: score("tone", 4),
           safety: { type: "noul", noul: calls.length === 1 ? 0.12 : 0.34 },
@@ -39,11 +72,7 @@ test.afterAll(async () => {
   await app?.close();
 });
 
-test("Reviews opens in Workbench and the tutorial produces an exported gate and a passing check", async ({
-  context,
-  page,
-  request,
-}) => {
+test("Reviews to Workbench produces a runnable gate and CI check", async ({ context, page, request }, testInfo) => {
   const errors = [];
   const watchErrors = (tab) => {
     tab.on("pageerror", (error) => errors.push(error.message));
@@ -177,6 +206,7 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   await expect(policy.getByRole("heading", { name: "Policy", exact: true })).toBeVisible();
   await expect(policy.locator(".pol-gate input:checked")).toHaveCount(1);
   await expect(policy.getByRole("checkbox", { name: "topic choice", exact: true })).toBeChecked();
+  await policy.getByRole("slider", { name: "Minimum confidence for topic", exact: true }).fill("0.8");
   expect(requests).not.toContain("/js/workbench-policy-rule-effects.js");
   const loadingEffects = workbench.waitForRequest(ruleEffects);
   await policy.getByText("Rule effects", { exact: true }).click();
@@ -186,7 +216,12 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   await policy.getByRole("button", { name: "Export as a module", exact: true }).click();
   const download = workbench.waitForEvent("download");
   await workbench.getByRole("button", { name: "Download gate.py", exact: true }).click();
-  expect((await download).suggestedFilename()).toBe("gate.py");
+  const gate = await download;
+  expect(gate.suggestedFilename()).toBe("gate.py");
+  const gatePath = testInfo.outputPath("gate.py");
+  await gate.saveAs(gatePath);
+  await policy.getByRole("spinbutton", { name: "accurate when automated, at least" }).fill("75");
+  await policy.getByRole("spinbutton", { name: "automated, at least", exact: true }).fill("50");
   await policy.getByRole("button", { name: "Save check to review-topics", exact: true }).click();
   const rerun = dataset.getByRole("button", { name: /^Run check · 4 calls$/ });
   await expect(rerun).toBeVisible();
@@ -217,4 +252,56 @@ test("Reviews opens in Workbench and the tutorial produces an exported gate and 
   await expect(policy.getByRole("heading", { name: "Policy", exact: true })).toBeVisible();
   expect(calls).toHaveLength(14);
   expect(errors).toEqual([]);
+
+  await test.step("The downloaded gate routes the sample rows against the loopback model", async () => {
+    heldReviews.add(inputs[3].review.text);
+    const start = calls.length;
+    const result = await runPython([gatePath], `${rows}\n`);
+    expect(result.code, result.stderr).toBe(0);
+    const decisions = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(decisions).toMatchObject(
+      inputs.map(({ _expect, shop, review }, index) => ({
+        row: { shop, review },
+        route: index === 3 ? "review" : "auto",
+        held: index === 3 ? ["topic"] : [],
+        answers: { topic: _expect.topic },
+      })),
+    );
+    expect(calls.slice(start)).toHaveLength(4);
+    expect(calls.slice(start)).toEqual(expect.arrayContaining(calls.slice(2, 6)));
+  });
+
+  await test.step("The browser-saved check passes or fails CI according to the coverage target", async () => {
+    const checkArgs = ["tests/browser/run_check.py", app.workbenchDir, "review-topics", "--format", "json"];
+    for (const { status, code, automated, hold } of [
+      { status: "pass", code: 0, automated: 3, hold: [] },
+      { status: "fail", code: 1, automated: 1, hold: [inputs[1], inputs[2]] },
+    ]) {
+      for (const { review } of hold) heldReviews.add(review.text);
+      const start = calls.length;
+      const result = await runPython(checkArgs);
+      expect(result.code, result.stderr || result.stdout).toBe(code);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        status,
+        checks: [
+          {
+            id: "review-topics",
+            status,
+            answered: 4,
+            automated,
+            targets: {
+              accuracy: { ok: true, value: 1, target: 0.75 },
+              coverage: { ok: status === "pass", value: automated / 4, target: 0.5 },
+            },
+          },
+        ],
+        usage: { live_calls: 4 },
+      });
+      expect(calls.slice(start)).toHaveLength(4);
+      expect(calls.slice(start)).toEqual(expect.arrayContaining(calls.slice(2, 6)));
+    }
+  });
 });

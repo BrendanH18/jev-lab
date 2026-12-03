@@ -2,9 +2,9 @@
 
     python tests/browser/serve.py http://127.0.0.1:<stub port>
 
-The server binds 127.0.0.1 on a free port and prints {"port": N} on its first line. Every model call goes to
-the given loopback stub with a fake key: the project's .env is never read, and Workbench data lives in a temporary
-directory that is deleted on exit.
+The server binds 127.0.0.1 on a free port and prints its port and temporary Workbench directory on its first line.
+Every model call goes to the given loopback stub with a fake key. The project's .env is never read, and the temporary
+directory is deleted on exit.
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ def main() -> int:
         signal.signal(signal.SIGTERM, lambda *_args: sys.exit(0))
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         Handler.port = httpd.server_address[1]
-        print(json.dumps({"port": Handler.port}), flush=True)
+        print(json.dumps({"port": Handler.port, "workbench_dir": str(workbench.WORKBENCH_DIR)}), flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
