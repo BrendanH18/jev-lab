@@ -7,6 +7,8 @@
   Question checks, dataset health and Bulk preflight now report their extra findings under `advisory`.
 - Added aggregate JSON and GitHub Actions output for saved Workbench checks.
 - Strict live validation checks listed Jev names and verifies the model version each response reports.
+  It now fails on a wrong answer in any demo, the sample Bulk tickets or the Reviews walkthrough rows.
+- Dispatch asks what you meant when a vague command might still want an action.
 - Workbench loads panel tools on demand and keeps its keyboard shortcuts ready at startup.
 - Split Calibrate, Policy, Checks, Tests, and Bulk responsibilities so Workbench modules stay
   under 1,200 lines.
