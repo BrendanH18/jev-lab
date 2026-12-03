@@ -132,7 +132,7 @@ const body = (name) =>
   source.match(new RegExp(`(?:export )?(?:async )?function ${name}\\([^]*?\\n\\}`))[0].replace(/^export /, "");
 function harness() {
   const W = { items: structuredClone(items), runResults: structuredClone(results), testSearch: "" };
-  const copies = [];
+  const downloads = [];
   const elements = new Map();
   const h = (tag, props, ...children) => ({
     tag,
@@ -152,7 +152,7 @@ function harness() {
     callStats: () => null,
     ms: String,
     usd: String,
-    copyText: (value) => copies.push(value),
+    downloadTestMetadata: (items, format) => downloads.push([ids(items), format]),
   };
   return {
     ...new Function(
@@ -169,7 +169,7 @@ function harness() {
     return { renderTests, refreshTestVisibility, testView, W };
   `,
     )(...Object.values(helpers)),
-    copies,
+    downloads,
     elements,
   };
 }
@@ -201,18 +201,14 @@ test("repeating a selection action keeps the preceding membership change availab
   assert.deepEqual(ui.testView.selected, ["ticket-a"]);
 });
 
-test("explicit replacement drops hidden selection; undo ignores deleted tests; clipboard is metadata only", () => {
+test("explicit replacement drops hidden selection and undo ignores deleted tests", () => {
   const ui = harness();
   ui.testView.selected = ["order-b", "empty-b"];
   ui.W.testSearch = "Alpha";
   button(ui.renderTests(), "Replace selection with visible").props.onclick();
   assert.deepEqual(ui.testView.selected, ["ticket-a", "ticket-c"]);
-  button(ui.renderTests(), "Copy selected metadata JSON").props.onclick();
-  assert.deepEqual(
-    JSON.parse(ui.copies[0]).map((row) => row.id),
-    ["ticket-a", "ticket-c"],
-  );
-  assert.equal(ui.copies[0].includes("PRIVATE"), false);
+  button(ui.renderTests(), "Download selected metadata JSON").props.onclick();
+  assert.deepEqual(ui.downloads, [[["ticket-a", "ticket-c"], "json"]]);
   ui.W.items = ui.W.items.filter((item) => item.id !== "empty-b");
   button(ui.renderTests(), "Undo selection change").props.onclick();
   assert.deepEqual(ui.testView.selected, ["order-b"]);

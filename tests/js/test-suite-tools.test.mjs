@@ -116,6 +116,7 @@ function harness() {
     ${body("shownTests")}
     ${body("unsuccessfulTestIds")}
     ${body("testCountText")}
+    ${body("downloadTestMetadata")}
     ${body("renderTests")}
     return { renderTests, testView, W };
   `,

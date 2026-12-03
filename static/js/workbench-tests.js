@@ -478,21 +478,6 @@ export function renderTests() {
                 },
                 "Undo selection change",
               ),
-              h(
-                "button",
-                {
-                  class: "btn sm",
-                  disabled: !selected.size,
-                  onclick: () =>
-                    copyText(
-                      testMetadataJson(
-                        W.items.filter((item) => testView.selected.includes(item.id)),
-                        W.runResults,
-                      ),
-                    ),
-                },
-                "Copy selected metadata JSON",
-              ),
             ),
           ),
         ),
@@ -842,13 +827,7 @@ export function renderTests() {
               class: "btn sm",
               id: "saved-test-export-metadata",
               disabled: !shown.size,
-              onclick: () => {
-                const url = URL.createObjectURL(
-                  new Blob([testMetadataJson(shownTests(), W.runResults)], { type: "application/json" }),
-                );
-                h("a", { href: url, download: "jev-test-metadata.json" }).click();
-                URL.revokeObjectURL(url);
-              },
+              onclick: () => downloadTestMetadata(shownTests(), "json"),
             },
             "Download visible metadata JSON",
           ),

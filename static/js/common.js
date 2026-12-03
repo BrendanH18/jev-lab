@@ -835,8 +835,6 @@ export function openSettings(reason = "") {
   // The key field when there is one to fill in; otherwise Close, so focus is always inside the dialog.
   (replaceable ? input : closeBtn).focus();
 }
-export const openKeyModal = openSettings;
-
 // System, light or dark for this browser. Each button shows whether it is the current choice.
 function themePicker() {
   const buttons = THEMES.map((name) =>

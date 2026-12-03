@@ -1059,8 +1059,7 @@ function datasetSearchControls(filters) {
     h(
       "div",
       { class: "empty", id: "dataset-search-empty", hidden: !W.bulk.datasets.length || !!shown.length },
-      "No datasets match these filters. ",
-      h("button", { class: "btn sm", onclick: clear }, "Show all datasets"),
+      "No datasets match these filters.",
     ),
     h(
       "p",
