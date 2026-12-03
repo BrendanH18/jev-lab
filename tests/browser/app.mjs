@@ -51,7 +51,8 @@ export async function startBrowserApp(respond) {
   };
   try {
     const [line] = await Promise.race([once(createInterface({ input: app.stdout }), "line"), failed]);
-    return { base: `http://127.0.0.1:${JSON.parse(line).port}`, close };
+    const { port, workbench_dir: workbenchDir } = JSON.parse(line);
+    return { base: `http://127.0.0.1:${port}`, close, stubUrl, workbenchDir };
   } catch (error) {
     await close();
     throw error;
