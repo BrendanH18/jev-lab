@@ -201,7 +201,7 @@ bug #91 and Dependabot PR #86.
 | Client backends | SDK + Python 3.9 `urllib` fallback | SDK only | SDK only |
 | Third-party requests from the app | Google Fonts | None | None |
 | Largest Workbench module | 2,855 lines | 1,168 lines | ≤1,200 lines |
-| Browser-tested flows | 0 | 7 specs | 4 |
+| Browser-tested flows | 0 | 20 specs (2026-12-02) | 4 |
 | `AGENTS.md` | 524 lines | 248 lines | ≤250 lines, invariants intact |
 | Improvement docs | 16 shards | 1 changelog | 1 changelog |
 | Newcomer path | Undefined | Reviews walkthrough and Basic view, verified by independent offline agents at desktop and narrow widths | One path, most testers finish it unaided |

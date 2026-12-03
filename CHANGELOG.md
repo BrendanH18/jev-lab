@@ -58,9 +58,6 @@ finding example requests. The original inventories are available in the correspo
   The handoff preserves original row positions, existing labels, pictures, and held-out markers.
   Applying labels and saving the resulting rows are separate actions.
 
-See the historical mobile screenshots for [Build](docs/screenshots/workbench-next100-mobile.png)
-and the [dataset catalog](docs/screenshots/workbench-next100-catalog-mobile.png).
-
 See the original changes in [#73](https://github.com/BrendanH18/jev-lab/pull/73),
 [#74](https://github.com/BrendanH18/jev-lab/pull/74),
 [#75](https://github.com/BrendanH18/jev-lab/pull/75),

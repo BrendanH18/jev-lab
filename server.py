@@ -77,7 +77,7 @@ from jev.play import GameNotFound, Games
 from jev.scenarios import COMMANDS, INBOX
 from jev.world import TEMPLATES, MeetingSlotChanged, World
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 STATIC = PROJECT_ROOT / "static"
 PAGES = {
     "/": "index.html",
