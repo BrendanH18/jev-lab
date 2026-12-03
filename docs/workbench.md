@@ -622,8 +622,7 @@ The catalog combines text search with filters for saved checks, labeling status,
 held-out splits, and labeling guidelines. Sort by name, row count, labeled-row count, or saved
 order. The summary totals rows, rows with labels, held-out rows, and checks in the visible list.
 These counts do not establish complete or valid labeling. **Clear dataset filters** restores
-the full list; an empty search offers **Show all datasets**. Filters and sorting preserve open
-queues and their human edits.
+the full list. Filters and sorting preserve open queues and their human edits.
 
 **Download shown catalog CSV** exports the visible list in its current order: IDs, names, counts,
 check presence, and saved timestamps. It excludes row inputs, label values, notes, model answers,
@@ -1926,7 +1925,8 @@ Run and export include the full request. Reordering and state edits mark previou
 In Tests, filter by expectations, pictures, or selection, and sort by name, question or expectation
 counts, or problems. Deselect or invert visible tests while keeping selections outside the current
 filter. Resetting the view preserves selection and current results. **Run selected** uses the full
-selection, including hidden tests.
+selection, including hidden tests. **Download selected metadata JSON** exports metadata for the
+same selection.
 
 In Datasets, open **Filter by counts** to combine whole-row and question counts with other catalog
 filters. Blank bounds are disabled, and zero is an explicit bound. The count of rows with labels is
