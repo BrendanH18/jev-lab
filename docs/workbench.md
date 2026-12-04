@@ -1270,7 +1270,10 @@ responses. See [the live-run instructions](../AGENTS.md#cloud-sandboxes-boat).
 Graduating a gate means keeping its saved check in your own CI, so a change to the questions, the
 thresholds or the model fails a job before it reaches production. The exported `gate.py` is the part you
 deploy. `scripts/check.py` reruns the check that was saved with it and exits nonzero when a target is
-missed. This example goes from synthetic rows to a passing check. Every address uses the reserved
+missed. CI evaluates the check saved in the dataset, not `gate.py`: `scripts/check.py` never reads that
+file, so a change made only to the deployed `gate.py` can pass CI. When you change a threshold or question,
+update the saved check and export `gate.py` again together. This example goes from synthetic rows to a
+passing check. Every address uses the reserved
 `.example` domain.
 
 1. **Rows.** [`data/samples/refund-requests.jsonl`](../data/samples/refund-requests.jsonl) holds four
@@ -1341,20 +1344,28 @@ on:
 jobs:
   check:
     runs-on: ubuntu-24.04
+    env:
+      JEV_LAB_BUDGET_USD: "0.50"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       - run: uv sync --locked
       - run: uv run --locked scripts/check.py refund-requests --estimate
-      - run: uv run --locked scripts/check.py refund-requests --format github
+      - if: github.event_name == 'schedule' || github.event.pull_request.head.repo.full_name == github.repository
+        run: uv run --locked scripts/check.py refund-requests --format github
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-          JEV_LAB_BUDGET_USD: "0.50"
 ```
 
+The budget is set at job scope so the estimate and the paid step judge the same $0.50, and the key is
+set only on the paid step. Fork pull requests get no repository secret and would fail with `missing_key`,
+so the paid step runs only for pull requests from the same repository and for scheduled runs.
+
 The checkout needs `data/workbench/datasets/refund-requests.json` and the repository's locked
-dependencies. Jev Lab's own `.gitignore` leaves saved datasets out of this repository, so commit the
-dataset to your own. Use synthetic or approved rows only: the dataset file holds your inputs and labels.
+dependencies. A repository forked or cloned from Jev Lab inherits its `.gitignore`, which leaves saved
+datasets out. Stage only the approved sample dataset at that path with
+`git add -f data/workbench/datasets/refund-requests.json`, then commit it. Use synthetic or approved rows
+only: the dataset file holds your inputs and labels.
 The example pins actions by commit SHA, as Jev Lab's own workflows do. On another CI system, run the same two commands, inject
 `TYPESAFE_API_KEY` from its secret store, and read `check-summary.json`.
 
@@ -1370,8 +1381,11 @@ The JSON summary has these fields:
 | `status`, `total`, `passed`, `not_run` | The overall result (`pass`, `fail` or `error`), the checks selected, the checks that passed and the IDs that never ran. |
 | `checks[]` | One entry per check: `id`, `status`, `rows`, `answered`, `skipped`, `labeled`, `automated`, `targets`, `model`, `unreported_model_rows`, `answered_by`, `tuned_on` and `invalid_labels`. `interrupted` and `slice_targets` appear when they apply. |
 | `checks[].targets` | `accuracy` and `coverage`, each with `ok`, `value` and `target`. Accuracy also reports its `bound`. Slice targets are identified by position. |
-| `usage` | `live_calls`, `input_tokens` and `spent_usd` for the run. |
-| `error` | `report_write_failed` only when `--out` could not be written. |
+| `usage` | `live_calls`, `input_tokens` and `spent_usd` for the run, or `null` when a preflight error stopped the run before any call. |
+| `error` | `report_write_failed` when `--out` could not be written. A preflight error instead sets `missing_key`, `no_checks`, `unknown_check` or `invalid_report_path`, with `checks` empty and every selected ID in `not_run`. |
+| `unknown_ids` | Present only with `unknown_check`: the IDs that match no saved check. |
+
+Per-check fields can be absent on an error or an interrupted run, so read them defensively.
 
 Both CI formats list only reported versioned model IDs, and omit row inputs, labels, answers and
 diagnostic text that could quote them. Every check report distinguishes the requested model from the names
