@@ -197,7 +197,8 @@ uv run --locked scripts/check.py
 uv run --locked scripts/check.py support-tickets --drift new.jsonl  # compare unlabeled rows with that dataset
 ```
 
-For your own CI, use [the saved check's JSON or GitHub Actions output](docs/workbench.md#run-a-saved-check-in-your-ci).
+To graduate an exported gate into your own CI, follow [the worked example](docs/workbench.md#run-a-saved-check-in-your-ci),
+from synthetic rows to a passing `--format github` or `--format json` check.
 
 `validate.py` makes paid API calls using the configured key and prints observed results. With
 `--strict`, a missed expectation, an incomplete scenario, or Jev model drift returns a nonzero exit code. Omit the

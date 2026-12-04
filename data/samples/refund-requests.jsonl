@@ -1,0 +1,4 @@
+{"customer": "ana@customers.example", "text": "I was charged twice for my bean subscription. Please refund one charge.", "_expect": {"refund": true}}
+{"customer": "ben@customers.example", "text": "The grinder arrived broken, so I would like my money back.", "_expect": {"refund": true}}
+{"customer": "cho@customers.example", "text": "Do you roast a decaf blend for the Harbor Coffee cafés?", "_expect": {"refund": false}}
+{"customer": "dee@customers.example", "text": "My parcel is late and I am not sure what I want to do about it.", "_expect": {"refund": false}}
