@@ -393,7 +393,12 @@ BULK_QUESTIONS = {
         "How frustrated does the writer sound?",
         ["Calm, just stating facts or asking", "Frustrated but civil", "Very angry, strong language"],
     ),
-    "is_urgent": noul("Does the message need attention today rather than within the week?"),
+    "is_urgent": noul(
+        "Does the message need attention today rather than within the week?",
+        yes="Waiting a day would cost the writer money, an order, or account security, or they ask for something "
+        "to be done right away",
+        no="A question, feedback, or a problem that a reply later in the week would solve just as well",
+    ),
     "wants_refund": noul("Does the writer ask for a refund, replacement, or money back?"),
 }
 

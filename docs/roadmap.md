@@ -195,7 +195,7 @@ bug #91 and Dependabot PR #86.
 | Measure | 2026-11-20 | Latest | May 2027 target |
 | --- | --- | --- | --- |
 | Open correctness bugs in quantitative tools | ≥1 (#91) | 0 known (#91 fixed) | 0, each tool with a reference-value test |
-| Live validation | Manual; exits 0 on misses | `--strict` exists; runs are manual | Manual `--strict` run on Boat recorded in every PR that changes wording, thresholds or the model |
+| Live validation | Manual; exits 0 on misses | `--strict` covers every demo; first recorded pass 2026-12-03 (80 of 80 checks on `jev-1.14.0`) | Manual `--strict` run on Boat recorded in every PR that changes wording, thresholds or the model |
 | Lab | 198 JS + 35 Python packs, 134,510 lines | Tools folded into Workbench panels and advisory checks | ≤20 JS packs, <15,000 lines (or folded into panels) |
 | Workbench boot | 168 modules, 4.28 MB | 25 JavaScript files, 368 KB decoded (2026-11-27) | ≤25 modules, ≤500 KB |
 | Client backends | SDK + Python 3.9 `urllib` fallback | SDK only | SDK only |

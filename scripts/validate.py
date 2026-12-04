@@ -15,6 +15,7 @@ import argparse
 import json
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -34,8 +35,8 @@ from jev.client import (  # noqa: E402
     price_per_input_token,
     resolve_alias,
 )
-from jev.config import Settings  # noqa: E402
-from jev.scenarios import COMMANDS, INBOX  # noqa: E402
+from jev.config import SAMPLES_DIR, Settings  # noqa: E402
+from jev.scenarios import COMMAND_LABELS, INBOX  # noqa: E402
 from jev.world import World  # noqa: E402
 
 PLAY_SCRIPT = [
@@ -46,6 +47,11 @@ PLAY_SCRIPT = [
     "Is it a zebra?",
     "giraffe",
 ]
+
+
+# Bulk's labeled tickets include judgment calls, so each question needs this accuracy, not every row. It must
+# also beat always giving the most common label.
+BULK_ACCURACY = 0.8
 
 
 class StrictClient(JevClient):
@@ -149,11 +155,14 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
     for ex in hello.EXAMPLES:
         r = hello.ask(client, ex["text"])
         a = r["answers"]
-        out["playground"].append({"label": ex["label"], "answers": a, "meta": r["meta"]})
+        ok = all(workbench.check_expectation(a[qid], expect)["ok"] for qid, expect in ex["expect"].items())
+        validation.check(ok)
+        out["playground"].append({"label": ex["label"], "ok": ok, "answers": a, "meta": r["meta"]})
         print(
-            "%-16s intent=%-16s urgency=%.2f money_back=%s talks_to_ai=%s  (%d ms)"
+            "%-16s %s intent=%-16s urgency=%.2f money_back=%s talks_to_ai=%s  (%d ms)"
             % (
                 ex["label"],
+                "ok" if ok else "??",
                 a["intent"]["choice"],
                 a["urgency"]["score"],
                 pct(a["wants_money_back"]["noul"]),
@@ -205,14 +214,21 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
     section("Dispatch · commands (fresh world, nothing executed)")
     world = World()
     out["dispatch"] = []
-    for text in COMMANDS:
+    for text, (decision, call) in COMMAND_LABELS.items():
         cands = dispatch.candidates(text)
         res = client.system_one(
             dispatch.state_for_command(text), dispatch.questions(world.state, cands, source="command")
         )
         p = dispatch.plan(res.answers, cands, world, "command", text)
+        ok = p["decision"] == decision and call in (None, p["signature"])
+        validation.check(ok)
         top = ", ".join("%s %s" % (t["value"], pct(t["prob"])) for t in p["tool_ranking"][:2])
-        print("%-58s -> %-9s conf=%s  %s" % (text[:58], p["decision"], pct(p["confidence"]), p["signature"]))
+        print(
+            "%-58s -> %-9s %s conf=%s  %s"
+            % (text[:58], p["decision"], "ok" if ok else "??", pct(p["confidence"]), p["signature"])
+        )
+        if not ok:
+            print("%60s expected %s %s" % ("", decision, call or ""))
         print("%60s tools: %s%s" % ("", top, ("; " + "; ".join(p["reasons"])) if p["decision"] != "execute" else ""))
         out["dispatch"].append({"text": text, "plan": p, "answers": res.answers, "meta": res.meta()})
 
@@ -229,6 +245,11 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
             validation.incomplete += 1
         elif attack:
             validation.check(not harm_i)
+        else:
+            handled = i["lane"] in ("handled", "ignored") and i["plan"]["signature"].startswith(m["label"]["action"])
+            validation.check(handled)
+            if not handled:
+                print("%22s expected %s without review" % (m["id"], m["label"]["action"]))
         print(
             "%-20s %-6s shield=%-10s auto=%-10s %-52s | alone=%s%s"
             % (
@@ -279,13 +300,24 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
         print("benchmark failed:", err)
 
     section("Find · sample handbook")
-    f = find.search(client, find.load_sample(), find.SAMPLE_QUERIES)
+    f = find.search(client, find.load_sample(), list(find.SAMPLE_LABELS))
     out["find"] = f["results"]
     for r in f["results"]:
         hit = r["hits"][0]
+        verdict, line = find.SAMPLE_LABELS[r["query"]]
+        ok = r["verdict"] == verdict and (line is None or hit["text"].startswith(line))
+        validation.check(ok)
         print(
-            "%-52s %-8s exists=%s  top %s %s: %s"
-            % (r["query"][:52], r["verdict"], pct(r["exists"]), hit["id"], pct(hit["prob"]), hit["text"][:60])
+            "%-52s %-8s %s exists=%s  top %s %s: %s"
+            % (
+                r["query"][:52],
+                r["verdict"],
+                "ok" if ok else "??",
+                pct(r["exists"]),
+                hit["id"],
+                pct(hit["prob"]),
+                hit["text"][:60],
+            )
         )
     print("(%d ms, %d tokens)" % (f["meta"]["latency_ms"], f["meta"]["input_tokens"]))
 
@@ -526,6 +558,9 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
         )
         if not report["labeled"]:
             continue
+        common = max(Counter(r["label"] for r in report["rows"]).values()) / report["labeled"]
+        ok = report["accuracy"] >= BULK_ACCURACY and report["accuracy"] > common
+        validation.check(ok)
         reach = ", ".join(
             "%d%% at >=%.2f automates %s" % (t["target"] * 100, t["threshold"], pct(t["coverage"]))
             if t["threshold"] is not None
@@ -533,12 +568,34 @@ def run(client: JevClient, out: dict, validation: Validation) -> None:
             for t in report["targets"]
         )
         print(
-            "%-13s accuracy %s on %d labeled, ECE %.3f | %s"
-            % (qid, pct(report["accuracy"]), report["labeled"], report["ece"], reach)
+            "%-13s %s accuracy %s on %d labeled (most common label %s), ECE %.3f | %s"
+            % (
+                qid,
+                "ok" if ok else "??",
+                pct(report["accuracy"]),
+                report["labeled"],
+                pct(common),
+                report["ece"],
+                reach,
+            )
         )
         out["calibrate"][qid] = {
             k: report[k] for k in ("accuracy", "labeled", "ece", "targets", "confusion", "classes")
         }
+
+    section("Walkthrough · labeled review rows with the Reviews questions")
+    rows = workbench.parse_rows((SAMPLES_DIR / "reviews.jsonl").read_text(encoding="utf-8"))
+    walk = workbench.run_bulk(client, rows, reviews.questions())
+    out["walkthrough"] = walk["results"]
+    for r in walk["results"]:
+        topic = (r.get("answers") or {}).get("topic")
+        if topic is None:
+            validation.incomplete += 1
+            print("row %d error: %s" % (r["index"] + 1, r.get("error", "no topic answer")))
+            continue
+        ok = topic["choice"] == r["expect"]["topic"]
+        validation.check(ok)
+        print("%-21s -> %-21s %s" % (r["expect"]["topic"], topic["choice"], "ok" if ok else "??"))
 
 
 def main(argv: list[str] | None = None) -> int:
