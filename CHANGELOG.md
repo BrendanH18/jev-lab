@@ -7,6 +7,8 @@
   catalog pins (Pin, the pin filter, **Pinned first**, shown-set pin actions and pinned exports).
   No documented workflow or browser spec used them. Search, filters, sorts and the shown catalog
   CSV, JSON and ID exports are unchanged.
+- Documented `scripts/check.py --format json|github` as the way to graduate an exported gate into your own CI,
+  with a worked example from synthetic `.example` rows to a passing check and a browser test that runs it.
 
 ## 0.3.0
 

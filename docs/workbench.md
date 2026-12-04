@@ -1267,36 +1267,118 @@ responses. See [the live-run instructions](../AGENTS.md#cloud-sandboxes-boat).
 
 #### Run a saved check in your CI
 
-Use the [Reviews walkthrough](#route-reviews-by-topic) to create a synthetic dataset and export
-`gate.py`. For an illustrative check, set the accuracy target to 75% and the automation target to
-50%, using the measured accuracy option. If the gate automates three of the four labeled reviews
-and gets all three right, the check passes with 100% accuracy and 75% automation. A fresh run
-measures its own answers and can produce a different result. Keep the saved check alongside the
-gate you deploy so you can evaluate the same questions, thresholds, and model settings.
+Graduating a gate means keeping its saved check in your own CI, so a change to the questions, the
+thresholds or the model fails a job before it reaches production. The exported `gate.py` is the part you
+deploy. `scripts/check.py` reruns the check that was saved with it and exits nonzero when a target is
+missed. This example goes from synthetic rows to a passing check. Every address uses the reserved
+`.example` domain.
 
-On a trusted runner with the repository and its locked dependencies available, put
-`review-topics.json` under `data/workbench/datasets/` and inject `TYPESAFE_API_KEY` through your
-runner's secret store. Run the estimate before wiring up the paid step. On GitHub Actions, use
-`--format github` to show check results as workflow annotations:
+1. **Rows.** [`data/samples/refund-requests.jsonl`](../data/samples/refund-requests.jsonl) holds four
+   fictional Harbor Coffee messages, such as `{"customer": "ana@customers.example", "text": "I was charged
+   twice ...", "_expect": {"refund": true}}`. Two ask for a refund, two do not. Paste them into **Bulk**,
+   add one Noul question, `refund` ("Does the customer ask for their money back?"), name the dataset
+   `Refund requests`, and select **Save rows and labels**. The dataset id is `refund-requests`.
+2. **Gate and check.** Run the four rows, then in **Policy** gate `refund` at a minimum confidence of
+   0.6. With the model sure about three rows and unsure about the fourth, the gate automates 3 of 4 rows
+   (75%) and all three are right (100%). Set the accuracy target to 75% and the automation target to
+   50%, and select **Save check to refund-requests**. The check stores the thresholds, targets, model and
+   the version it was tuned on with the dataset, and no answers.
+3. **Export.** Select **Export as a module**, choose **Python**, and download `gate.py`. Deploy it as in
+   [Export a gate as code](#export-a-gate-as-code). Keep `data/workbench/datasets/refund-requests.json`
+   next to your CI configuration, or in the repository your job checks out, as the record of the questions,
+   thresholds and targets that `gate.py` was exported with.
+4. **Estimate.** Before you wire up the paid step, preview it. This makes no model call and needs no key:
 
-```sh
-uv run --locked scripts/check.py review-topics --estimate
-uv run --locked scripts/check.py review-topics --format github
+   ```sh
+   uv run --locked scripts/check.py refund-requests --estimate
+   ```
+
+   ```text
+   refund-requests  check: 4 calls, at most $0.000021
+     dataset rows         4 calls to jev-1.14.0, at most $0.000021
+
+   Total: 4 calls, at most $0.000021, an upper bound, not a measured cost; fits the $2.00 budget of one run (JEV_LAB_BUDGET_USD). No model calls were made.
+   ```
+
+   The amounts come from the browser test's price table. Yours depend on the model's price and on your
+   `JEV_LAB_BUDGET_USD`.
+5. **Run in CI.** Each rerun makes one fresh paid call per row, so 4 calls here. Use `--format github`
+   on GitHub Actions and `--format json` anywhere else.
+
+   ```sh
+   uv run --locked scripts/check.py refund-requests --format github
+   ```
+
+   ```text
+   ::notice title=Jev Workbench check::refund-requests: PASS · accuracy 100.0%25 (target 75.0%25) · coverage 75.0%25 (target 50.0%25) · asked jev-1.14.0 · reported jev-1.14.0 · tuned on jev-1.14.0
+   ::notice title=Jev Workbench check::1 of 1 checks passed
+   ```
+
+   The job exits 0. A check that misses a target prints `::error` annotations with the missed targets and
+   exits 1. GitHub shows the annotations on the run summary. `%25` is how annotations write a percent sign.
+   The same run as JSON:
+
+   ```sh
+   uv run --locked scripts/check.py refund-requests --format json > check-summary.json
+   ```
+
+   ```json
+   {"status": "pass", "total": 1, "passed": 1, "not_run": [], "checks": [{"id": "refund-requests", "status": "pass", "rows": 4, "answered": 4, "skipped": 0, "labeled": 4, "automated": 3, "targets": {"accuracy": {"ok": true, "value": 1.0, "target": 0.75, "bound": "estimate"}, "coverage": {"ok": true, "value": 0.75, "target": 0.5}}, "model": "jev-1.14.0", "unreported_model_rows": 0, "answered_by": ["jev-1.14.0"], "tuned_on": "jev-1.14.0", "invalid_labels": 0}], "usage": {"live_calls": 4, "input_tokens": 400, "spent_usd": 1.6800000000000002e-05}}
+   ```
+
+   The JSON is one line, shown here as it prints. A fresh run measures its own answers, so a real model can
+   give different counts and usage than this example.
+
+A GitHub Actions job for your own repository. The key comes from your repository's own secret store, set
+in your settings. It is never committed and never part of Jev Lab's CI:
+
+```yaml
+name: Jev check
+on:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: uv run --locked scripts/check.py refund-requests --estimate
+      - run: uv run --locked scripts/check.py refund-requests --format github
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          JEV_LAB_BUDGET_USD: "0.50"
 ```
 
-For another CI system, capture the structured summary:
+The checkout needs `data/workbench/datasets/refund-requests.json` and the repository's locked
+dependencies. Jev Lab's own `.gitignore` leaves saved datasets out of this repository, so commit the
+dataset to your own. Use synthetic or approved rows only: the dataset file holds your inputs and labels.
+Pin action versions as your organization requires. On another CI system, run the same two commands, inject
+`TYPESAFE_API_KEY` from its secret store, and read `check-summary.json`.
 
-```sh
-uv run --locked scripts/check.py review-topics --format json > check-summary.json
-```
+Exit statuses: 0 when every check passed, 1 when a check missed a target, 2 when a check could not be
+judged (no key, budget or rate limit reached, rows without answers, no labeled rows) or none was found,
+and 130 when you interrupt a JSON or GitHub run. An interrupted run prints a partial summary that
+identifies the interrupted check, the completed checks and the IDs still waiting to run.
 
-Interrupting either CI format during a check prints a partial summary and exits 130. The summary
-identifies the interrupted check, completed checks and IDs still waiting to run.
-The JSON summary covers status, counts, targets and usage, with slice targets identified by
-position. Every check report distinguishes the requested model from the names reported by the
-responses and counts answered rows without a versioned ID. Check status comes from the saved targets.
-The CI formats list only reported versioned IDs, include the tuning version when it was saved, and
-omit row inputs, labels, and answers. The default text report includes details for local investigation.
+The JSON summary has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `status`, `total`, `passed`, `not_run` | The overall result (`pass`, `fail` or `error`), the checks selected, the checks that passed and the IDs that never ran. |
+| `checks[]` | One entry per check: `id`, `status`, `rows`, `answered`, `skipped`, `labeled`, `automated`, `targets`, `model`, `unreported_model_rows`, `answered_by`, `tuned_on` and `invalid_labels`. `interrupted` and `slice_targets` appear when they apply. |
+| `checks[].targets` | `accuracy` and `coverage`, each with `ok`, `value` and `target`. Accuracy also reports its `bound`. Slice targets are identified by position. |
+| `usage` | `live_calls`, `input_tokens` and `spent_usd` for the run. |
+| `error` | `report_write_failed` only when `--out` could not be written. |
+
+Both CI formats list only reported versioned model IDs, and omit row inputs, labels, answers and
+diagnostic text that could quote them. Every check report distinguishes the requested model from the names
+reported by the responses and counts answered rows without a versioned ID. Check status comes from the
+saved targets. The default text report includes mistakes and details for local investigation.
+[`tests/browser/route-to-production.spec.mjs`](../tests/browser/route-to-production.spec.mjs) runs this
+example against a loopback model stub and asserts the output above.
 
 #### Move a check to a new version
 
