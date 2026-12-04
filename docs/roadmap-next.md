@@ -14,8 +14,9 @@ the freeze below.
 - `scripts/validate.py --strict` covers every demo, the sample Bulk tickets and the Reviews rows, and
   checks listed model names and reported versions.
 - Workbench has Basic and Advanced views and a guided Reviews walkthrough, and large panels were split.
-- `scripts/check.py --format json|github` and a worked CI example take an exported gate to a passing check
-  (branch `docs/route-to-production`).
+- `scripts/check.py --format json|github` already shipped in 0.3.0 for saved-check reruns. Branch
+  `docs/route-to-production` adds a worked example that exports a gate, saves a check and reruns that
+  check in CI.
 - A second prune removed Choice option sort and reverse buttons, the Score **Reverse levels…** button
   and dataset catalog pins (branch `prune/april-second-pass`).
 
@@ -41,11 +42,12 @@ quoting it as current.
 
 ## Owner-only items
 
-These need a live key, a decision or a person, so agents don't do them.
+These need a live key, a decision or a person.
 
 1. **Live validation.** Run `scripts/validate.py --strict` in a `jev-lab-live` Boat sandbox on the
-   current model and record the revision, version that answered, pass and miss counts and spend. Agents
-   don't run it.
+   current model and record the revision, version that answered, pass and miss counts and spend. An
+   agent runs it only at the owner's explicit request, using the
+   [live model run procedure](../AGENTS.md#live-model-runs).
 2. **Release tag.** `v0.3.0` is already tagged. Decide whether the pruning and CI-example changes ship as 0.3.1,
    0.4 or wait. Move the **Unreleased** changelog entries under the chosen heading when tagging.
 3. **Newcomer walkthrough.** Human completion time on the Reviews path is still unmeasured. Watch three
@@ -82,7 +84,8 @@ These need a live key, a decision or a person, so agents don't do them.
 
 ### September onward: only if green (P2)
 
-- Consider one new demo only if the live gate has stayed green since the last run.
+- Consider one new demo only after a fresh passing `scripts/validate.py --strict` run. Strict
+  validation must cover the proposed demo before it ships.
 
 ## Risks
 
