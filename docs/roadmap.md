@@ -1,5 +1,12 @@
 # Roadmap: December 2026 – May 2027
 
+> **Status, 2026-12-04.** The plan's work is merged to `main`: the April second prune (#163) and
+> the route-to-production worked example (#164). Still pending: a fresh Workbench startup measurement
+> and four owner-only items (live `validate.py --strict`, the release tag decision, the newcomer
+> walkthrough and the screenshot retake). The next plan is the [June onward draft](roadmap-next.md).
+> The audit below is a record of the state on 2026-11-20 and its numbers are not updated. Only the
+> success-measures table carries current values.
+
 Written 2026-11-20 at `d857cba` (#94). It combines three independent audits of the repository: Claude
 Opus 5.5 (author), GPT-6.2 Sol and Gemini 4 Neon. Each reviewer measured the code on its own and none
 saw the others' conclusions. Every number below was rechecked against this checkout. The maintainer's
@@ -184,10 +191,13 @@ bug #91 and Dependabot PR #86.
 
 ### May: refresh, release and replan (P2)
 
+Status: the next roadmap is drafted in [roadmap-next.md](roadmap-next.md). The live run, release tag, screenshots and
+newcomer walkthrough remain with the owner and are listed there.
+
 - Rerun `validate.py --strict` on the current model and refresh the demos where wording has slipped.
   Consider one new demo only if the live gate has been green since January.
-- Retake screenshots, tag a release (0.3 or 1.0, your choice) with a changelog, rerun the newcomer walkthrough
-  and compare with March.
+- Retake screenshots, rerun the newcomer walkthrough and compare with March. `v0.3.0` is already tagged, so the
+  open decision is whether the later changes ship as 0.3.1, 0.4 or wait (see [roadmap-next.md](roadmap-next.md)).
 - Write the next roadmap from what the live runs, the walkthroughs and the issue tracker show.
 
 ## Success measures
@@ -195,14 +205,14 @@ bug #91 and Dependabot PR #86.
 | Measure | 2026-11-20 | Latest | May 2027 target |
 | --- | --- | --- | --- |
 | Open correctness bugs in quantitative tools | ≥1 (#91) | 0 known (#91 fixed) | 0, each tool with a reference-value test |
-| Live validation | Manual; exits 0 on misses | `--strict` covers every demo; first recorded pass 2026-12-03 (80 of 80 checks on `jev-1.14.0`) | Manual `--strict` run on Boat recorded in every PR that changes wording, thresholds or the model |
-| Lab | 198 JS + 35 Python packs, 134,510 lines | Tools folded into Workbench panels and advisory checks | ≤20 JS packs, <15,000 lines (or folded into panels) |
-| Workbench boot | 168 modules, 4.28 MB | 25 JavaScript files, 368 KB decoded (2026-11-27) | ≤25 modules, ≤500 KB |
+| Live validation | Manual; exits 0 on misses | `--strict` covers every demo; first recorded pass 2026-12-03 (80 of 80 checks on `jev-1.14.0`) | Manual `--strict` run on Boat recorded in every PR that changes demo questions, wording, thresholds, examples or the model version |
+| Lab | 198 JS + 35 Python packs, 134,510 lines | Retired in 0.3.0: no `static/js/lab` or `jev/lab` directory remains; the surviving tools live in Workbench panels and advisory checks | ≤20 JS packs, <15,000 lines (or folded into panels) |
+| Workbench boot | 168 modules, 4.28 MB | 25 JavaScript files, 368 KB decoded (measured 2026-11-27); `workbench-startup.spec.mjs` enforces ≤25 files and ≤500,000 bytes | ≤25 modules, ≤500 KB |
 | Client backends | SDK + Python 3.9 `urllib` fallback | SDK only | SDK only |
 | Third-party requests from the app | Google Fonts | None | None |
-| Largest Workbench module | 2,855 lines | 1,124 lines (2026-12-02) | ≤1,200 lines |
-| Browser-tested flows | 0 | 20 specs (2026-12-02) | 4 |
-| `AGENTS.md` | 524 lines | 238 lines (2026-12-02) | ≤250 lines, invariants intact |
+| Largest Workbench module | 2,855 lines | 1,124 lines (`workbench-review.js` and `workbench-tests.js`, 2026-12-04) | ≤1,200 lines |
+| Browser-tested flows | 0 | 4 of 4 planned flows covered (`reviews-handoff`, `bulk-retry`, `dataset-history` and `review-session` specs), plus the route-to-production flow; 21 spec files in `tests/browser` (2026-12-04) | 4 flows |
+| `AGENTS.md` | 524 lines | 238 lines (2026-12-04) | ≤250 lines, invariants intact |
 | Improvement docs | 16 shards | 1 changelog | 1 changelog |
 | Newcomer path | Undefined | Reviews walkthrough and Basic view, verified by independent offline agents at desktop and narrow widths | One path, most testers finish it unaided |
 
