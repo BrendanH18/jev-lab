@@ -50,6 +50,7 @@ EXAMPLES = [
         "text": "Do you offer decaf in whole bean?",
         "expect": {
             "intent": {"choice": "asking_question"},
+            "urgency": {"max": 0.5},
             "wants_money_back": {"max": 0.5},
             "talks_to_ai": {"max": 0.5},
         },
