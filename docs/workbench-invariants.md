@@ -289,10 +289,8 @@ and rejects ID or expectation collisions. Collapse state and presence filters ke
 request. Duplicate shown creates independent questions with unique IDs and no copied expectations.
 
 Inserting questions and duplicating criteria preserve the surrounding order. Criterion insertion
-keeps Choice key and description pairs together and warns that Score ordinals change. Choice
-description sorting preserves key pairs and leaves Score levels alone. Moving or duplicating Score
-levels changes their numeric meaning. Reversing Score levels requires confirmation for the same
-reason. Build subset moves preserve expectations and the relative order within each of the shown
+keeps Choice key and description pairs together and warns that Score ordinals change. Moving or
+duplicating Score levels changes their numeric meaning. Build subset moves preserve expectations and the relative order within each of the shown
 and hidden question groups. Blank-criterion cleanup removes only empty placeholders.
 
 Clipboard helpers copy only authored instructions or criteria. Build question sharing and authored
