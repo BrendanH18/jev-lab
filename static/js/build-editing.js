@@ -286,20 +286,6 @@ export function editorQuestionOutline(rows) {
   );
 }
 
-export function reorderEditorCriteria(row, action) {
-  if (row.type === "choice" && ["description", "description-desc"].includes(action)) {
-    const direction = action === "description-desc" ? -1 : 1;
-    return { ...row, choice: row.choice.slice().sort((a, b) => direction * a[1].trim().localeCompare(b[1].trim())) };
-  }
-  if (row.type === "choice" && ["sort", "sort-desc"].includes(action)) {
-    const direction = action === "sort-desc" ? -1 : 1;
-    return { ...row, choice: row.choice.slice().sort((a, b) => direction * a[0].trim().localeCompare(b[0].trim())) };
-  }
-  if (row.type === "choice" && action === "reverse") return { ...row, choice: row.choice.slice().reverse() };
-  if (row.type === "score" && action === "reverse") return { ...row, score: row.score.slice().reverse() };
-  return row;
-}
-
 // Move the visible subset as a stable block; hidden rows are never dropped or reordered.
 export function moveShownQuestionsToEdge(rows, shown, last = false) {
   const selected = new Set(shown);

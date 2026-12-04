@@ -128,34 +128,6 @@ test("all eight added sorts keep stable ties, source order and unknown shares la
   assert.deepEqual(items, before);
 });
 
-test("bulk pins preserve hidden pins, deduplicate and ignore unavailable IDs", () => {
-  const pins = ["reviews"];
-  const added = catalog.updateCatalogPins(items, pins, ["harbor-support", "harbor-orders", "unavailable"], true);
-  assert.deepEqual(added, ["reviews", "harbor-support", "harbor-orders"]);
-  assert.deepEqual(catalog.updateCatalogPins(items, added, ["harbor-support"], false), ["reviews", "harbor-orders"]);
-  assert.deepEqual(catalog.updateCatalogPins(items, ["deleted", "reviews"], [], false), ["reviews"]);
-  assert.deepEqual(pins, ["reviews"], "session arrays are replaced rather than mutated");
-});
-
-test("pinned handoffs include hidden pins with the existing metadata export boundary", () => {
-  const source = items.map((item) => ({
-    ...item,
-    state: "private input",
-    labels: { q: "private label" },
-    answers: "private answer",
-  }));
-  const pinned = catalog.pinnedCatalog(source, "name", ["reviews", "harbor-support"]);
-  assert.deepEqual(
-    pinned.map((item) => item.id),
-    ["harbor-support", "reviews"],
-  );
-  assert.equal(catalog.catalogIds(pinned), "harbor-support\nreviews");
-  for (const output of [catalog.catalogJson(pinned), catalog.catalogCsv(pinned)]) {
-    assert.doesNotMatch(output, /private input|private label|private answer|private configuration|Customer tickets/);
-  }
-  assert.deepEqual(catalog.pinnedCatalog(source, "saved", []), []);
-});
-
 test("expanded current-view summaries contain counts without inputs, label values or performance claims", () => {
   assert.equal(
     catalog.catalogDetailsSummary(items),
@@ -171,12 +143,7 @@ test("expanded current-view summaries contain counts without inputs, label value
 test("new controls update mounted dataset cards and preserve hidden human queue edits", () => {
   const W = { bulk: { datasets: items } };
   const rows = items.map((item) => {
-    const pin = {
-      setAttribute(key, value) {
-        this[key] = value;
-      },
-    };
-    return { dataset: { datasetId: item.id }, style: {}, draft: "human edit", pin, querySelector: () => pin };
+    return { dataset: { datasetId: item.id }, style: {}, draft: "human edit" };
   });
   const list = {
     querySelectorAll: () => rows,
@@ -190,12 +157,6 @@ test("new controls update mounted dataset cards and preserve hidden human queue 
       "dataset-search-count",
       "dataset-search-summary",
       "dataset-search-details-summary",
-      "dataset-catalog-pinned-count",
-      "dataset-catalog-copy-pinned",
-      "dataset-catalog-pinned-csv",
-      "dataset-catalog-pinned-json",
-      "dataset-catalog-pin-shown",
-      "dataset-catalog-unpin-shown",
       "dataset-catalog-copy-summary",
     ].map((id) => [`#${id}`, {}]),
   );
@@ -214,7 +175,7 @@ test("new controls update mounted dataset cards and preserve hidden human queue 
   const make = new Function(...Object.keys(dependencies), `${source}; return datasetSearchControls;`)(
     ...Object.values(dependencies),
   );
-  const filters = { ...catalog.catalogDefaults(), pinnedIds: ["reviews"] };
+  const filters = catalog.catalogDefaults();
   const tree = make(filters),
     all = nodes(tree);
   const control = (label) => all.find((node) => node.attrs["aria-label"] === label);
@@ -238,22 +199,11 @@ test("new controls update mounted dataset cards and preserve hidden human queue 
     assert.equal(control(label).value, "");
   }
   control("Dataset ID prefix").attrs.oninput({ target: { value: "harbor-" } });
-  action("dataset-catalog-pin-shown");
-  assert.deepEqual(filters.pinnedIds, ["reviews", "harbor-support", "harbor-orders"]);
-  assert.equal(rows.find((row) => row.dataset.datasetId === "harbor-orders").pin["aria-pressed"], "true");
-  action("dataset-catalog-copy-pinned");
-  assert.deepEqual(copied, ["harbor-support\nharbor-orders\nreviews"]);
   action("dataset-catalog-copy-summary");
-  assert.match(copied[1], /18 rows/);
-  assert.match(copied[1], /14 tuning rows/);
-  action("dataset-catalog-unpin-shown");
-  assert.deepEqual(filters.pinnedIds, ["reviews"], "hidden pin remains");
-  assert.equal(rows[0].pin["aria-pressed"], "false");
-  assert.equal(dom["#dataset-catalog-pinned-count"].textContent, "1 datasets pinned in this page session");
+  assert.match(copied[0], /18 rows/);
+  assert.match(copied[0], /14 tuning rows/);
   assert.ok(rows.every((row) => row.draft === "human edit"));
   assert.equal(rows.find((row) => row.dataset.datasetId === "reviews").style.display, "none");
   control("Dataset ID prefix").attrs.oninput({ target: { value: "missing" } });
-  assert.equal(dom["#dataset-catalog-pin-shown"].disabled, true);
   assert.equal(dom["#dataset-catalog-copy-summary"].disabled, true);
-  assert.equal(dom["#dataset-catalog-copy-pinned"].disabled, false);
 });

@@ -98,7 +98,6 @@ test("active settings expose filter keys without reading input or label data", (
     minTuningUnlabeled: "0",
     namePrefix: "Harbor",
     sort: "name",
-    pinnedIds: ["hidden"],
   };
   assert.deepEqual(
     catalog.catalogActiveFilters(filters).map(({ key }) => key),
@@ -108,16 +107,6 @@ test("active settings expose filter keys without reading input or label data", (
   assert.match(catalog.catalogFilterSummary(filters), /Minimum tuning rows without labels: 0/);
   assert.match(catalog.catalogFilterSummary(filters), /Name prefix: Harbor/);
   assert.doesNotMatch(catalog.catalogFilterSummary(filters), /hidden|sort|name: /);
-});
-
-test("invert shown pins retains hidden pins, removes deleted pins and never mutates callers", () => {
-  const pins = ["coffee-inbox", "harbor-inbox", "deleted"];
-  assert.deepEqual(catalog.invertCatalogPins(items, pins, ["harbor-inbox", "harbor-orders", "unavailable"]), [
-    "coffee-inbox",
-    "harbor-orders",
-  ]);
-  assert.deepEqual(pins, ["coffee-inbox", "harbor-inbox", "deleted"]);
-  assert.deepEqual(catalog.invertCatalogPins(items, [], []), []);
 });
 
 function controlsHarness(filters = catalog.catalogDefaults()) {
@@ -183,7 +172,7 @@ test("all added filter controls compose and clear without unmounting human queue
   assert.ok(x.rows.every((row) => row.humanEdits.pending === "keep me"));
 });
 
-test("filter chips remove just one filter and Undo restores it without reverting newer pins", () => {
+test("filter chips remove just one filter and Undo restores it", () => {
   const x = controlsHarness();
   x.control("Dataset name prefix").attrs.oninput({ target: { value: "Harbor" } });
   x.control("Dataset ID suffix").attrs.oninput({ target: { value: "inbox" } });
@@ -193,27 +182,22 @@ test("filter chips remove just one filter and Undo restores it without reverting
   x.control("Remove dataset filter ID suffix").attrs.onclick();
   assert.deepEqual(x.shown(), ["harbor-inbox", "harbor-orders"]);
   assert.equal(x.control("Dataset ID suffix").value, "");
-  x.filters.pinnedIds = ["coffee-inbox"];
   x.action("dataset-catalog-filter-undo");
   assert.equal(x.control("Dataset ID suffix").value, "inbox");
   assert.deepEqual(x.shown(), ["harbor-inbox"]);
-  assert.deepEqual(x.filters.pinnedIds, ["coffee-inbox"]);
   assert.equal(x.dom["#dataset-catalog-filter-undo"].disabled, true);
   x.action("dataset-catalog-filter-undo");
   assert.deepEqual(x.shown(), ["harbor-inbox"], "consumed Undo is a no-op");
 });
 
-test("filter Undo restores presets and Clear while invert pins touches the shown set only", () => {
-  const x = controlsHarness({ ...catalog.catalogDefaults(), pinnedIds: ["coffee-inbox", "harbor-inbox"] });
+test("filter Undo restores presets and Clear", () => {
+  const x = controlsHarness();
   x.control("Dataset name prefix").attrs.oninput({ target: { value: "Harbor" } });
-  x.action("dataset-catalog-invert-shown");
-  assert.deepEqual(x.filters.pinnedIds, ["coffee-inbox", "harbor-orders"]);
   x.nodes(x.root)
     .find((node) => node.children[0] === "Clear dataset filters")
     .attrs.onclick();
   x.action("dataset-catalog-filter-undo");
   assert.equal(x.control("Dataset name prefix").value, "Harbor");
-  assert.deepEqual(x.filters.pinnedIds, ["coffee-inbox", "harbor-orders"]);
   x.control("Dataset workflow preset").attrs.onchange({ target: { value: "unlabeled" } });
   x.action("dataset-catalog-filter-undo");
   assert.equal(x.filters.namePrefix, "Harbor");

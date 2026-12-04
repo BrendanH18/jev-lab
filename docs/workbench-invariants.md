@@ -289,10 +289,8 @@ and rejects ID or expectation collisions. Collapse state and presence filters ke
 request. Duplicate shown creates independent questions with unique IDs and no copied expectations.
 
 Inserting questions and duplicating criteria preserve the surrounding order. Criterion insertion
-keeps Choice key and description pairs together and warns that Score ordinals change. Choice
-description sorting preserves key pairs and leaves Score levels alone. Moving or duplicating Score
-levels changes their numeric meaning. Reversing Score levels requires confirmation for the same
-reason. Build subset moves preserve expectations and the relative order within each of the shown
+keeps Choice key and description pairs together and warns that Score ordinals change. Moving or
+duplicating Score levels changes their numeric meaning. Build subset moves preserve expectations and the relative order within each of the shown
 and hidden question groups. Blank-criterion cleanup removes only empty placeholders.
 
 Clipboard helpers copy only authored instructions or criteria. Build question sharing and authored
@@ -339,10 +337,8 @@ values and answers out of these inventories.
 ## Dataset catalog
 
 Catalog filters and sorts use summary metadata and keep open queues mounted and edits intact.
-Date, label share, workflow presets, pins, scoped search, exclusions, guideline counts, count
-bounds, filter chips and filter Undo change presentation only. Pins are session-only. Pin shown
-and Unpin shown preserve hidden pins, and pinned handoffs include hidden pins. Filter Undo
-preserves current pins.
+Date, label share, workflow presets, scoped search, exclusions, guideline counts, count
+bounds, filter chips and filter Undo change presentation only.
 
 Catalog CSV and JSON are limited to names, IDs, counts and timestamps. Spreadsheet exports escape
 formulas. Keep inputs, label values, notes, answers and check configuration out of the downloads.

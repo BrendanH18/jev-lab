@@ -6,7 +6,6 @@ import {
   removeBlankEditorCriteria,
   shownEditorInstructions,
   editorQuestionsMarkdown,
-  reorderEditorCriteria,
 } from "../../static/js/build-editing.js";
 
 import { workbenchSource as source } from "./workbench-source.mjs";
@@ -104,26 +103,6 @@ test("blank criterion cleanup retains incomplete descriptions and leaves emitted
   assert.equal(score.score.length, 5);
   const box = question("box", "box");
   assert.equal(removeBlankEditorCriteria(box), box);
-});
-
-test("descending and reverse Choice operations keep descriptions attached and preserve original rows", () => {
-  const row = question();
-  row.choice.splice(1, 0, ["m", "Middle"]);
-  assert.deepEqual(reorderEditorCriteria(row, "sort-desc").choice, [
-    ["z", "Last"],
-    ["m", "Middle"],
-    ["a", "First"],
-  ]);
-  assert.deepEqual(reorderEditorCriteria(row, "reverse").choice, [
-    ["a", "First"],
-    ["m", "Middle"],
-    ["z", "Last"],
-  ]);
-  assert.deepEqual(row.choice, [
-    ["z", "Last"],
-    ["m", "Middle"],
-    ["a", "First"],
-  ]);
 });
 
 test("authored handoffs exclude answers and expectations and safely fence arbitrary authored Markdown", () => {

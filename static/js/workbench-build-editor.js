@@ -16,7 +16,6 @@ import { $, copyText, h, icon, toast } from "./common.js";
 import {
   buildQuestionView,
   navigateBuildQuestion,
-  reorderBuildCriteria,
   shareAuthoringQuestions,
   visibleBuildQuestions,
 } from "./workbench-build-question-tools.js";
@@ -291,23 +290,6 @@ export function renderQuestionCard(row, i) {
       "div",
       { class: "crit" },
       h("div", { class: "section-label", style: { margin: 0 } }, "Options (key → description, description optional)"),
-      h("button", { class: "btn sm ghost", onclick: () => reorderBuildCriteria(i, "sort") }, "Sort options by key"),
-      h(
-        "button",
-        { class: "btn sm ghost", onclick: () => reorderBuildCriteria(i, "sort-desc") },
-        "Sort options descending",
-      ),
-      h(
-        "button",
-        { class: "btn sm ghost", onclick: () => reorderBuildCriteria(i, "description") },
-        "Sort descriptions A–Z",
-      ),
-      h(
-        "button",
-        { class: "btn sm ghost", onclick: () => reorderBuildCriteria(i, "description-desc") },
-        "Sort descriptions Z–A",
-      ),
-      h("button", { class: "btn sm ghost", onclick: () => reorderBuildCriteria(i, "reverse") }, "Reverse options"),
       row.choice.map((pair, j) => {
         const k = h("input", { class: "input mono", value: pair[0], placeholder: "option_key" });
         const d = h("input", { class: "input", value: pair[1], placeholder: "what this option means" });
@@ -421,7 +403,6 @@ export function renderQuestionCard(row, i) {
         { class: "section-label", style: { margin: 0 } },
         "Levels, in order from 0 (moving a level changes its numeric score)",
       ),
-      h("button", { class: "btn sm ghost", onclick: () => reorderBuildCriteria(i, "reverse") }, "Reverse levels…"),
       row.score.map((lvl, j) => {
         const d = h("input", { class: "input", value: lvl, placeholder: `level ${j}` });
         d.addEventListener("input", () => {

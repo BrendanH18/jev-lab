@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Second pruning pass. Removed Build's Choice option sort and reverse buttons and the Score
+  **Reverse levels…** button, since the per-option move buttons cover reordering. Removed dataset
+  catalog pins (Pin, the pin filter, **Pinned first**, shown-set pin actions and pinned exports).
+  No documented workflow or browser spec used them. Search, filters, sorts and the shown catalog
+  CSV, JSON and ID exports are unchanged.
+
 ## 0.3.0
 
 - Retired the Lab extension layer. Build checkpoints, Policy rule effects, Review input comparisons,

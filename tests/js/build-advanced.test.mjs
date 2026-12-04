@@ -9,7 +9,6 @@ import {
 } from "../../static/js/build-authoring.js";
 import {
   matchesEditorQuestion,
-  reorderEditorCriteria,
   editorQuestionOutline,
   shownEditorInstructions,
   editorQuestionsMarkdown,
@@ -194,28 +193,6 @@ test("outline CSV protects spreadsheet formulas and contains only count metadata
   for (const value of ["secret answer", "secret labels", "private instructions", "Zulu"])
     assert.ok(!csv.includes(value));
   assert.ok(csv.endsWith("\r\n"));
-});
-
-test("Choice description sorts are stable, keep pairs intact and leave Score ordinals unchanged", () => {
-  const row = question();
-  row.choice.push(["c", "Alpha"]);
-  assert.deepEqual(reorderEditorCriteria(row, "description").choice, [
-    ["a", "Alpha"],
-    ["c", "Alpha"],
-    ["b", "Zulu"],
-  ]);
-  assert.deepEqual(reorderEditorCriteria(row, "description-desc").choice, [
-    ["b", "Zulu"],
-    ["a", "Alpha"],
-    ["c", "Alpha"],
-  ]);
-  assert.deepEqual(row.choice, [
-    ["b", "Zulu"],
-    ["a", "Alpha"],
-    ["c", "Alpha"],
-  ]);
-  const score = question("s", "score");
-  assert.equal(reorderEditorCriteria(score, "description"), score);
 });
 
 test("advanced toolbar wires every filter to presentation and keeps sharing and navigation explicit", () => {

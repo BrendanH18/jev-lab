@@ -18,8 +18,6 @@ export const catalogDefaults = () => ({
   savedBefore: "",
   minLabelShare: "",
   maxLabelShare: "",
-  pinned: "all",
-  pinnedIds: [],
   searchField: "all",
   exclude: "",
   notes: "all",
@@ -163,8 +161,6 @@ export function matchesCatalog(item, filters = {}) {
     return false;
   const hasNotes = !!String(item.notes || "").trim();
   if ((filters.notes === "with" && !hasNotes) || (filters.notes === "without" && hasNotes)) return false;
-  if (filters.pinned === "with" && !filters.pinnedIds?.includes(item.id)) return false;
-  if (filters.pinned === "without" && filters.pinnedIds?.includes(item.id)) return false;
   const saved = String(item.saved_at || "").slice(0, 10);
   if ((filters.timestamp === "with" && !saved) || (filters.timestamp === "without" && saved)) return false;
   for (const key of ["savedAfter", "savedBefore"]) {
@@ -250,7 +246,7 @@ export function matchesCatalog(item, filters = {}) {
   return true;
 }
 
-export function sortedCatalog(items, sort = "saved", pinnedIds = []) {
+export function sortedCatalog(items, sort = "saved") {
   const copy = [...items];
   const metricSorts = {
     looks: [(item) => Number(item.test?.looks || 0), true],
@@ -279,9 +275,7 @@ export function sortedCatalog(items, sort = "saved", pinnedIds = []) {
       if (left === null || right === null) return Number(left === null) - Number(right === null);
       return descending ? right - left : left - right;
     });
-  } else if (sort === "pinned")
-    copy.sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
-  else if (sort === "label-share-desc")
+  } else if (sort === "label-share-desc")
     copy.sort((a, b) => {
       const share = (item) => (Number(item.rows || 0) > 0 ? Number(item.labeled || 0) / Number(item.rows) : -Infinity);
       return share(b) - share(a);
@@ -451,36 +445,7 @@ export function catalogIds(items) {
   return items.map((item) => String(item.id)).join("\n");
 }
 
-// Pin actions are session-only and operate on the explicitly shown set, retaining hidden pins.
-export function updateCatalogPins(items, pinnedIds, shownIds, pin = true) {
-  const current = new Set(pinnedIds),
-    shown = new Set(shownIds);
-  for (const item of items)
-    if (shown.has(item.id)) {
-      if (pin) current.add(item.id);
-      else current.delete(item.id);
-    }
-  const saved = new Set(items.map((item) => item.id));
-  return [...current].filter((id) => saved.has(id));
-}
-
-export function pinnedCatalog(items, sort, pinnedIds) {
-  return sortedCatalog(items, sort, pinnedIds).filter((item) => pinnedIds.includes(item.id));
-}
-
-export function invertCatalogPins(items, pinnedIds, shownIds) {
-  const next = new Set(pinnedIds),
-    shown = new Set(shownIds),
-    saved = new Set(items.map((item) => item.id));
-  for (const item of items)
-    if (shown.has(item.id)) {
-      if (next.has(item.id)) next.delete(item.id);
-      else next.add(item.id);
-    }
-  return [...next].filter((id) => saved.has(id));
-}
-
-// Presentation settings do not belong in the filter count. Pins are independent session state.
+// Presentation settings do not belong in the filter count.
 export function catalogActiveFilters(filters) {
   const defaults = catalogDefaults();
   const labels = {
@@ -491,7 +456,6 @@ export function catalogActiveFilters(filters) {
     questions: "Saved questions",
     test: "Held-out split",
     guidelines: "Guidelines",
-    pinned: "Pins",
     notes: "Notes",
     timestamp: "Saved timestamp",
     searchField: "Search field",
@@ -514,11 +478,7 @@ export function catalogActiveFilters(filters) {
   return Object.entries(defaults)
     .filter(
       ([key, value]) =>
-        key !== "sort" &&
-        key !== "pinnedIds" &&
-        filters[key] !== undefined &&
-        filters[key] !== value &&
-        String(filters[key]).trim() !== "",
+        key !== "sort" && filters[key] !== undefined && filters[key] !== value && String(filters[key]).trim() !== "",
     )
     .map(([key]) => ({
       key,

@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  matchesEditorQuestion,
-  editorCriterionCount,
-  editorQuestionOutline,
-  reorderEditorCriteria,
-} from "../../static/js/build-editing.js";
+import { matchesEditorQuestion, editorCriterionCount, editorQuestionOutline } from "../../static/js/build-editing.js";
 import { editorQuestionError } from "../../static/js/build-request.js";
 
 import { workbenchSource as source } from "./workbench-source.mjs";
@@ -170,57 +165,6 @@ test("shown JSON copying and downloads contain authored questions only and never
   share("copy");
   assert.equal(copied.length, 1);
   assert.match(messages.at(-1), /Apply the Raw JSON/);
-});
-
-test("Choice sorting preserves key-description association and Score reversal preserves authored values", () => {
-  const row = question(),
-    before = JSON.stringify(row);
-  const sorted = reorderEditorCriteria(row, "sort");
-  assert.deepEqual(sorted.choice, [
-    ["", ""],
-    ["billing", "Invoices"],
-    ["shipping", "Deliveries"],
-  ]);
-  assert.equal(sorted.id, row.id);
-  assert.equal(JSON.stringify(row), before);
-  const score = question("rating", "score");
-  assert.deepEqual(reorderEditorCriteria(score, "reverse").score, ["High", "Low"]);
-  assert.deepEqual(score.score, ["Low", "High"]);
-});
-
-test("Score reverse requires deliberate acceptance and invalidates old request products without changing expectations", () => {
-  const W = { questions: [question("rating", "score")], expect: { rating: { min: 1 } } };
-  let accept = false,
-    edits = 0,
-    renders = 0;
-  const reverse = new Function(
-    "W",
-    "window",
-    "reorderEditorCriteria",
-    "markBuildEdited",
-    "render",
-    `${body("reorderBuildCriteria")}; return reorderBuildCriteria;`,
-  )(
-    W,
-    {
-      confirm: (text) => {
-        assert.match(text, /numeric meaning/);
-        return accept;
-      },
-    },
-    reorderEditorCriteria,
-    () => edits++,
-    () => renders++,
-  );
-  reverse(0, "reverse");
-  assert.deepEqual(W.questions[0].score, ["Low", "High"]);
-  assert.equal(edits, 0);
-  accept = true;
-  reverse(0, "reverse");
-  assert.deepEqual(W.questions[0].score, ["High", "Low"]);
-  assert.deepEqual(W.expect.rating, { min: 1 });
-  assert.equal(edits, 1);
-  assert.equal(renders, 1);
 });
 
 test("inserting a question clears every filter so the blank question remains visible", () => {
