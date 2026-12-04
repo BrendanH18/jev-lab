@@ -13,10 +13,7 @@ import {
   canCopyDataset,
   catalogProgress,
   catalogIds,
-  updateCatalogPins,
-  pinnedCatalog,
   catalogDetailsSummary,
-  invertCatalogPins,
   catalogActiveFilters,
   catalogFilterSummary,
 } from "./dataset-catalog.js";
@@ -251,7 +248,7 @@ export function renderDatasets() {
   const labeledText = (x) =>
     `${x.rows} row${x.rows === 1 ? "" : "s"} · ${x.labeled} labeled` +
     (x.questions ? ` · ${x.questions} question${x.questions === 1 ? "" : "s"}` : "");
-  const catalogOrder = sortedCatalog(b.datasets, filters.sort, filters.pinnedIds);
+  const catalogOrder = sortedCatalog(b.datasets, filters.sort);
   return h(
     "div",
     { class: "panel datasets", id: "datasets" },
@@ -343,24 +340,6 @@ export function renderDatasets() {
                 h(
                   "div",
                   { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
-                  h(
-                    "button",
-                    {
-                      class: "btn sm",
-                      "data-catalog-pin": "",
-                      "aria-label": `Pin dataset ${x.id}`,
-                      "aria-pressed": String(filters.pinnedIds.includes(x.id)),
-                      onclick: (event) => {
-                        const index = filters.pinnedIds.indexOf(x.id);
-                        if (index < 0) filters.pinnedIds.push(x.id);
-                        else filters.pinnedIds.splice(index, 1);
-                        event.currentTarget.setAttribute("aria-pressed", String(index < 0));
-                        event.currentTarget.textContent = index < 0 ? "Unpin" : "Pin";
-                        $("#dataset-catalog-pin-filter")?.dispatchEvent(new Event("change"));
-                      },
-                    },
-                    filters.pinnedIds.includes(x.id) ? "Unpin" : "Pin",
-                  ),
                   h("button", { class: "btn sm", onclick: () => loadDataset(x.id) }, "Load"),
                   h(
                     "button",
@@ -405,12 +384,7 @@ export function renderDatasets() {
 // Filtering keeps every queue mounted, so hidden human edits remain intact.
 function datasetSearchControls(filters) {
   let previousFilters = null;
-  const snapshot = () =>
-    Object.fromEntries(
-      Object.keys(catalogDefaults())
-        .filter((key) => key !== "pinnedIds")
-        .map((key) => [key, filters[key]]),
-    );
+  const snapshot = () => Object.fromEntries(Object.keys(catalogDefaults()).map((key) => [key, filters[key]]));
   const remember = () => {
     previousFilters = snapshot();
   };
@@ -426,7 +400,7 @@ function datasetSearchControls(filters) {
         `${label}: ${value} ×`,
       ),
     );
-  const ordered = () => sortedCatalog(W.bulk.datasets, filters.sort, filters.pinnedIds);
+  const ordered = () => sortedCatalog(W.bulk.datasets, filters.sort);
   const visible = () => ordered().filter((item) => matchesCatalog(item, filters));
   const update = () => {
     const shown = visible();
@@ -448,29 +422,8 @@ function datasetSearchControls(filters) {
     if (summary) summary.textContent = catalogSummary(shown);
     const details = $("#dataset-search-details-summary");
     if (details) details.textContent = catalogDetailsSummary(shown);
-    const pinned = pinnedCatalog(W.bulk.datasets, filters.sort, filters.pinnedIds);
-    for (const id of ["dataset-catalog-copy-pinned", "dataset-catalog-pinned-csv", "dataset-catalog-pinned-json"]) {
-      const button = $(`#${id}`);
-      if (button) button.disabled = !pinned.length;
-    }
-    for (const id of [
-      "dataset-catalog-pin-shown",
-      "dataset-catalog-unpin-shown",
-      "dataset-catalog-invert-shown",
-      "dataset-catalog-copy-summary",
-    ]) {
-      const button = $(`#${id}`);
-      if (button) button.disabled = !shown.length;
-    }
-    const pinnedCount = $("#dataset-catalog-pinned-count");
-    if (pinnedCount) pinnedCount.textContent = `${pinned.length} datasets pinned in this page session`;
-    for (const row of nodes.values()) {
-      const button = row.querySelector?.("[data-catalog-pin]");
-      if (!button) continue;
-      const pinned = filters.pinnedIds.includes(row.dataset.datasetId);
-      button.setAttribute("aria-pressed", String(pinned));
-      button.textContent = pinned ? "Unpin" : "Pin";
-    }
+    const summaryCopy = $("#dataset-catalog-copy-summary");
+    if (summaryCopy) summaryCopy.disabled = !shown.length;
     const empty = $("#dataset-search-empty");
     if (empty) empty.hidden = !W.bulk.datasets.length || !!shown.length;
     const download = $("#dataset-catalog-download");
@@ -510,7 +463,6 @@ function datasetSearchControls(filters) {
       "select",
       {
         class: "input",
-        id: key === "pinned" ? "dataset-catalog-pin-filter" : undefined,
         "aria-label": label,
         onchange: (event) => setFilter(key, event.target.value),
       },
@@ -535,8 +487,7 @@ function datasetSearchControls(filters) {
     );
   const applyFilters = (next, saveUndo = true) => {
     if (saveUndo) remember();
-    const pins = filters.pinnedIds;
-    Object.assign(filters, next, { pinnedIds: pins });
+    Object.assign(filters, next);
     search.value = filters.query;
     for (const [key, element] of Object.entries(controls)) element.value = filters[key];
     update();
@@ -544,25 +495,6 @@ function datasetSearchControls(filters) {
   const clear = () => {
     applyFilters(catalogDefaults());
     search.focus();
-  };
-  const download = (items, format, name) => {
-    if (!items.length) return;
-    const url = URL.createObjectURL(
-      new Blob([format === "csv" ? catalogCsv(items) : catalogJson(items)], {
-        type: format === "csv" ? "text/csv;charset=utf-8" : "application/json",
-      }),
-    );
-    h("a", { href: url, download: `${name}.${format}` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  const setPins = (pin) => {
-    filters.pinnedIds = updateCatalogPins(
-      W.bulk.datasets,
-      filters.pinnedIds,
-      visible().map((item) => item.id),
-      pin,
-    );
-    update();
   };
   const shown = visible();
   return h(
@@ -619,11 +551,6 @@ function datasetSearchControls(filters) {
           h("option", { value: "evaluated" }, "Held-out splits already scored"),
         ),
       ),
-      select("pinned", "Filter pinned datasets", [
-        ["all", "All pins"],
-        ["with", "Pinned datasets only"],
-        ["without", "Unpinned datasets only"],
-      ]),
       select("check", "Filter datasets by saved check", [
         ["all", "All checks"],
         ["with", "With a saved check"],
@@ -657,7 +584,6 @@ function datasetSearchControls(filters) {
       ]),
       select("sort", "Sort datasets", [
         ["saved", "Saved order"],
-        ["pinned", "Pinned first"],
         ["label-share-desc", "Highest labeled share first"],
         ["newest", "Newest saved first"],
         ["oldest", "Oldest saved first"],
@@ -947,7 +873,7 @@ function datasetSearchControls(filters) {
     h(
       "details",
       {},
-      h("summary", {}, "Catalog summary and pinned datasets"),
+      h("summary", {}, "Catalog summary"),
       h(
         "div",
         { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
@@ -957,45 +883,8 @@ function datasetSearchControls(filters) {
           catalogDetailsSummary(shown),
         ),
         h(
-          "span",
-          { class: "faint", id: "dataset-catalog-pinned-count" },
-          `${pinnedCatalog(W.bulk.datasets, filters.sort, filters.pinnedIds).length} datasets pinned in this page session`,
-        ),
-        h(
           "div",
           { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-          h(
-            "button",
-            { class: "btn sm", id: "dataset-catalog-pin-shown", disabled: !shown.length, onclick: () => setPins(true) },
-            "Pin shown datasets",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              id: "dataset-catalog-unpin-shown",
-              disabled: !shown.length,
-              onclick: () => setPins(false),
-            },
-            "Unpin shown datasets",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              id: "dataset-catalog-invert-shown",
-              disabled: !shown.length,
-              onclick: () => {
-                filters.pinnedIds = invertCatalogPins(
-                  W.bulk.datasets,
-                  filters.pinnedIds,
-                  visible().map((item) => item.id),
-                );
-                update();
-              },
-            },
-            "Invert shown dataset pins",
-          ),
           h(
             "button",
             {
@@ -1009,50 +898,11 @@ function datasetSearchControls(filters) {
             },
             "Copy shown catalog summary",
           ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              id: "dataset-catalog-copy-pinned",
-              disabled: !filters.pinnedIds.length,
-              onclick: () => {
-                const items = pinnedCatalog(W.bulk.datasets, filters.sort, filters.pinnedIds);
-                if (items.length) copyText(catalogIds(items));
-              },
-            },
-            "Copy all pinned dataset IDs",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              id: "dataset-catalog-pinned-csv",
-              disabled: !filters.pinnedIds.length,
-              onclick: () =>
-                download(pinnedCatalog(W.bulk.datasets, filters.sort, filters.pinnedIds), "csv", "jev-pinned-datasets"),
-            },
-            "Download all pinned catalog CSV",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              id: "dataset-catalog-pinned-json",
-              disabled: !filters.pinnedIds.length,
-              onclick: () =>
-                download(
-                  pinnedCatalog(W.bulk.datasets, filters.sort, filters.pinnedIds),
-                  "json",
-                  "jev-pinned-datasets",
-                ),
-            },
-            "Download all pinned catalog JSON",
-          ),
         ),
         h(
           "p",
           { class: "faint", style: { margin: 0 } },
-          "Pinned handoffs include hidden pins in the current sort order. Counts describe human work and recorded evaluation looks, never evaluation quality. Downloads contain the existing names, IDs, counts and timestamps only.",
+          "Counts describe human work and recorded evaluation looks, never evaluation quality. Downloads contain the existing names, IDs, counts and timestamps only.",
         ),
       ),
     ),
@@ -1064,7 +914,7 @@ function datasetSearchControls(filters) {
     h(
       "p",
       { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "A labeled row has at least one saved label; this does not establish complete or valid labels. Filters only change the list shown. Pins last for this page session; clearing filters keeps them.",
+      "A labeled row has at least one saved label; this does not establish complete or valid labels. Filters only change the list shown.",
     ),
   );
 }

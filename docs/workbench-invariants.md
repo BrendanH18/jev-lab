@@ -339,10 +339,8 @@ values and answers out of these inventories.
 ## Dataset catalog
 
 Catalog filters and sorts use summary metadata and keep open queues mounted and edits intact.
-Date, label share, workflow presets, pins, scoped search, exclusions, guideline counts, count
-bounds, filter chips and filter Undo change presentation only. Pins are session-only. Pin shown
-and Unpin shown preserve hidden pins, and pinned handoffs include hidden pins. Filter Undo
-preserves current pins.
+Date, label share, workflow presets, scoped search, exclusions, guideline counts, count
+bounds, filter chips and filter Undo change presentation only.
 
 Catalog CSV and JSON are limited to names, IDs, counts and timestamps. Spreadsheet exports escape
 formulas. Keep inputs, label values, notes, answers and check configuration out of the downloads.

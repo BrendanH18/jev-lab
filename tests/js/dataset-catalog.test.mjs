@@ -14,10 +14,7 @@ import {
   catalogPreset,
   catalogProgress,
   catalogIds,
-  updateCatalogPins,
-  pinnedCatalog,
   catalogDetailsSummary,
-  invertCatalogPins,
   catalogActiveFilters,
   catalogFilterSummary,
 } from "../../static/js/dataset-catalog.js";
@@ -310,10 +307,7 @@ test("filtering and sorting move existing dataset nodes without discarding queue
     catalogPreset,
     catalogProgress,
     catalogIds,
-    updateCatalogPins,
-    pinnedCatalog,
     catalogDetailsSummary,
-    invertCatalogPins,
     catalogActiveFilters,
     catalogFilterSummary,
     copyText: (text) => copied.push(text),
@@ -410,9 +404,6 @@ test("filtering and sorting move existing dataset nodes without discarding queue
   nodes(tree)
     .find((node) => node.tag === "button" && node.children[0] === "Clear dataset filters")
     .attrs.onclick();
-  filters.pinnedIds.push("tickets");
-  select("Filter pinned datasets").attrs.onchange({ target: { value: "without" } });
-  assert.equal(rows.find((row) => row.dataset.datasetId === "tickets").style.display, "none");
   assert.ok(rows.every((row) => row.draft.label === "human edit"));
 });
 
@@ -496,10 +487,7 @@ test("timestamp and label-share sorting keeps unknown or empty datasets last", (
   assert.equal(rows[0].id, "unknown");
 });
 
-test("pin filtering is session metadata and presets return independent filter sets", () => {
-  assert.equal(matchesCatalog(items[0], { pinned: "with", pinnedIds: ["tickets"] }), true);
-  assert.equal(matchesCatalog(items[1], { pinned: "with", pinnedIds: ["tickets"] }), false);
-  assert.equal(matchesCatalog(items[0], { pinned: "with" }), false);
+test("presets return independent filter sets", () => {
   assert.deepEqual(
     items.filter((x) => matchesCatalog(x, catalogPreset("label"))),
     [items[0]],
@@ -512,9 +500,6 @@ test("pin filtering is session metadata and presets return independent filter se
     items.filter((x) => matchesCatalog(x, catalogPreset("check"))),
     [items[2]],
   );
-  const preset = catalogPreset("label");
-  preset.pinnedIds.push("tickets");
-  assert.deepEqual(catalogPreset("label").pinnedIds, []);
 });
 
 test("JSON catalog uses only allowlisted metadata and preserves names verbatim", () => {
@@ -565,15 +550,7 @@ test("notes and additional numeric filters combine and retain explicit zero boun
   }
 });
 
-test("pinned and descending label-share sorts preserve source and unknown ordering", () => {
-  assert.deepEqual(
-    sortedCatalog(items, "pinned", ["reviews"]).map((x) => x.id),
-    ["reviews", "tickets", "orders"],
-  );
-  assert.deepEqual(
-    sortedCatalog(items, "pinned").map((x) => x.id),
-    ["tickets", "orders", "reviews"],
-  );
+test("descending label-share sorts preserve source and unknown ordering", () => {
   assert.deepEqual(
     sortedCatalog([...items, { id: "empty", rows: 0 }], "label-share-desc").map((x) => x.id),
     ["reviews", "tickets", "orders", "empty"],
@@ -590,17 +567,6 @@ test("card progress and copy IDs use summary metadata without leaking notes or i
   assert.equal(catalogIds(items), "tickets\norders\nreviews");
   assert.equal(catalogIds([]), "");
   assert.doesNotMatch(catalogIds(items), /Email traffic|private configuration|Harbor support/);
-});
-
-test("unpinned-only view responds to session pin changes without changing items", () => {
-  const before = structuredClone(items);
-  const filters = { pinned: "without", pinnedIds: ["tickets"] };
-  const shown = () => items.filter((x) => matchesCatalog(x, filters)).map((x) => x.id);
-  assert.deepEqual(shown(), ["orders", "reviews"]);
-  filters.pinnedIds.push("orders");
-  assert.deepEqual(shown(), ["reviews"]);
-  assert.equal(matchesCatalog(items[0], { pinned: "without" }), true);
-  assert.deepEqual(items, before);
 });
 
 test("maximum labeled/held-out and guideline bounds combine with inclusive zero counts", () => {
@@ -676,7 +642,6 @@ test("test-evaluation bounds count saved looks without inferring model performan
     datasets.filter((x) => matchesCatalog(x, catalogPreset("evaluated"))),
     [looked],
   );
-  assert.notEqual(catalogPreset("unscored").pinnedIds, catalogPreset("unscored").pinnedIds);
 });
 
 test("saved timestamp presence can find legacy undated datasets", () => {

@@ -6,7 +6,6 @@ import {
   editorQuestionsMarkdown,
   matchesEditorQuestion,
   moveShownQuestionsToEdge,
-  reorderEditorCriteria,
   shownEditorInstructions,
 } from "./build-editing.js";
 import {
@@ -584,20 +583,6 @@ export function renderBuildAuthoringTools() {
       ),
     ),
   );
-}
-
-export function reorderBuildCriteria(index, action) {
-  const row = W.questions[index];
-  if (
-    row.type === "score" &&
-    !window.confirm(
-      "Reverse Score levels? This changes the numeric meaning of every level. Existing human expectations stay unchanged; review them before running.",
-    )
-  )
-    return;
-  W.questions[index] = reorderEditorCriteria(row, action);
-  markBuildEdited();
-  render();
 }
 
 function cleanupBuildQuestions(action) {
