@@ -1,9 +1,11 @@
 # Roadmap: December 2026 – May 2027
 
-> **Status, 2026-12-04.** The plan's work is implemented in the combined checkout of the prune and
-> route-to-production branches. Still pending: merging those two branches to `main`, a fresh Workbench
-> startup measurement, and four owner-only items. The next plan is the [June onward draft](roadmap-next.md). The audit below is a record of the state on 2026-11-20 and its
-> numbers are not updated. Only the success-measures table carries current values.
+> **Status, 2026-12-04.** The plan's work is merged to `main`: the April second prune (#163) and
+> the route-to-production worked example (#164). Still pending: a fresh Workbench startup measurement
+> and four owner-only items (live `validate.py --strict`, the release tag decision, the newcomer
+> walkthrough and the screenshot retake). The next plan is the [June onward draft](roadmap-next.md).
+> The audit below is a record of the state on 2026-11-20 and its numbers are not updated. Only the
+> success-measures table carries current values.
 
 Written 2026-11-20 at `d857cba` (#94). It combines three independent audits of the repository: Claude
 Opus 5.5 (author), GPT-6.2 Sol and Gemini 4 Neon. Each reviewer measured the code on its own and none

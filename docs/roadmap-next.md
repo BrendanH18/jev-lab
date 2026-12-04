@@ -1,7 +1,7 @@
 # Roadmap draft: June 2027 onward
 
-Drafted 2026-12-04 from the state of `main` plus two branches not yet merged (the April second
-pruning pass and the route-to-production example). It follows [the December to May plan](roadmap.md),
+Drafted 2026-12-04 from the state of `main`, which includes the April second pruning pass (#163) and
+the route-to-production example (#164). It follows [the December to May plan](roadmap.md),
 whose success measures are the baseline. This is a draft for the owner to edit. It does not change
 the freeze below.
 
@@ -14,15 +14,14 @@ the freeze below.
 - `scripts/validate.py --strict` covers every demo, the sample Bulk tickets and the Reviews rows, and
   checks listed model names and reported versions.
 - Workbench has Basic and Advanced views and a guided Reviews walkthrough, and large panels were split.
-- `scripts/check.py --format json|github` already shipped in 0.3.0 for saved-check reruns. Branch
-  `docs/route-to-production` adds a worked example that exports a gate, saves a check and reruns that
-  check in CI.
+- `scripts/check.py --format json|github` already shipped in 0.3.0 for saved-check reruns. A worked
+  example that exports a gate, saves a check and reruns that check in CI is merged (#164).
 - A second prune removed Choice option sort and reverse buttons, the Score **Reverse levels…** button
-  and dataset catalog pins (branch `prune/april-second-pass`).
+  and dataset catalog pins (#163).
 
 ## Measured state
 
-Measured in this checkout with `wc -l`, `ls` and `git grep`.
+Measured on `main` at `131cf78` with `wc -l`, `ls` and `git grep`.
 
 | Item | Value |
 | --- | --- |
@@ -70,7 +69,7 @@ These need a live key, a decision or a person.
 
 ### June: close the loop (P0)
 
-- Merge the April prune and route-to-production branches, then the owner runs the items above.
+- The April prune (#163) and route-to-production example (#164) are merged. The owner runs the items above.
 - Rerun `workbench-startup.spec.mjs` and update the success-measures table with the result.
 - Triage what the walkthrough and live run find. Fix those first.
 
@@ -79,7 +78,7 @@ These need a live key, a decision or a person.
 - Use the walkthrough notes to delete Workbench controls that no documented workflow or browser spec uses,
   as in the April pass. Candidates need evidence, not a hunch.
 - Add browser coverage only for documented flows that no spec in `tests/browser` exercises.
-- Keep `docs/workbench.md` (2,041 lines) shrinking. Move each worked example into the tutorial only if
+- Keep `docs/workbench.md` (2,058 lines) shrinking. Move each worked example into the tutorial only if
   a spec runs it.
 
 ### September onward: only if green (P2)
