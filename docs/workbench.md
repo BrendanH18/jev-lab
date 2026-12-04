@@ -1342,8 +1342,8 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       - run: uv sync --locked
       - run: uv run --locked scripts/check.py refund-requests --estimate
       - run: uv run --locked scripts/check.py refund-requests --format github
@@ -1355,7 +1355,7 @@ jobs:
 The checkout needs `data/workbench/datasets/refund-requests.json` and the repository's locked
 dependencies. Jev Lab's own `.gitignore` leaves saved datasets out of this repository, so commit the
 dataset to your own. Use synthetic or approved rows only: the dataset file holds your inputs and labels.
-Pin action versions as your organization requires. On another CI system, run the same two commands, inject
+The example pins actions by commit SHA, as Jev Lab's own workflows do. On another CI system, run the same two commands, inject
 `TYPESAFE_API_KEY` from its secret store, and read `check-summary.json`.
 
 Exit statuses: 0 when every check passed, 1 when a check missed a target, 2 when a check could not be

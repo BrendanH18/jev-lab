@@ -127,7 +127,9 @@ test("Synthetic .example rows become a gate and a passing CI check", async ({ pa
     const before = calls.length;
     const result = await checkScript("--estimate");
     expect(result.code, result.stderr || result.stdout).toBe(0);
-    expect(result.stdout).toMatch(/^refund-requests {2}check: 4 calls, at most \$\d/m);
+    expect(result.stdout).toContain("refund-requests  check: 4 calls, at most $0.000021");
+    expect(result.stdout).toContain("dataset rows         4 calls to jev-1.14.0, at most $0.000021");
+    expect(result.stdout).toContain("Total: 4 calls, at most $0.000021, an upper bound");
     expect(result.stdout).toMatch(/fits the \$2\.00 budget of one run/);
     expect(result.stdout).toContain("No model calls were made.");
     expect(calls).toHaveLength(before);
@@ -148,7 +150,8 @@ test("Synthetic .example rows become a gate and a passing CI check", async ({ pa
     expect(Object.keys(summary).sort()).toEqual(["checks", "not_run", "passed", "status", "total", "usage"]);
     expect(summary).toMatchObject({ status: "pass", total: 1, passed: 1, not_run: [] });
     expect(Object.keys(summary.usage).sort()).toEqual(["input_tokens", "live_calls", "spent_usd"]);
-    expect(summary.usage).toMatchObject({ live_calls: 4, input_tokens: expect.any(Number) });
+    expect(summary.usage).toMatchObject({ live_calls: 4, input_tokens: 400 });
+    expect(summary.usage.spent_usd).toBeCloseTo(1.68e-5, 10);
     expect(summary.checks).toHaveLength(1);
     const [check] = summary.checks;
     expect(Object.keys(check).sort()).toEqual(CHECK_FIELDS);
@@ -157,8 +160,11 @@ test("Synthetic .example rows become a gate and a passing CI check", async ({ pa
       status: "pass",
       rows: 4,
       answered: 4,
+      skipped: 0,
       labeled: 4,
       automated: 3,
+      unreported_model_rows: 0,
+      invalid_labels: 0,
       model: "jev-1.14.0",
       answered_by: ["jev-1.14.0"],
       tuned_on: "jev-1.14.0",
