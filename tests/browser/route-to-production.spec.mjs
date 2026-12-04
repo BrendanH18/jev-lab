@@ -135,7 +135,13 @@ test("Synthetic .example rows become a gate and a passing CI check", async ({ pa
     expect(calls).toHaveLength(before);
   });
 
-  const forbidden = [...rows.flatMap((row) => [row.text, row.customer]), "customers.example", "_expect"];
+  const forbidden = [
+    ...rows.flatMap((row) => [row.text, row.customer]),
+    "customers.example",
+    "_expect",
+    '"refund":',
+    '"refund": ',
+  ];
   const assertNoRowData = (output) => {
     for (const value of forbidden) expect(output).not.toContain(value);
   };
@@ -173,6 +179,8 @@ test("Synthetic .example rows become a gate and a passing CI check", async ({ pa
         coverage: { ok: true, value: 0.75, target: 0.5 },
       },
     });
+    expect(Object.keys(check.targets).sort()).toEqual(["accuracy", "coverage"]);
+    expect(Object.keys(check.targets.accuracy).sort()).toEqual(["bound", "ok", "target", "value"]);
     expect(Object.keys(check.targets.coverage).sort()).toEqual(["ok", "target", "value"]);
     expect(calls.length - before).toBe(4);
   });

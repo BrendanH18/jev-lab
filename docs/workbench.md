@@ -1305,7 +1305,7 @@ passing check. Every address uses the reserved
 
    The amounts come from the browser test's price table. Yours depend on the model's price and on your
    `JEV_LAB_BUDGET_USD`.
-5. **Run in CI.** Each rerun makes one fresh paid call per row, so 4 calls here. Use `--format github`
+5. **Run in CI.** Each rerun makes one fresh paid call per non-test tuning row, so 4 calls here. Rows marked `_test: true` are held out and a check never evaluates them. Use `--format github`
    on GitHub Actions and `--format json` anywhere else.
 
    ```sh
@@ -1338,7 +1338,8 @@ in your settings. It is never committed and never part of Jev Lab's CI:
 ```yaml
 name: Jev check
 on:
-  pull_request:
+  push:
+    branches: [main]
   schedule:
     - cron: "0 6 * * 1"
 jobs:
@@ -1351,23 +1352,25 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       - run: uv sync --locked
       - run: uv run --locked scripts/check.py refund-requests --estimate
-      - if: github.event_name == 'schedule' || github.event.pull_request.head.repo.full_name == github.repository
+      - if: github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: uv run --locked scripts/check.py refund-requests --format github
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```
 
 The budget is set at job scope so the estimate and the paid step judge the same $0.50, and the key is
-set only on the paid step. Fork pull requests get no repository secret and would fail with `missing_key`,
-so the paid step runs only for pull requests from the same repository and for scheduled runs.
+set only on the paid step. The paid step runs only on scheduled runs and on pushes to the protected `main` branch, never on
+`pull_request` events. Checked-out pull request code, even from the same repository, could change
+`scripts/check.py` and read the key. The `--estimate` step needs no key and still runs everywhere. This
+example uses `--format github`, which prints annotations and does not write `check-summary.json`.
 
 The checkout needs `data/workbench/datasets/refund-requests.json` and the repository's locked
 dependencies. A repository forked or cloned from Jev Lab inherits its `.gitignore`, which leaves saved
 datasets out. Stage only the approved sample dataset at that path with
 `git add -f data/workbench/datasets/refund-requests.json`, then commit it. Use synthetic or approved rows
 only: the dataset file holds your inputs and labels.
-The example pins actions by commit SHA, as Jev Lab's own workflows do. On another CI system, run the same two commands, inject
-`TYPESAFE_API_KEY` from its secret store, and read `check-summary.json`.
+The example pins actions by commit SHA, as Jev Lab's own workflows do. On another CI system, run `--estimate`, then `uv run --locked scripts/check.py refund-requests --format json > check-summary.json`
+(not `--format github`), inject `TYPESAFE_API_KEY` from its secret store for that step only, and read `check-summary.json`.
 
 Exit statuses: 0 when every check passed, 1 when a check missed a target, 2 when a check could not be
 judged (no key, budget or rate limit reached, rows without answers, no labeled rows) or none was found,
