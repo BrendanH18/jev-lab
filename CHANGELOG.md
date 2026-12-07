@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Third pruning pass. Removed controls that duplicated one that stays: Build's **Copy shown questions
+  JSON**, **Download shown outline**, **Copy shown instructions** and **Download shown Markdown**, a
+  question's **Download question JSON**, Choice option and Score level first and last buttons, a
+  checkpoint's **Compare with now**, an example's **Copy authored request**, the pinned example
+  exports, the Tests **Replace selection with visible** and status-based **Select …** buttons, and the
+  page tools' **Copy** for the guide checklist and workspace summary. Use the remaining copy, download,
+  move and compare controls, or the Tests status filter with **Select visible**.
+- Browser specs now follow the guide through calibration, recalibration and cost thresholds, the
+  multi-question Policy gate and **Check each gate**, accuracy by slice, dataset health, labeling
+  missing rows before Bulk, labeling guidelines and label agreement. The guide now says Calibrate
+  needs **Advanced**, names **Add a priced mistake**, and says which agreement figures carry an interval.
 - Second pruning pass. Removed Build's Choice option sort and reverse buttons and the Score
   **Reverse levels…** button, since the per-option move buttons cover reordering. Removed dataset
   catalog pins (Pin, the pin filter, **Pinned first**, shown-set pin actions and pinned exports).
