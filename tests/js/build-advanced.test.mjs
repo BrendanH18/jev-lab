@@ -13,7 +13,6 @@ import {
   shownEditorInstructions,
   editorQuestionsMarkdown,
 } from "../../static/js/build-editing.js";
-import { editorQuestionError } from "../../static/js/build-request.js";
 
 import { workbenchSource as source } from "./workbench-source.mjs";
 
@@ -279,8 +278,6 @@ test("new handoffs share only the chosen authored questions and block unapplied 
     "editorQuestionsMarkdown",
     "shownEditorInstructions",
     "editorOutlineCsv",
-    "questionEditorError",
-    "toQuestions",
     "URL",
     "Blob",
     "h",
@@ -296,14 +293,6 @@ test("new handoffs share only the chosen authored questions and block unapplied 
     editorQuestionsMarkdown,
     shownEditorInstructions,
     editorOutlineCsv,
-    editorQuestionError,
-    (questions) =>
-      Object.fromEntries(
-        questions.map((row) => [
-          row.id,
-          { type: row.type, instructions: row.instructions, criteria: Object.fromEntries(row.choice) },
-        ]),
-      ),
     {
       createObjectURL: (blob) => {
         downloads.push({ blob });
@@ -320,21 +309,21 @@ test("new handoffs share only the chosen authored questions and block unapplied 
   share("markdown-copy");
   share("outline-csv");
   share("instructions-text");
-  share("question-json", 1);
+  share("markdown-copy", 1);
   assert.equal(copies[0], editorQuestionOutline([rows[0]]));
   assert.equal(copies[1], editorQuestionsMarkdown([rows[0]]));
+  assert.equal(copies[2], editorQuestionsMarkdown([rows[1]]));
   assert.equal(downloads[0].download, "jev-question-outline.csv");
   assert.equal(downloads[1].download, "jev-instructions.txt");
   assert.equal(await downloads[1].blob.text(), rows[0].instructions);
-  assert.deepEqual(Object.keys(JSON.parse(await downloads[2].blob.text())), ["hidden"]);
   for (const download of downloads)
     for (const secret of ["secret inputs", "secret labels", "secret answers"])
       assert.ok(!(await download.blob.text()).includes(secret));
   raw = "pending";
-  for (const format of ["outline-copy", "markdown-copy", "outline-csv", "instructions-text", "question-json"])
-    share(format);
-  assert.equal(copies.length, 2);
-  assert.equal(downloads.length, 3);
+  for (const format of ["outline-copy", "markdown-copy", "outline-csv", "instructions-text"]) share(format);
+  share("markdown-copy", 1);
+  assert.equal(copies.length, 3);
+  assert.equal(downloads.length, 2);
   assert.match(messages.at(-1), /Raw JSON/);
   raw = null;
   shown = [];
@@ -414,15 +403,11 @@ test("single-question sharing and navigation controls use the current card and g
   const click = (label) => nodes.find((node) => node.children?.includes(label)).attrs.onclick();
   click("Copy id");
   click("Copy question Markdown");
-  click("Download question JSON");
   click("Previous shown question");
   click("Focus instructions");
   click("Next shown question");
   assert.deepEqual(copies, ["second"]);
-  assert.deepEqual(shared, [
-    ["markdown-copy", 1],
-    ["question-json", 1],
-  ]);
+  assert.deepEqual(shared, [["markdown-copy", 1]]);
   assert.deepEqual(moves, [[0], [1, true]]);
   assert.match(messages[0], /No next/);
   raw = "pending";

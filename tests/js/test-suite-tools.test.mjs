@@ -130,13 +130,9 @@ function harness() {
 const nodes = (node) => (typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : []);
 const button = (tree, label) => nodes(tree).find((node) => node.tag === "button" && node.children.includes(label));
 
-test("new selection shortcuts preserve hidden selections; reset clears new presentation fields", () => {
+test("reset clears new presentation fields and keeps hidden selections", () => {
   const ui = harness();
-  ui.testView.selected = ["mixed"];
-  button(ui.renderTests(), "Select not run").props.onclick();
-  assert.deepEqual(ui.testView.selected, ["mixed", "empty"]);
-  button(ui.renderTests(), "Select passed").props.onclick();
-  assert.deepEqual(ui.testView.selected, ["mixed", "full", "empty"]);
+  ui.testView.selected = ["mixed", "full", "empty"];
   ui.testView.questionId = "route";
   ui.testView.coverage = "partial";
   ui.testView.typeMix = "mixed";

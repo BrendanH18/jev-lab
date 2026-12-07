@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchesEditorQuestion, editorCriterionCount, editorQuestionOutline } from "../../static/js/build-editing.js";
+import { matchesEditorQuestion, editorCriterionCount } from "../../static/js/build-editing.js";
 import { editorQuestionError } from "../../static/js/build-request.js";
 
 import { workbenchSource as source } from "./workbench-source.mjs";
@@ -93,9 +93,8 @@ test("instruction counts render and update Unicode characters independently of r
   assert.equal(current.textContent, "3 instruction characters");
 });
 
-test("shown JSON copying and downloads contain authored questions only and never mutate the request", async () => {
+test("shown JSON downloads contain authored questions only and never mutate the request", async () => {
   const rows = [question()],
-    copied = [],
     downloads = [],
     messages = [];
   let shown = rows,
@@ -104,9 +103,7 @@ test("shown JSON copying and downloads contain authored questions only and never
     "visibleBuildQuestions",
     "questionEditorError",
     "toQuestions",
-    "copyText",
     "toast",
-    "editorQuestionOutline",
     "URL",
     "Blob",
     "h",
@@ -119,9 +116,7 @@ test("shown JSON copying and downloads contain authored questions only and never
     () => shown,
     editorQuestionError,
     (rows) => Object.fromEntries(rows.map((row) => [row.id, { type: row.type, instructions: row.instructions }])),
-    (text) => copied.push(text),
     (text) => messages.push(text),
-    editorQuestionOutline,
     {
       createObjectURL: (blob) => {
         downloads.push({ blob });
@@ -135,35 +130,30 @@ test("shown JSON copying and downloads contain authored questions only and never
     () => raw,
   );
   const before = JSON.stringify(rows);
-  share("copy");
-  share("json");
-  share("outline");
-  assert.deepEqual(JSON.parse(copied[0]), { route: { type: "choice", instructions: rows[0].instructions } });
-  assert.equal(await downloads[0].blob.text(), copied[0]);
+  share();
+  assert.deepEqual(JSON.parse(await downloads[0].blob.text()), {
+    route: { type: "choice", instructions: rows[0].instructions },
+  });
   assert.equal(downloads[0].download, "jev-questions.json");
-  assert.equal(downloads[1].download, "jev-question-outline.txt");
-  const outline = await downloads[1].blob.text();
-  assert.match(outline, /position\tid\ttype\tcriteria\tinstruction_characters/);
-  assert.ok(!outline.includes(rows[0].instructions));
-  assert.ok(!outline.includes("Invoices"));
+  assert.equal(downloads[0].blob.type, "application/json");
   assert.equal(JSON.stringify(rows), before);
   shown = [];
-  share("json");
-  assert.equal(downloads.length, 2, "empty filtered selection cannot export the complete request");
+  share();
+  assert.equal(downloads.length, 1, "empty filtered selection cannot export the complete request");
+  assert.match(messages.at(-1), /No questions/);
   shown = [question("same"), question("same")];
-  share("json");
-  assert.equal(downloads.length, 2, "duplicate IDs are rejected before serialization");
+  share();
+  assert.equal(downloads.length, 1, "duplicate IDs are rejected before serialization");
   for (const blank of ["", "   "]) {
     shown = [question(), question(blank)];
-    share("json");
-    share("copy");
-    assert.equal(downloads.length, 2, "blank IDs cannot silently drop shown cards from downloads");
-    assert.equal(copied.length, 1, "blank IDs cannot silently drop shown cards from clipboard JSON");
+    share();
+    assert.equal(downloads.length, 1, "blank IDs cannot silently drop shown cards from downloads");
     assert.match(messages.at(-1), /id before sharing/);
   }
+  shown = rows;
   raw = "pending";
-  share("copy");
-  assert.equal(copied.length, 1);
+  share();
+  assert.equal(downloads.length, 1);
   assert.match(messages.at(-1), /Apply the Raw JSON/);
 });
 

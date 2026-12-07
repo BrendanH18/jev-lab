@@ -2,7 +2,6 @@
 import { $, api, callStats, copyText, h, handleError, icon, inspect, ms, statusBadge, toast, usd } from "./common.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import {
-  testResultStatus,
   visibleTests,
   selectedTestIds,
   selectVisibleTests,
@@ -88,7 +87,6 @@ export function renderTests() {
   const unrun = W.items.filter((item) => !byId.has(item.id)).map((item) => item.id);
   const summary = selectedTestSummary(W.items, testView.selected);
   const visibleSummary = selectedTestSummary(W.items, [...shown]);
-  const passed = W.items.filter((item) => testResultStatus(byId.get(item.id)) === "pass").map((item) => item.id);
   const selectedObserved = testObservedSummary(
     W.items.filter((item) => selected.has(item.id)),
     res,
@@ -433,42 +431,6 @@ export function renderTests() {
                 "button",
                 {
                   class: "btn sm",
-                  id: "saved-test-replace-visible",
-                  disabled: busy || !shown.size,
-                  onclick: () => {
-                    changeSelection(shownTests().map((item) => item.id));
-                  },
-                },
-                "Replace selection with visible",
-              ),
-              [
-                ["error", "Select visible errors"],
-                ["fail", "Select visible failed expectations"],
-                ["not-run", "Select visible not run"],
-              ].map(([status, label]) =>
-                h(
-                  "button",
-                  {
-                    class: "btn sm",
-                    id: `saved-test-select-visible-${status}`,
-                    disabled: busy || !shownTests().some((item) => testResultStatus(byId.get(item.id)) === status),
-                    onclick: () => {
-                      changeSelection(
-                        selectVisibleTests(
-                          W.items,
-                          testView.selected,
-                          shownTests().filter((item) => testResultStatus(byId.get(item.id)) === status),
-                        ),
-                      );
-                    },
-                  },
-                  label,
-                ),
-              ),
-              h(
-                "button",
-                {
-                  class: "btn sm",
                   disabled: busy || testView.previousSelection === null,
                   onclick: () => {
                     testView.selected = selectedTestIds(W.items, testView.previousSelection || []);
@@ -727,39 +689,6 @@ export function renderTests() {
               },
             },
             "Invert visible selection",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              disabled: busy || !failed.length,
-              onclick: () => {
-                changeSelection([...testView.selected, ...unsuccessfulTestIds()]);
-              },
-            },
-            "Select failed / errors",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              disabled: busy || !unrun.length,
-              onclick: () => {
-                changeSelection([...testView.selected, ...unrun]);
-              },
-            },
-            "Select not run",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm",
-              disabled: busy || !passed.length,
-              onclick: () => {
-                changeSelection([...testView.selected, ...passed]);
-              },
-            },
-            "Select passed",
           ),
           h(
             "button",

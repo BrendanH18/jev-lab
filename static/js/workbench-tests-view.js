@@ -120,14 +120,6 @@ export function refreshTestVisibility() {
     const button = $(`#${id}`);
     if (button) button.disabled = !visible.size;
   }
-  const replaceSelection = $("#saved-test-replace-visible");
-  if (replaceSelection) replaceSelection.disabled = testView.busy || !visible.size;
-  const byId = new Map((W.runResults?.runs || []).map((run) => [run.id, run]));
-  for (const status of ["error", "fail", "not-run"]) {
-    const button = $(`#saved-test-select-visible-${status}`);
-    if (button)
-      button.disabled = testView.busy || !shown.some((item) => testResultStatus(byId.get(item.id)) === status);
-  }
   const statuses = $("#saved-test-visible-statuses");
   if (statuses) statuses.textContent = testStatusSummary(shown, W.runResults);
   const inventory = $("#saved-test-visible-inventory");

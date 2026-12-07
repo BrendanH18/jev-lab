@@ -650,20 +650,6 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
             "button",
             {
               class: "btn sm ghost",
-              "data-act": "compare",
-              "data-cp": String(checkpoint.seq),
-              onclick: () => {
-                state.base = String(checkpoint.seq);
-                state.target = "now";
-                redraw();
-              },
-            },
-            "Compare with now",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm ghost",
               "data-act": "restore-preview",
               "data-cp": String(checkpoint.seq),
               onclick: () => {

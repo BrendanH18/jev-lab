@@ -281,11 +281,6 @@ function pageToolsContent() {
         h("span", {}, label),
         h(
           "button",
-          { class: "btn sm ghost", "aria-label": `Copy: ${label}`, onclick: () => copyText(build()) },
-          "Copy",
-        ),
-        h(
-          "button",
           {
             class: "btn sm ghost",
             "aria-label": `Download: ${label}`,

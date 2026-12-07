@@ -312,25 +312,6 @@ export function renderQuestionCard(row, i) {
             editorMoveButtons(row.choice, j, `option ${pair[0] || j + 1}`, (entries) => {
               row.choice = entries;
             }),
-            [
-              [0, "first"],
-              [row.choice.length - 1, "last"],
-            ].map(([target, label]) =>
-              h(
-                "button",
-                {
-                  class: "btn sm ghost",
-                  disabled: j === target,
-                  "aria-label": `Move option ${pair[0] || j + 1} ${label}`,
-                  onclick: () => {
-                    row.choice = moveEditorEntryTo(row.choice, j, target);
-                    markBuildEdited();
-                    render();
-                  },
-                },
-                label,
-              ),
-            ),
             [false, true].map((after) =>
               h(
                 "button",
@@ -420,26 +401,6 @@ export function renderQuestionCard(row, i) {
             editorMoveButtons(row.score, j, `level ${j}`, (entries) => {
               row.score = entries;
             }),
-            [
-              [0, "first"],
-              [row.score.length - 1, "last"],
-            ].map(([target, label]) =>
-              h(
-                "button",
-                {
-                  class: "btn sm ghost",
-                  disabled: j === target,
-                  "aria-label": `Move level ${j} ${label}`,
-                  title: "Moving levels changes their numeric scores",
-                  onclick: () => {
-                    row.score = moveEditorEntryTo(row.score, j, target);
-                    markBuildEdited();
-                    render();
-                  },
-                },
-                label,
-              ),
-            ),
             [false, true].map((after) =>
               h(
                 "button",
@@ -656,11 +617,6 @@ export function renderQuestionCard(row, i) {
           "button",
           { class: "btn sm ghost", onclick: () => shareAuthoringQuestions("markdown-copy", i) },
           "Copy question Markdown",
-        ),
-        h(
-          "button",
-          { class: "btn sm ghost", onclick: () => shareAuthoringQuestions("question-json", i) },
-          "Download question JSON",
         ),
       ),
     ),

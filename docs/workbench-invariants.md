@@ -323,8 +323,7 @@ controls count authored state in UTF-8. Authored coverage counts describe uncove
 and Choice keys only.
 
 Count bounds, selected-ID copying and one-step selection Undo preserve hidden selections.
-The explicit Replace selection with visible action drops hidden selections. Selection Undo is
-session-only and drops deleted IDs. Pasted-ID selection previews match exact case-sensitive IDs
+Selection Undo is session-only and drops deleted IDs. Pasted-ID selection previews match exact case-sensitive IDs
 and invalidate when the pasted IDs or matched saved IDs change. Selection actions remain local
 and preserve existing paid-run guards.
 
