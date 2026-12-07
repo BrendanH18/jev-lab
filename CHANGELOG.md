@@ -9,6 +9,10 @@
   CSV, JSON and ID exports are unchanged.
 - Documented `scripts/check.py --format json|github` as the way to graduate an exported gate into your own CI,
   with a worked example from synthetic `.example` rows to a passing check and a browser test that runs it.
+- Browser specs now follow the Workbench guide for answer sets, labeling gate-routed rows, CSV import
+  and pinning a check's model version. A Node test fails when a bold UI label in the guide no longer
+  exists in the app. The guide names the real controls where they had drifted and is shorter
+  (2,058 to 1,698 lines), linking to the Workbench invariants instead of restating them.
 
 ## 0.3.0
 
