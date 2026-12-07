@@ -137,7 +137,12 @@ function uiSource() {
   const html = readdirSync(new URL("static/", ROOT))
     .filter((f) => f.endsWith(".html"))
     .map((f) => {
-      const page = read(`static/${f}`).replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, "");
+      // Strip until nothing changes, so removing one block can't leave another behind.
+      let page = read(`static/${f}`);
+      for (let before = ""; before !== page; ) {
+        before = page;
+        page = page.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, "");
+      }
       const attributes = [...page.matchAll(/\s(?:title|aria-label|placeholder|value|alt|label)="([^"]*)"/gi)];
       return decodeEntities([page.replace(/<[^>]*>/g, "\n"), ...attributes.map((m) => m[1])].join("\n"));
     });
