@@ -21,23 +21,24 @@ the freeze below.
 
 ## Measured state
 
-Measured on `main` at `131cf78` with `wc -l`, `ls` and `git grep`.
+Measured on `main` at `131cf78` with `wc -l`, `ls` and `git grep`, and updated on 2026-12-07 for the
+startup measurement, the four new browser specs, the guide's docs-label test and the guide trim.
 
 | Item | Value |
 | --- | --- |
 | Largest `static/js` module | 1,124 lines (`workbench-review.js`, `workbench-tests.js`); limit 1,200 |
 | `static/js` files / `workbench*.js` modules | 81 / 38 |
-| Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; last measured 368,356 bytes in 25 files (2026-11-27) |
+| Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07) |
 | `AGENTS.md` | 238 lines; target ≤250 |
-| Browser specs | 21 files in `tests/browser` |
-| Node test files | 68 in `tests/js` |
+| Browser specs | 25 files in `tests/browser` |
+| Node test files | 69 in `tests/js` |
+| `docs/workbench.md` | 1,698 lines (2,058 on 2026-12-04) |
 | Python test modules / `def test_` | 56 / 907 |
 | Python modules in `jev/` | 59 |
 | Open issues and pull requests (`gh`) | none listed on 2026-12-04 |
 | Git tags | `v0.3.0` at `e04b26d` |
 
-The startup byte count was not rerun for this draft. Rerun `workbench-startup.spec.mjs` on Boat before
-quoting it as current.
+The startup figure comes from `workbench-startup.spec.mjs`, run on Boat on 2026-12-07.
 
 ## Owner-only items
 
@@ -70,15 +71,18 @@ These need a live key, a decision or a person.
 ### June: close the loop (P0)
 
 - The April prune (#163) and route-to-production example (#164) are merged. The owner runs the items above.
-- Rerun `workbench-startup.spec.mjs` and update the success-measures table with the result.
+- Rerun `workbench-startup.spec.mjs` and update the success-measures table with the result. Done
+  2026-12-07: 17 files, 221,472 decoded bytes.
 - Triage what the walkthrough and live run find. Fix those first.
 
 ### July to August: consolidation (P1)
 
 - Use the walkthrough notes to delete Workbench controls that no documented workflow or browser spec uses,
   as in the April pass. Candidates need evidence, not a hunch.
-- Add browser coverage only for documented flows that no spec in `tests/browser` exercises.
-- Keep `docs/workbench.md` (2,058 lines) shrinking. Move each worked example into the tutorial only if
+- Add browser coverage only for documented flows that no spec in `tests/browser` exercises. Answer
+  sets, labeling gate-routed rows, CSV import and model pinning gained specs on 2026-12-07.
+- Keep `docs/workbench.md` (1,698 lines, down from 2,058) shrinking. `tests/js/docs-labels.test.mjs`
+  fails when a bold UI label in the guide no longer exists in `static/`. Move each worked example into the tutorial only if
   a spec runs it.
 
 ### September onward: only if green (P2)
