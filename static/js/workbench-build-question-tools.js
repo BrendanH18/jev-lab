@@ -58,11 +58,7 @@ export function refreshQuestionVisibility() {
   for (const id of [
     "build-copy-shown",
     "build-duplicate-shown",
-    "build-copy-shown-json",
     "build-download-shown-json",
-    "build-download-outline",
-    "build-copy-shown-instructions",
-    "build-download-shown-markdown",
     "build-move-shown-first",
     "build-move-shown-last",
   ]) {
@@ -229,51 +225,11 @@ export function renderQuestionTools() {
         "button",
         {
           class: "btn sm ghost",
-          id: "build-copy-shown-json",
-          disabled: !shown,
-          onclick: () => shareShownQuestions("copy"),
-        },
-        "Copy shown questions JSON",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
           id: "build-download-shown-json",
           disabled: !shown,
-          onclick: () => shareShownQuestions("json"),
+          onclick: () => shareShownQuestions(),
         },
         "Download shown questions JSON",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          id: "build-download-outline",
-          disabled: !shown,
-          onclick: () => shareShownQuestions("outline"),
-        },
-        "Download shown outline",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          id: "build-copy-shown-instructions",
-          disabled: !shown,
-          onclick: () => shareShownQuestions("instructions"),
-        },
-        "Copy shown instructions",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          id: "build-download-shown-markdown",
-          disabled: !shown,
-          onclick: () => shareShownQuestions("markdown"),
-        },
-        "Download shown Markdown",
       ),
       [false, true].map((last) =>
         h(
@@ -347,41 +303,17 @@ export function renderQuestionTools() {
   );
 }
 
-function shareShownQuestions(format) {
+function shareShownQuestions() {
   if (buildRawText !== null) return toast("Apply the Raw JSON edits before sharing editor questions.", "error");
   const rows = visibleBuildQuestions();
   if (!rows.length) return toast("No questions are shown.", "error");
-  if (format === "instructions") return copyText(shownEditorInstructions(rows));
-  let text;
-  if (format === "markdown") text = editorQuestionsMarkdown(rows);
-  else if (format === "outline") text = editorQuestionOutline(rows);
-  else {
-    if (rows.some((row) => !String(row.id || "").trim()))
-      return toast("Give every shown question an id before sharing JSON.", "error");
-    const error = questionEditorError(rows);
-    if (error) return toast(error, "error");
-    text = JSON.stringify(toQuestions(rows), null, 2) + "\n";
-  }
-  if (format === "copy") return copyText(text);
-  const url = URL.createObjectURL(
-    new Blob([text], {
-      type:
-        format === "markdown"
-          ? "text/markdown;charset=utf-8"
-          : format === "outline"
-            ? "text/plain;charset=utf-8"
-            : "application/json",
-    }),
-  );
-  h("a", {
-    href: url,
-    download:
-      format === "markdown"
-        ? "jev-questions.md"
-        : format === "outline"
-          ? "jev-question-outline.txt"
-          : "jev-questions.json",
-  }).click();
+  if (rows.some((row) => !String(row.id || "").trim()))
+    return toast("Give every shown question an id before sharing JSON.", "error");
+  const error = questionEditorError(rows);
+  if (error) return toast(error, "error");
+  const text = JSON.stringify(toQuestions(rows), null, 2) + "\n";
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  h("a", { href: url, download: "jev-questions.json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -433,17 +365,10 @@ export function shareAuthoringQuestions(format, singleIndex = null) {
     text = editorOutlineCsv(rows);
     filename = "jev-question-outline.csv";
     mime = "text/csv;charset=utf-8";
-  } else if (format === "instructions-text") {
+  } else {
     text = shownEditorInstructions(rows);
     filename = "jev-instructions.txt";
     mime = "text/plain;charset=utf-8";
-  } else {
-    if (rows.some((row) => !String(row.id || "").trim())) return toast("Give every shared question an id.", "error");
-    const error = questionEditorError(rows);
-    if (error) return toast(error, "error");
-    text = JSON.stringify(toQuestions(rows), null, 2) + "\n";
-    filename = "jev-question.json";
-    mime = "application/json";
   }
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
   h("a", { href: url, download: filename }).click();

@@ -113,13 +113,12 @@ function button(tree, label) {
   return nodes(tree).find((node) => node.tag === "button" && node.children.includes(label));
 }
 
-test("unrun shortcut passes explicit IDs and selecting problems adds to hidden selections", () => {
+test("unrun shortcut passes explicit IDs and turns off once every test has run", () => {
   const ui = harness();
   ui.testView.selected = ["text"];
   button(ui.renderTests(), "Run 1 not run").props.onclick();
   assert.deepEqual(ui.calls, [["new"]]);
-  button(ui.renderTests(), "Select failed / errors").props.onclick();
-  assert.deepEqual(ui.testView.selected, ["text", "object", "array"]);
+  assert.deepEqual(ui.testView.selected, ["text"]);
   ui.W.runResults = { runs: ui.W.items.map((item) => ({ id: item.id, ok: true, results: {} })) };
   assert.equal(button(ui.renderTests(), "Run 0 not run").props.disabled, true);
 });

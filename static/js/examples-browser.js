@@ -101,8 +101,6 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  // Pinned handoffs intentionally include hidden pins in the selected sort order.
-  const pinned = () => visibleExamples(examples, { sort: view.sort }).filter((ex) => view.pins.has(ex.id));
   const shown = () => visibleExamples(examples, view);
   const refresh = () => {
     const visible = shown();
@@ -123,8 +121,6 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     download.disabled = expand.disabled = collapse.disabled = !visible.length;
     if (typeSummary) typeSummary.textContent = exampleTypeSummary(visible);
     for (const button of shownTools) button.disabled = !visible.length;
-    const hasPins = pinned().length > 0;
-    for (const button of pinnedTools) button.disabled = !hasPins;
   };
   const select = (label, key, options) =>
     h(
@@ -376,7 +372,6 @@ export function renderExamplesBrowser(h, examples, onOpen) {
           "Open in Build",
         ),
         pin,
-        h("button", { class: "btn sm", onclick: () => transfer(exampleRequestJson(example)) }, "Copy authored request"),
         h(
           "button",
           { class: "btn sm", onclick: () => save(exampleRequestJson(example), "example-request.json") },
@@ -445,26 +440,13 @@ export function renderExamplesBrowser(h, examples, onOpen) {
   const csv = tool("Download shown example CSV", () =>
     save(exampleMetadataCsv(shown().map(exampleMetadata)), "example-metadata.csv", "text/csv;charset=utf-8"),
   );
-  const copyPinned = tool("Copy pinned example IDs", () =>
-    transfer(
-      pinned()
-        .map((ex) => ex.id)
-        .join("\n"),
-    ),
-  );
-  const downloadPinned = tool("Download pinned example metadata", () =>
-    save(exampleMetadataJson(pinned()), "pinned-example-metadata.json"),
-  );
   const shownTools = [pinShown, unpinShown, copyShown, csv];
-  const pinnedTools = [copyPinned, downloadPinned];
   const tools = h(
     "div",
     { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
     pinShown,
     unpinShown,
     copyShown,
-    copyPinned,
-    downloadPinned,
     csv,
   );
   typeSummary = h("p", { class: "faint", "aria-live": "polite" });

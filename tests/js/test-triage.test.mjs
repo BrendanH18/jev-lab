@@ -176,15 +176,16 @@ function harness() {
 const nodes = (node) => (node && typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : []);
 const button = (tree, label) => nodes(tree).find((node) => node.tag === "button" && node.children.includes(label));
 
-test("visible status selections add to hidden selection and undo restores previous membership", () => {
-  for (const [label, expected] of [
-    ["Select visible errors", "ticket-c"],
-    ["Select visible failed expectations", "order-b"],
-    ["Select visible not run", "empty-b"],
+test("status filter with Select visible adds to hidden selection and undo restores previous membership", () => {
+  for (const [status, expected] of [
+    ["error", "ticket-c"],
+    ["fail", "order-b"],
+    ["not-run", "empty-b"],
   ]) {
     const ui = harness();
     ui.testView.selected = ["ticket-a"];
-    button(ui.renderTests(), label).props.onclick();
+    ui.testView.status = status;
+    button(ui.renderTests(), "Select visible").props.onclick();
     assert.deepEqual(ui.testView.selected, ["ticket-a", expected]);
     button(ui.renderTests(), "Undo selection change").props.onclick();
     assert.deepEqual(ui.testView.selected, ["ticket-a"]);
@@ -195,43 +196,37 @@ test("visible status selections add to hidden selection and undo restores previo
 test("repeating a selection action keeps the preceding membership change available to undo", () => {
   const ui = harness();
   ui.testView.selected = ["ticket-a"];
-  button(ui.renderTests(), "Select visible errors").props.onclick();
-  button(ui.renderTests(), "Select visible errors").props.onclick();
+  ui.testView.status = "error";
+  button(ui.renderTests(), "Select visible").props.onclick();
+  button(ui.renderTests(), "Select visible").props.onclick();
   button(ui.renderTests(), "Undo selection change").props.onclick();
   assert.deepEqual(ui.testView.selected, ["ticket-a"]);
 });
 
-test("explicit replacement drops hidden selection and undo ignores deleted tests", () => {
+test("selected downloads include hidden selection and undo ignores deleted tests", () => {
   const ui = harness();
   ui.testView.selected = ["order-b", "empty-b"];
   ui.W.testSearch = "Alpha";
-  button(ui.renderTests(), "Replace selection with visible").props.onclick();
-  assert.deepEqual(ui.testView.selected, ["ticket-a", "ticket-c"]);
+  button(ui.renderTests(), "Select visible").props.onclick();
+  assert.deepEqual(ui.testView.selected, ["ticket-a", "order-b", "ticket-c", "empty-b"]);
   button(ui.renderTests(), "Download selected metadata JSON").props.onclick();
-  assert.deepEqual(ui.downloads, [[["ticket-a", "ticket-c"], "json"]]);
+  assert.deepEqual(ui.downloads, [[["ticket-a", "order-b", "ticket-c", "empty-b"], "json"]]);
   ui.W.items = ui.W.items.filter((item) => item.id !== "empty-b");
   button(ui.renderTests(), "Undo selection change").props.onclick();
   assert.deepEqual(ui.testView.selected, ["order-b"]);
 });
 
-test("advanced controls reset without changing selection and live search refreshes status action availability", () => {
+test("advanced controls reset without changing selection and live search refreshes visible selection actions", () => {
   const ui = harness();
   ui.testView.selected = ["ticket-a"];
-  for (const id of [
-    "saved-test-replace-visible",
-    "saved-test-select-visible-error",
-    "saved-test-select-visible-fail",
-    "saved-test-select-visible-not-run",
-  ])
+  for (const id of ["saved-test-select-visible", "saved-test-deselect-visible", "saved-test-invert-visible"])
     ui.elements.set(`#${id}`, {});
   ui.W.testSearch = "no matches";
   ui.refreshTestVisibility();
   for (const element of ui.elements.values()) assert.equal(element.disabled, true);
   ui.W.testSearch = "Alpha";
   ui.refreshTestVisibility();
-  assert.equal(ui.elements.get("#saved-test-replace-visible").disabled, false);
-  assert.equal(ui.elements.get("#saved-test-select-visible-error").disabled, false);
-  assert.equal(ui.elements.get("#saved-test-select-visible-fail").disabled, true);
+  for (const element of ui.elements.values()) assert.equal(element.disabled, false);
   ui.testView.minCost = "2";
   ui.testView.questionMatch = "exact";
   ui.testView.namePrefix = "Other";

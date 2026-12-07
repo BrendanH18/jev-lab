@@ -316,7 +316,7 @@ test("Build checkpoints: compare now", () => {
   const page = opened(t);
   save(t, page, "Mid");
   rows(page)[2].instructions = "Is the customer in `ticket.body` furious?";
-  t.fire(act(t, t.render(page), "compare", { "data-cp": "1" }), "click");
+  choose(t, by(t, t.render(page), "data-role", "base"), "1");
   const tree = t.render(page);
   assert.equal(by(t, tree, "data-role", "base").attrs.value, "1");
   assert.equal(by(t, tree, "data-role", "target").attrs.value, "now");

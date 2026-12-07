@@ -151,28 +151,20 @@ function cardHarness(row) {
   };
 }
 
-test("Choice duplicate and endpoint controls preserve key-description pairs and invalidate results", () => {
+test("Choice duplicate control preserves key-description pairs and invalidates results", () => {
   const row = question(),
     harness = cardHarness(row);
-  harness.click("Move option shipping first");
-  assert.deepEqual(row.choice[0], ["shipping", "Deliveries"]);
   harness.click("Duplicate option shipping");
-  assert.deepEqual(row.choice[1], ["shipping_copy", "Deliveries"]);
-  harness.click("Move option shipping last");
-  assert.deepEqual(row.choice.at(-1), ["shipping", "Deliveries"]);
-  assert.equal(harness.edits(), 3);
+  assert.deepEqual(row.choice[2], ["shipping_copy", "Deliveries"]);
+  assert.equal(harness.edits(), 1);
 });
 
-test("Score duplicate and endpoint controls keep explicit ordinal ordering", () => {
+test("Score duplicate control keeps explicit ordinal ordering", () => {
   const row = question("rating", "score"),
     harness = cardHarness(row);
   harness.click("Duplicate level 0");
   assert.deepEqual(row.score, ["Low", "Low", "High"]);
-  harness.click("Move level 2 first");
-  assert.deepEqual(row.score, ["High", "Low", "Low"]);
-  harness.click("Move level 0 last");
-  assert.deepEqual(row.score, ["Low", "Low", "High"]);
-  assert.equal(harness.edits(), 3);
+  assert.equal(harness.edits(), 1);
 });
 
 test("instruction and criteria copies contain only the chosen request content and never edit", () => {

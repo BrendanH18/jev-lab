@@ -183,17 +183,8 @@ test("gallery actions keep hidden pins, use current views and never open Build i
     search.attrs.oninput({ target: { value: "Coffee" } });
     assert.equal(cards(root).length, 1);
     button(root, "Unpin shown examples").attrs.onclick();
-    await button(root, "Copy pinned example IDs").attrs.onclick();
-    assert.equal(copied.at(-1), "beta\ngamma");
-    button(root, "Download pinned example metadata").attrs.onclick();
-    assert.deepEqual(
-      JSON.parse(await downloads.at(-1).text()).map((ex) => ex.id),
-      ["beta", "gamma"],
-    );
     await button(root, "Copy shown example IDs").attrs.onclick();
     assert.equal(copied.at(-1), "alpha");
-    await button(root, "Copy authored request").attrs.onclick();
-    assert.deepEqual(JSON.parse(copied.at(-1)), JSON.parse(exampleRequestJson(examples[0])));
     button(root, "Download authored request").attrs.onclick();
     assert.deepEqual(JSON.parse(await downloads.at(-1).text()), JSON.parse(exampleRequestJson(examples[0])));
     button(root, "Download shown example CSV").attrs.onclick();
@@ -210,6 +201,8 @@ test("gallery actions keep hidden pins, use current views and never open Build i
       cards(reset).map((c) => c.attrs["data-example-id"]),
       ["beta", "gamma"],
     );
+    await button(reset, "Copy shown example IDs").attrs.onclick();
+    assert.equal(copied.at(-1), "beta\ngamma");
     button(reset, "Unpin shown examples").attrs.onclick();
     assert.equal(cards(reset).length, 0);
     assert.equal(button(reset, "Copy shown example IDs").disabled, true);
