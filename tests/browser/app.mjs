@@ -4,15 +4,18 @@ import http from "node:http";
 import { createInterface } from "node:readline";
 import zlib from "node:zlib";
 
-// Start the real Jev Lab server with temporary data and a loopback model stub.
-export async function startBrowserApp(respond) {
+// Start the real Jev Lab server with temporary data and a loopback model stub. `models` are the names the stub's
+// GET /v1/models lists, such as an alias a spec picks in the Model menu.
+export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {}) {
   const stub = http.createServer(async (req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body));
     };
     if (req.method === "GET" && req.url.endsWith("/v1/models")) {
-      return send(200, { models: [{ name: "jev-1.14.0", description: "stub", release_date: "2026-10-14" }] });
+      return send(200, {
+        models: models.map((name) => ({ name, description: "stub", release_date: "2026-10-14" })),
+      });
     }
     if (req.method !== "POST" || !req.url.endsWith("/v1/systemone")) return send(404, { detail: { message: "stub" } });
     const chunks = [];
