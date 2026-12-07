@@ -726,9 +726,9 @@ The CSV has a `row_id` column to keep, the row's fields (or one `row` column), a
 Import reads them, and a value that fits no answer is listed and skipped. Send the person labeling the
 questions' instructions and option descriptions too, since those are what the model reads.
 
-The report shows **labels that agree** and **rows that agree on every question**, with 95% intervals;
-for each Choice, Noul, and Score question the rows both labeled, how many agree, **Cohen's kappa**, and
-the most common difference; and every row where the labels differ. Kappa is 1 when the two always
+The report shows **labels that agree** and **rows that agree on every question**, the second with a 95%
+interval; for each Choice, Noul, and Score question the rows both labeled, how many agree with a 95%
+interval, **Cohen's kappa**, and the most common difference; and every row where the labels differ. Kappa is 1 when the two always
 agree, 0 when they agree only as often as chance with the same mix of labels, and below 0 when less;
 it is blank when both gave every row the same label. A question with one common answer can show high
 agreement and a low kappa, so read both. Box questions are not compared.
