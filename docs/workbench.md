@@ -398,7 +398,8 @@ call, so the model never sees them, and returns them beside the answers:
 | Score | A level number, starting at `0` |
 
 **Load sample rows** fills the box with 40 support tickets labeled for the sample questions. After a
-run, **Calibrate** scores one question against its labels, reusing the answers without model calls.
+run, switch to **Advanced**: **Calibrate** scores one question against its labels, reusing the answers
+without model calls.
 It shows accuracy and a confusion matrix; a reliability table comparing stated probabilities with
 observed outcomes, with its average gap (expected calibration error); a threshold slider and chart,
 where rows at or above the threshold are automated and the chart shows the share automated, their
@@ -879,7 +880,8 @@ wrong. Automating pays when a row is right more often than the break-even accura
 mistake: 90% at $2 and $20.
 
 Some mistakes cost more than others: refunding a billing ticket routed to shipping may cost more than
-the reverse. Under **Price specific mistakes**, choose a question, label, wrong answer, and price.
+the reverse. Under **Price specific mistakes**, select **Add a priced mistake**, then choose a question,
+label, wrong answer, and price.
 Other wrong answers cost the default, and a Policy row with several wrong answers costs its most
 expensive one.
 
