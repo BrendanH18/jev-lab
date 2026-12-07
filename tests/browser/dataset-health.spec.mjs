@@ -398,6 +398,10 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
 
   // Nothing above called the model. A Bulk run sends each row's input only: no labels, test markers or guidelines.
   expect(calls).toEqual([]);
+  // Put row 7's held-out marker back so the run below shows Bulk strips it.
+  const withHeldOut = settled.map((row, i) => (ROWS[i]._test ? { ...row, _test: true } : row));
+  await rowsBox.fill(withHeldOut.map((row) => JSON.stringify(row)).join("\n"));
+  await expect.poll(async () => (await rowsInBox()).filter((row) => row._test)).toHaveLength(1);
   await page.locator("#bulk-run").click();
   const done = `${ROWS.length} of ${ROWS.length} rows`;
   await expect(page.locator("#bulk-table").getByRole("heading", { name: done })).toBeVisible();
