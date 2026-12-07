@@ -26,7 +26,7 @@ startup measurement, the four new browser specs, the guide's docs-label test and
 
 | Item | Value |
 | --- | --- |
-| Largest `static/js` module | 1,124 lines (`workbench-review.js`, `workbench-tests.js`); limit 1,200 |
+| Largest `static/js` module | 1,124 lines (`workbench-review.js`); limit 1,200 |
 | `static/js` files / `workbench*.js` modules | 81 / 38 |
 | Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07) |
 | `AGENTS.md` | 238 lines; target ≤250 |

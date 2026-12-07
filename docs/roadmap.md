@@ -210,7 +210,7 @@ newcomer walkthrough remain with the owner and are listed there.
 | Workbench boot | 168 modules, 4.28 MB | 17 JavaScript files, 221 KB decoded (measured 2026-12-07); `workbench-startup.spec.mjs` enforces ≤25 files and ≤500,000 bytes | ≤25 modules, ≤500 KB |
 | Client backends | SDK + Python 3.9 `urllib` fallback | SDK only | SDK only |
 | Third-party requests from the app | Google Fonts | None | None |
-| Largest Workbench module | 2,855 lines | 1,124 lines (`workbench-review.js` and `workbench-tests.js`, 2026-12-04) | ≤1,200 lines |
+| Largest Workbench module | 2,855 lines | 1,124 lines (`workbench-review.js`, 2026-12-07) | ≤1,200 lines |
 | Browser-tested flows | 0 | 4 of 4 planned flows covered (`reviews-handoff`, `bulk-retry`, `dataset-history` and `review-session` specs), plus the route-to-production flow; 28 spec files in `tests/browser`, including answer sets, gate-routed labeling, CSV import, model pinning, calibration and cost thresholds, the multi-question Policy gate and dataset health and agreement (2026-12-07) | 4 flows |
 | `AGENTS.md` | 524 lines | 238 lines (2026-12-04) | ≤250 lines, invariants intact |
 | Improvement docs | 16 shards | 1 changelog | 1 changelog |

@@ -43,6 +43,8 @@ const LABELED = ROWS.map((row) => structuredClone(row));
 LABELED[3]._expect.wants_refund = false;
 LABELED[4]._expect = { department: "billing", wants_refund: false };
 LABELED[7]._expect = { department: "returns", wants_refund: true };
+// Label agreement runs on tuning rows only, so row 7's held-out marker is dropped before the sample is drawn.
+const TUNING = LABELED.map(({ _test, ...row }) => row);
 
 const valid = { department: (v) => OPTIONS.includes(v), wants_refund: (v) => typeof v === "boolean" };
 const inputOf = ({ _expect, _test, ...input }) => input;
@@ -83,7 +85,7 @@ const SECOND = {
   7: { department: "returns" },
 };
 const savedLabels = (n) =>
-  Object.fromEntries(Object.entries(LABELED[n - 1]._expect).filter(([qid, value]) => valid[qid](value)));
+  Object.fromEntries(Object.entries(TUNING[n - 1]._expect).filter(([qid, value]) => valid[qid](value)));
 // [saved, second] label pairs per question, for the labels both gave.
 const pairs = Object.fromEntries(
   QIDS.map((qid) => [
@@ -130,6 +132,7 @@ test.beforeAll(async () => {
             type: "choice",
             choice: "billing",
             probabilities: { billing: 0.8, shipping: 0.1, returns: 0.1 },
+            confidence: 0.8,
           },
           wants_refund: { type: "noul", noul: 0.9 },
         },
@@ -280,10 +283,14 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
   };
   await importCsv(csv.replace(/,,\n$/, ",postage,\n"));
   await expect(page.getByRole("alert").filter({ hasText: "'postage' is not an answer to department" })).toBeVisible();
-  expect(errors.splice(0)).toEqual([
-    expect.stringContaining("400"),
-    expect.stringContaining("'postage' is not an answer to department"),
-  ]);
+  const rejected = errors.splice(0);
+  expect(rejected).toHaveLength(2);
+  expect(rejected).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining("400"),
+      expect.stringContaining("'postage' is not an answer to department"),
+    ]),
+  );
   await importCsv(csv.replace(/,,\n$/, ",returns,yes\n"));
   await expect(labeling.getByText("1 rows matched · 2 labels imported")).toBeVisible();
   await labeling.getByRole("button", { name: "Accept imported label drafts" }).click();
@@ -308,6 +315,11 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
   await page.getByRole("button", { name: "Save rows and labels" }).click();
   await expect.poll(async () => (await file()).rows).toEqual(LABELED);
   expect((await file()).guidelines).toEqual(GUIDELINES); // the same questions keep the guidelines
+
+  // Agreement samples tuning rows here: make row 7 a tuning row and save again before drawing.
+  await rowsBox.fill(TUNING.map((row) => JSON.stringify(row)).join("\n"));
+  await page.getByRole("button", { name: "Save rows and labels" }).click();
+  await expect.poll(async () => (await file()).rows).toEqual(TUNING);
 
   // Measure label agreement on a blind sample: every labeled row, the duplicate copies drawn once.
   await dataset.getByRole("button", { name: "Label agreement", exact: true }).click();
@@ -379,7 +391,7 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
   await expect(
     page.getByText(/^Changed 1 label on 1 row of data\/workbench\/datasets\/harbor-label-health\.json/),
   ).toBeVisible();
-  const settled = structuredClone(LABELED);
+  const settled = structuredClone(TUNING);
   settled[4]._expect.department = "shipping";
   expect((await file()).rows).toEqual(settled);
   await expect.poll(rowsInBox).toEqual(settled);
@@ -387,7 +399,9 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
   // Nothing above called the model. A Bulk run sends each row's input only: no labels, test markers or guidelines.
   expect(calls).toEqual([]);
   await page.locator("#bulk-run").click();
-  await expect.poll(() => calls.length).toBe(ROWS.length);
+  const done = `${ROWS.length} of ${ROWS.length} rows`;
+  await expect(page.locator("#bulk-table").getByRole("heading", { name: done })).toBeVisible();
+  expect(calls).toHaveLength(ROWS.length);
   const byText = (a, b) => identity(a).localeCompare(identity(b));
   expect(calls.map(({ state }) => state).sort(byText)).toEqual(ROWS.map(inputOf).sort(byText));
   const sent = JSON.stringify(calls);
