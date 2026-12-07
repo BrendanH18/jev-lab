@@ -96,7 +96,6 @@ test("Answer sets fit the guide's cut, attach it to a saved check, and clear it 
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  page.on("dialog", (dialog) => dialog.accept());
 
   // A labeled Bulk run, saved as a dataset with its question so Policy can save a check.
   await page.goto(`${app.base}/workbench#build`);

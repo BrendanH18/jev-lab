@@ -53,18 +53,98 @@ const normalize = (text) => text.replace(/[\u2018\u2019]/g, "'").replace(/\u00a0
 
 const codePoint = (_, braced, plain) => String.fromCodePoint(Number.parseInt(braced || plain, 16));
 
-// The UI source with comments removed, so a label kept only in a comment does not count, and with escapes decoded.
+// A regex literal can follow these tokens; after anything else, / divides.
+const BEFORE_REGEX = /^(?:[(,=:[!&|?{};+\-*%<>~^]|return|typeof|case|in|of|void|delete|throw|new|else|do|)$/;
+
+// The contents of a script's string and template literals, one per line, so code, property names and comments never
+// count as UI text. Each ${…} in a template becomes ${}, and a template nested inside one is listed on its own.
+function jsLiterals(code) {
+  const out = [];
+  let i = 0;
+  const quoted = (end) => {
+    let text = "";
+    for (i++; i < code.length && code[i] !== end && code[i] !== "\n"; i++)
+      text += code[i] === "\\" ? code[i++] + code[i] : code[i];
+    i++;
+    return text;
+  };
+  const template = () => {
+    let text = "";
+    for (i++; i < code.length && code[i] !== "`"; ) {
+      if (code[i] === "\\") text += code[i++] + code[i++];
+      else if (code[i] === "$" && code[i + 1] === "{") {
+        i += 2;
+        text += "${}";
+        scan(true);
+      } else text += code[i++];
+    }
+    i++;
+    return text;
+  };
+  const skipRegex = () => {
+    let inClass = false;
+    for (i++; i < code.length && code[i] !== "\n"; i++) {
+      if (code[i] === "\\") i++;
+      else if (code[i] === "[") inClass = true;
+      else if (code[i] === "]") inClass = false;
+      else if (code[i] === "/" && !inClass) break;
+    }
+    for (i++; /[a-z]/.test(code[i] ?? ""); ) i++;
+  };
+  // Scan code until the end, or, inside ${…}, until its closing brace.
+  function scan(inInterpolation) {
+    let depth = 0;
+    let previous = "";
+    while (i < code.length) {
+      const c = code[i];
+      if (c === "/" && code[i + 1] === "/") {
+        const end = code.indexOf("\n", i);
+        i = end < 0 ? code.length : end;
+      } else if (c === "/" && code[i + 1] === "*") {
+        const end = code.indexOf("*/", i + 2);
+        i = end < 0 ? code.length : end + 2;
+      } else if (c === '"' || c === "'") {
+        out.push(quoted(c));
+        previous = c;
+      } else if (c === "`") {
+        out.push(template());
+        previous = c;
+      } else if (c === "/" && BEFORE_REGEX.test(previous)) {
+        skipRegex();
+        previous = "/";
+      } else if (/[\p{L}\p{N}_$]/u.test(c)) {
+        const word = code.slice(i).match(/^[\p{L}\p{N}_$]+/u)[0];
+        i += word.length;
+        previous = word;
+      } else {
+        if (c === "{") depth++;
+        if (c === "}" && depth-- === 0 && inInterpolation) {
+          i++;
+          return;
+        }
+        if (!/\s/.test(c)) previous = c;
+        i++;
+      }
+    }
+  }
+  scan(false);
+  return out.join("\n");
+}
+
+// The text a page can show: HTML text and user-visible attributes without markup, comments, scripts or styles, plus
+// the scripts' string literals, with entities and escapes decoded.
 function uiSource() {
   const html = readdirSync(new URL("static/", ROOT))
     .filter((f) => f.endsWith(".html"))
-    .map((f) => decodeEntities(read(`static/${f}`).replace(/<!--[\s\S]*?-->/g, "")));
+    .map((f) => {
+      const page = read(`static/${f}`).replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, "");
+      const attributes = [...page.matchAll(/\s(?:title|aria-label|placeholder|value|alt|label)="([^"]*)"/gi)];
+      return decodeEntities([page.replace(/<[^>]*>/g, "\n"), ...attributes.map((m) => m[1])].join("\n"));
+    });
   const js = readdirSync(new URL("static/js/", ROOT))
     .filter((f) => f.endsWith(".js"))
     .map((f) =>
-      read(`static/js/${f}`)
-        .replace(/^\s*\/\/.*$/gm, "")
-        .replace(/\s\/\/\s.*$/gm, "")
-        .replace(/\/\*[^\n]*?\*\//g, "")
+      jsLiterals(read(`static/js/${f}`))
         .replace(/\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})/gi, codePoint)
         .replace(/\\(['"`])/g, "$1"),
     );
@@ -83,7 +163,7 @@ const isLabelShaped = (text) => !/(?<!\.)\.$/.test(text) && !text.includes("`");
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const edge = (body) => new RegExp(`(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])`, "u");
-const INTERPOLATION = "\\$\\{[^`\\n]*?\\}";
+const INTERPOLATION = "\\$\\{\\}";
 const PLACEHOLDER = /(?<![\p{L}\p{N}_])(?:\d+|N)(?![\p{L}\p{N}_])|…/gu;
 
 // The patterns a documented label may match in the source: the label as written, then, when it has a value in it, a
@@ -103,6 +183,11 @@ function patterns(label) {
 const guide = read("docs/workbench.md");
 const spans = boldSpans(guide);
 const source = uiSource();
+
+test("only string and template literals count as script text", () => {
+  const code = 'x.accuracy; f("Run"); /* "a" */ t = `Add ${n ? `${n} of` : m} row${s}`; /"/.test(y) // "b"\n';
+  assert.equal(jsLiterals(code), ["Run", "${} of", "Add ${} row${}"].join("\n"));
+});
 
 test("the guide has bold labels to check", () => {
   assert.ok(spans.length > 150, `found only ${spans.length} bold spans in docs/workbench.md`);

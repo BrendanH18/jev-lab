@@ -124,8 +124,8 @@ test("a check tuned on an alias is pinned to the answering version, and other ve
     });
     // A check holds targets, never answers: the saved rows are the inputs and labels as they were.
     expect(saved.rows).toEqual(TICKETS.map(([text, refund]) => ({ text, _expect: { wants_refund: refund } })));
-    await expectExportedModel("jev-1.13.0");
     await expect(dataset.getByText(/· asks jev-1\.13\.0$/)).toBeVisible();
+    await expectExportedModel("jev-1.13.0");
   });
 
   await test.step("A pinned run reports no move; a version typed beside Run check is reported", async () => {
@@ -152,8 +152,8 @@ test("a check tuned on an alias is pinned to the answering version, and other ve
     expect(dialogs).toContain(`Replace the check saved with “${ID}”?`);
     const { check } = await savedDataset();
     expect(check).toMatchObject({ model: "jev-latest", tuned_on: "jev-1.13.0" });
-    await expectExportedModel("jev-latest");
     await expect(dataset.getByText(/· asks jev-latest · tuned on jev-1\.13\.0$/)).toBeVisible();
+    await expectExportedModel("jev-latest");
   });
 
   const moved =

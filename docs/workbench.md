@@ -331,7 +331,7 @@ availability, not accuracy or a slice target. Editing the rows or questions hide
 rows lack, without model calls. Existing labels, even invalid ones, are kept, and held-out rows never
 enter the queue. Box labels and JSON-array rows still need JSON editing. Choose an input field and
 value to work on a slice, filter by status, or use **Next incomplete row**; drafts survive filters,
-and **Apply labels to rows** applies every slice. Duplicate copies are separate rows, and picture
+and **Apply N labels to rows** applies every slice. Duplicate copies are separate rows, and picture
 rows show their picture.
 
 **Download tuning labeling CSV** exports the slice's eligible rows with a `missing` column and blank
@@ -1046,7 +1046,7 @@ getting answers from a model it was never tuned on. TypeSafe
 [recommends](https://docs.typesafe.ai/models#aliases) sending the versioned id once thresholds are
 tuned. When one version answered every row of a Bulk run that asked an alias, Policy shows **Pin the
 check and the exported gate to** that version, checked; the saved check and **Export as a module**
-then ask that version. Either way the check records the version that answered the run as `tuned_on`.
+then ask that version. Uncheck it to keep the alias. Either way the check records the version that answered the run as `tuned_on`.
 
 A check that asks an alias says so under the dataset and in `scripts/check.py --list`, and notes when
 the alias has moved since the gate was tuned. A run answered by another version than `tuned_on`, an

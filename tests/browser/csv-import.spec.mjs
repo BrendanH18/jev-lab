@@ -156,6 +156,7 @@ test("a CSV file becomes labeled rows, and the labels never reach the model", as
   await test.step("Running the rows sends what the model reads, never the labels", async () => {
     await page.locator("#bulk-run").click();
     await expect.poll(() => calls.length).toBe(IMPORTED.length);
+    await expect(page.locator("#bulk-table").getByRole("heading", { name: "4 of 4 rows" })).toBeVisible();
     const sent = [...calls].sort((a, b) => a.text.localeCompare(b.text));
     const expected = IMPORTED.map(({ _expect, ...state }) => state).sort((a, b) => a.text.localeCompare(b.text));
     expect(sent).toEqual(expected);
