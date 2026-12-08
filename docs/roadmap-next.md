@@ -30,7 +30,7 @@ startup measurement, the four new browser specs, the guide's docs-label test and
 | `static/js` files / `workbench*.js` modules | 81 / 38 |
 | Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07) |
 | `AGENTS.md` | 238 lines; target ≤250 |
-| Browser specs | 28 files in `tests/browser` (2026-12-07) |
+| Browser specs | 31 files in `tests/browser` (2026-12-07) |
 | Node test files | 69 in `tests/js` |
 | `docs/workbench.md` | 1,700 lines (2,058 on 2026-12-04) |
 | Python test modules / `def test_` | 56 / 907 |
@@ -82,7 +82,9 @@ These need a live key, a decision or a person.
 - Add browser coverage only for documented flows that no spec in `tests/browser` exercises. Answer
   sets, labeling gate-routed rows, CSV import and model pinning gained specs on 2026-12-07, then
   calibration, recalibration and cost thresholds, the multi-question Policy gate and its gate check,
-  accuracy by slice, dataset health, pre-run labeling, guidelines and label agreement.
+  accuracy by slice, dataset health, pre-run labeling, guidelines and label agreement, and then
+  Compare's order, averaging and input checks, slice targets, Check on unseen rows, Check questions and
+  Export code.
 - A third prune on 2026-12-07 removed Build, Examples, Tests and page-tool controls that were
   undocumented, untested in the browser and duplicated a control that stays. Controls that are
   undocumented and untested but not duplicates were kept for the walkthrough to judge, among them
