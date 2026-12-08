@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Browser specs now follow the guide through Compare's order check, order averaging, input check,
+  **Compare by slice** and **Label missing disagreement inputs**; slice targets in **Save as a check**
+  and **Check on unseen rows** in Calibrate and Policy; and **Check questions** and **Export code**. The
+  guide now says an edit closes the question checks, so you press **Check questions** again, and that
+  averaging both orders needs a Choice question with two or more options.
 - Third pruning pass. Removed controls that duplicated one that stays: Build's **Copy shown questions
   JSON**, **Download shown outline**, **Copy shown instructions** and **Download shown Markdown**, a
   question's **Download question JSON**, Choice option and Score level first and last buttons, a
