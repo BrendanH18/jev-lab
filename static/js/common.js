@@ -204,7 +204,6 @@ const ICONS = {
   image:
     '<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7" cy="8" r="1.6"/><path d="M17.5 13l-4-4-8 7.5"/>',
   upload: '<path d="M10 13V3.5M6 7.5l4-4 4 4M3.5 13v2.5a1 1 0 001 1h11a1 1 0 001-1V13"/>',
-  frame: '<path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"/>',
 };
 export function icon(name, cls = "icon") {
   const span = document.createElement("span");
