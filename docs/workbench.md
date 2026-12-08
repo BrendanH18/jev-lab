@@ -139,8 +139,8 @@ A **problem** is almost certainly a mistake:
 | Fields in text | The state is text with two or more `Key: value` lines, which read better as JSON fields |
 
 The checks read text, so they can question something that works: run the question and read its answers
-before rewriting it. While the panel is open, **Run** checks the request again. `tests/test_lint.py`
-requires that no demo or example request has a problem.
+before rewriting it. An edit closes the panel, so press **Check questions** again after one.
+`tests/test_lint.py` requires that no demo or example request has a problem.
 
 `POST /api/workbench/lint` takes `state`, `questions`, and optional `images` keyed by reference. It
 returns `findings` (each with `level`, `code`, `question` or `null` for the state, `message`, and
