@@ -1557,10 +1557,10 @@ McNemar show whether either order is more accurate. The check costs one extra ca
 
 To correct for order, ask both orders and combine them in code. **Average A's orders**, on variant B,
 makes B a copy of A that asks each row with the options as listed and reversed; the **Ask** menu on B
-turns this on for any question set with such a Choice question. For each Choice question with two or more options, the two
-probability lists are averaged option by option: the top average is B's answer, ties go to the option
-listed first, and confidence is recomputed with TypeSafe's Choice formula. Other questions keep the
-answer from the call as listed. The server builds the reversed request, so whole-number options reverse
+turns this on for any question set that has a Choice question with two or more options. For each such
+Choice question, the two probability lists are averaged option by option: the top average is B's
+answer, ties go to the option listed first, and confidence is recomputed with TypeSafe's Choice
+formula. Other questions keep the answer from the call as listed. The server builds the reversed request, so whole-number options reverse
 too.
 
 Reversing swaps the first and last options, so a lean toward either end is split between them, but

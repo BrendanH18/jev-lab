@@ -228,6 +228,11 @@ test.afterAll(async () => {
   await app?.close();
 });
 
+// Each test reads only the calls it makes.
+test.beforeEach(() => {
+  calls.length = 0;
+});
+
 async function openBulk(page) {
   await page.goto(`${app.base}/workbench#build`);
   await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
