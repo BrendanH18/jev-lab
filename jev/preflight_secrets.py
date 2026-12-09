@@ -15,7 +15,7 @@ import re
 import unicodedata
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from . import lint
+from . import advisory, lint
 
 Finding = Tuple[Optional[str], str]
 
@@ -430,11 +430,16 @@ CHECKS = {
 def findings(state: Any, questions: Dict[str, dict], refs: set, row: int) -> List[dict]:
     """Return advisory notes with positions and paths only."""
     out = []
-    for code, check in CHECKS.items():
-        try:
-            results = list(check(state, questions, refs) or [])
-        except Exception:
-            # A failing check must leave the rest of the report available.
+    for code, results in advisory.run_checks(CHECKS, state, questions, refs):
+        if results is None:
+            out.append(
+                {
+                    "row": row,
+                    "question": None,
+                    "code": "preflight-secrets/" + advisory.FAILED,
+                    "message": advisory.failure_message(code),
+                }
+            )
             continue
         out.extend(
             {"row": row, "question": question, "code": "preflight-secrets/" + code, "message": message}
