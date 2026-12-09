@@ -1,6 +1,6 @@
 // Build draft files and request pictures.
 import { parseRequestDraft, parseUniqueJson, requestDraft } from "./build-request.js";
-import { $, api, copyText, handleError, icon, photoView, prepareImage, toast } from "./common.js";
+import { $, api, copyText, h, handleError, icon, photoView, prepareImage, toast } from "./common.js";
 import { downloadText } from "./palette.js";
 import {
   buildContext,
