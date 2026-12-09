@@ -31,8 +31,12 @@ export async function api(path, body) {
           body: JSON.stringify(body),
         };
   const res = await fetch(path, opts);
-  const data = await res.json().catch(() => ({ error: "Invalid response from server" }));
-  if (!res.ok) {
+  let parsed = true;
+  const data = await res.json().catch(() => {
+    parsed = false;
+    return { error: "Invalid response from server" };
+  });
+  if (!res.ok || !parsed) {
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.reason = data.reason;
