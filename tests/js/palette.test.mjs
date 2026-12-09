@@ -9,6 +9,62 @@ const CSS = readFileSync(new URL("../../static/css/app.css", import.meta.url), "
 const { browser: b, common, palette, chrome } = await startChrome({ path: "/claims", theme: "light" });
 const themeAtLoad = b.html.getAttribute("data-theme");
 const installed = palette.installPalette();
+test("download helpers append, click, remove and revoke object URLs after one second", async () => {
+  const createBefore = URL.createObjectURL,
+    revokeBefore = URL.revokeObjectURL,
+    appendBefore = b.body.append,
+    blobs = [],
+    clicks = [],
+    revoked = [],
+    timersBefore = b.timers.length;
+  URL.createObjectURL = (blob) => {
+    blobs.push(blob);
+    return `blob:download-${blobs.length}`;
+  };
+  URL.revokeObjectURL = (url) => revoked.push(url);
+  b.body.append = function (...nodes) {
+    for (const node of nodes) {
+      node.addEventListener("click", () => clicks.push({ node, parent: node.parentNode }));
+    }
+    return appendBefore.apply(this, nodes);
+  };
+  try {
+    palette.downloadBlob("archive.zip", new Blob(["zip"], { type: "application/zip" }));
+    palette.downloadText("notes.txt", "sample content", "text/plain");
+    assert.deepEqual(
+      clicks.map(({ node }) => [node.getAttribute("download"), node.style.display]),
+      [
+        ["archive.zip", "none"],
+        ["notes.txt", "none"],
+      ],
+    );
+    assert.ok(
+      clicks.every(({ parent }) => parent === b.body),
+      "links are appended before they are clicked",
+    );
+    assert.ok(
+      clicks.every(({ node }) => node.parentNode === null),
+      "links are removed after clicking",
+    );
+    assert.deepEqual(
+      blobs.map(({ type }) => type),
+      ["application/zip", "text/plain;charset=utf-8"],
+    );
+    assert.equal(await blobs[1].text(), "sample content");
+    const timers = b.timers.slice(timersBefore);
+    assert.deepEqual(
+      timers.map(({ ms }) => ms),
+      [1000, 1000],
+    );
+    assert.deepEqual(revoked, []);
+    timers.forEach(({ fn }) => fn());
+    assert.deepEqual(revoked, ["blob:download-1", "blob:download-2"]);
+  } finally {
+    URL.createObjectURL = createBefore;
+    URL.revokeObjectURL = revokeBefore;
+    b.body.append = appendBefore;
+  }
+});
 const TRACE = {
   request: {
     model: "jev-1.14.0",

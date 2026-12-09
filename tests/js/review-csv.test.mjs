@@ -19,35 +19,29 @@ function setup(apiOverride) {
   const q = { busy: false, report: { items: [item] }, csvPreview: null, audit_report: { old: true } };
   const calls = [],
     errors = [],
-    downloads = [],
-    revoked = [];
+    downloads = [];
   const W = { bulk: { checkRuns: { tickets: { queue: q } } } };
   const api = async (path, payload) => {
     calls.push({ path, payload });
     return apiOverride(path, payload);
   };
-  const h = (_tag, attrs) => ({ click: () => downloads.push(attrs) });
-  const URL = { createObjectURL: () => "blob:labels", revokeObjectURL: (url) => revoked.push(url) };
+  const downloadText = (filename, text, mime) => downloads.push({ filename, text, mime });
   const funcs = ["exportQueueLabels", "previewQueueLabels", "applyQueueLabels"].map(body).join("\n");
   const handlers = new Function(
     "W",
     "api",
     "render",
     "handleError",
-    "h",
-    "URL",
-    "Blob",
+    "downloadText",
     `${funcs}; return { exportQueueLabels, previewQueueLabels, applyQueueLabels };`,
   )(
     W,
     api,
     () => {},
     (e) => errors.push(e),
-    h,
-    URL,
-    Blob,
+    downloadText,
   );
-  return { q, item, calls, errors, downloads, revoked, ...handlers };
+  return { q, item, calls, errors, downloads, ...handlers };
 }
 
 test("CSV preview changes no labels until apply and preserves queue membership", async () => {
@@ -85,8 +79,9 @@ test("CSV export downloads server output without saving the dataset", async () =
   await s.exportQueueLabels("tickets");
   assert.equal(s.calls.length, 1);
   assert.equal(s.calls[0].path, "/api/workbench/checks/decisions/export");
-  assert.deepEqual(s.downloads, [{ href: "blob:labels", download: "tickets-review-labels.csv" }]);
-  assert.deepEqual(s.revoked, ["blob:labels"]);
+  assert.deepEqual(s.downloads, [
+    { filename: "tickets-review-labels.csv", text: "row_id,input,label:urgent\n", mime: "text/csv" },
+  ]);
   assert.equal(s.q.busy, false);
 });
 

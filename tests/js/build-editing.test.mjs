@@ -152,6 +152,7 @@ test("duplicate state keys block each validated request before a paid or validat
     "toQuestions",
     "toast",
     "api",
+    "downloadText",
     `
     let buildRawText = null, buildRunning = false, buildDraftBusy = false;
     ${body("validBuildQuestions")}; ${body("run", true)}; ${body("downloadBuildDraft", true)};
@@ -165,6 +166,7 @@ test("duplicate state keys block each validated request before a paid or validat
     () => ({}),
     (s) => messages.push(s),
     () => assert.fail("no API call"),
+    () => assert.fail("invalid state must not download"),
   );
   for (const action of Object.values(harness)) await action();
   assert.equal(messages.length, 4);

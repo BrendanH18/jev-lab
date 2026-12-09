@@ -1,5 +1,6 @@
 // Tests tab: saved requests, current-page selection, and results from user-triggered live runs.
 import { $, api, callStats, copyText, h, handleError, icon, inspect, ms, statusBadge, toast, usd } from "./common.js";
+import { downloadText } from "./palette.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import {
   visibleTests,
@@ -524,9 +525,7 @@ export function renderTests() {
                           ? shownTests()
                           : W.items.filter((item) => testView.selected.includes(item.id));
                       const content = JSON.stringify(suiteQuestionInventory(items), null, 2);
-                      const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
-                      h("a", { href: url, download: `jev-${scope}-question-inventory.json` }).click();
-                      URL.revokeObjectURL(url);
+                      downloadText(`jev-${scope}-question-inventory.json`, content, "application/json");
                     },
                   },
                   label,
@@ -985,11 +984,7 @@ export function renderTests() {
 
 function downloadTestMetadata(items, format) {
   const content = format === "csv" ? testMetadataCsv(items, W.runResults) : testMetadataJson(items, W.runResults);
-  const url = URL.createObjectURL(
-    new Blob([content], { type: format === "csv" ? "text/csv;charset=utf-8" : "application/json" }),
-  );
-  h("a", { href: url, download: `jev-test-metadata.${format}` }).click();
-  URL.revokeObjectURL(url);
+  downloadText(`jev-test-metadata.${format}`, content, format === "csv" ? "text/csv" : "application/json");
 }
 
 async function runTests(ids = null, fromSelection = false, opener = null) {

@@ -58,6 +58,7 @@ test("session download sends human edits only and original read snapshot", async
   };
   const W = state(q);
   let payload;
+  const downloads = [];
   const download = make("downloadQueueSession", {
     W,
     render: nothing,
@@ -67,9 +68,7 @@ test("session download sends human edits only and original read snapshot", async
       payload = data;
       return {};
     },
-    URL: { createObjectURL: () => "blob:session", revokeObjectURL: nothing },
-    Blob,
-    h: () => ({ click: nothing }),
+    downloadText: (filename, text, mime) => downloads.push({ filename, text, mime }),
   });
   await download("coffee");
   assert.deepEqual(payload, {
@@ -80,6 +79,7 @@ test("session download sends human edits only and original read snapshot", async
     context: "snapshot",
     items: [{ line: 4, labels: { topic: null, urgent: false } }],
   });
+  assert.deepEqual(downloads, [{ filename: "coffee-review-session.json", text: "{}", mime: "application/json" }]);
   assert.equal(q.busy, false);
   q.text = "changed decisions";
   payload = null;

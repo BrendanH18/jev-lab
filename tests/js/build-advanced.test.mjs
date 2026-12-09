@@ -278,10 +278,7 @@ test("new handoffs share only the chosen authored questions and block unapplied 
     "editorQuestionsMarkdown",
     "shownEditorInstructions",
     "editorOutlineCsv",
-    "URL",
-    "Blob",
-    "h",
-    "setTimeout",
+    "downloadText",
     "getRaw",
     `${body("shareAuthoringQuestions").replace("if (buildRawText !== null)", "if (getRaw() !== null)")}; return shareAuthoringQuestions;`,
   )(
@@ -293,16 +290,7 @@ test("new handoffs share only the chosen authored questions and block unapplied 
     editorQuestionsMarkdown,
     shownEditorInstructions,
     editorOutlineCsv,
-    {
-      createObjectURL: (blob) => {
-        downloads.push({ blob });
-        return "blob:test";
-      },
-      revokeObjectURL() {},
-    },
-    Blob,
-    (tag, attrs) => ({ click: () => Object.assign(downloads.at(-1), attrs) }),
-    (fn) => fn(),
+    (filename, text, mime) => downloads.push({ filename, text, mime }),
     () => raw,
   );
   share("outline-copy");
@@ -313,12 +301,14 @@ test("new handoffs share only the chosen authored questions and block unapplied 
   assert.equal(copies[0], editorQuestionOutline([rows[0]]));
   assert.equal(copies[1], editorQuestionsMarkdown([rows[0]]));
   assert.equal(copies[2], editorQuestionsMarkdown([rows[1]]));
-  assert.equal(downloads[0].download, "jev-question-outline.csv");
-  assert.equal(downloads[1].download, "jev-instructions.txt");
-  assert.equal(await downloads[1].blob.text(), rows[0].instructions);
+  assert.equal(downloads[0].filename, "jev-question-outline.csv");
+  assert.equal(downloads[0].mime, "text/csv");
+  assert.equal(downloads[1].filename, "jev-instructions.txt");
+  assert.equal(downloads[1].text, rows[0].instructions);
+  assert.equal(downloads[1].mime, "text/plain");
   for (const download of downloads)
     for (const secret of ["secret inputs", "secret labels", "secret answers"])
-      assert.ok(!(await download.blob.text()).includes(secret));
+      assert.ok(!download.text.includes(secret));
   raw = "pending";
   for (const format of ["outline-copy", "markdown-copy", "outline-csv", "instructions-text"]) share(format);
   share("markdown-copy", 1);

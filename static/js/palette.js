@@ -31,13 +31,17 @@ export function registerCommands(groupId, commands, { shortcuts = true } = {}) {
 }
 
 // The object URL is released after the browser starts downloading.
-export function downloadText(filename, text, mime = "text/plain") {
-  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
+export function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
   const link = h("a", { href: url, download: filename, style: { display: "none" } });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadText(filename, text, mime = "text/plain") {
+  downloadBlob(filename, new Blob([text], { type: `${mime};charset=utf-8` }));
 }
 
 async function runCommand(command) {

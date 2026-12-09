@@ -88,6 +88,7 @@ function harness() {
     ms: String,
     usd: String,
     runTests: (ids) => calls.push(ids),
+    downloadText: () => {},
   };
   return {
     ...new Function(

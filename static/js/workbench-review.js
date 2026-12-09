@@ -1,6 +1,6 @@
 // Review queue (jev/decisions.py): label the rows an exported gate sent to review and its audit sample.
 import { api, h, handleError, icon, mount, pct, stat, toast } from "./common.js";
-import { registerCommands } from "./palette.js";
+import { downloadText, registerCommands } from "./palette.js";
 import { reviewCopyReport, reviewCopyTargets } from "./review-copy-report.js";
 import { labelShortcut } from "./prelabel.js";
 import { W } from "./workbench-state.js";
@@ -658,9 +658,7 @@ async function downloadQueueSession(id) {
       items: Object.entries(q.edits || {}).map(([line, labels]) => ({ line: Number(line), labels })),
     });
     if (W.bulk.checkRuns[id]?.queue !== q || q.report !== report) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(session, null, 2)], { type: "application/json" }));
-    h("a", { href: url, download: `${id}-review-session.json` }).click();
-    URL.revokeObjectURL(url);
+    downloadText(`${id}-review-session.json`, JSON.stringify(session, null, 2), "application/json");
     toast("Downloaded Review session. Keep the original decisions file and unchanged dataset to restore it.");
   } catch (e) {
     handleError(e);
@@ -808,10 +806,7 @@ async function exportQueueLabels(id) {
   render();
   try {
     const out = await api("/api/workbench/checks/decisions/export", { id, items: q.report.items });
-    const url = URL.createObjectURL(new Blob([out.csv], { type: "text/csv;charset=utf-8" }));
-    const a = h("a", { href: url, download: `${id}-review-labels.csv` });
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadText(`${id}-review-labels.csv`, out.csv, "text/csv");
   } catch (e) {
     handleError(e);
   } finally {

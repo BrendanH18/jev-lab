@@ -1,6 +1,7 @@
 // Build draft files and request pictures.
 import { parseRequestDraft, parseUniqueJson, requestDraft } from "./build-request.js";
-import { $, api, copyText, h, handleError, icon, photoView, prepareImage, toast } from "./common.js";
+import { $, api, copyText, handleError, icon, photoView, prepareImage, toast } from "./common.js";
+import { downloadText } from "./palette.js";
 import {
   buildContext,
   fromQuestions,
@@ -273,9 +274,7 @@ async function downloadBuildDraft() {
     await api("/api/workbench/draft/validate", draft);
     if (context !== buildContext())
       return toast("The Build request changed. Download its current draft again.", "error");
-    const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }));
-    h("a", { href: url, download: "jev-build-draft.json" }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadText("jev-build-draft.json", JSON.stringify(draft, null, 2), "application/json");
     setBuildBaseline(context);
     toast("Downloaded the Build draft, including its pictures.");
   } catch (e) {

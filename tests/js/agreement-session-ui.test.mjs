@@ -100,6 +100,7 @@ test("late previews cannot replace a changed session or newly edited labels", as
 test("download sends human edits and sample identifiers without report values", async () => {
   const x = setup();
   let payload;
+  const downloads = [];
   x.run.report = { answers: { hidden: "model" }, disagreements: [{ first: "saved" }] };
   const download = make("downloadAgreementSession", {
     ...x.deps,
@@ -110,9 +111,7 @@ test("download sends human edits and sample identifiers without report values", 
       payload = data;
       return {};
     },
-    Blob,
-    URL: { createObjectURL: () => "blob:session", revokeObjectURL: nothing },
-    h: () => ({ click: nothing }),
+    downloadText: (filename, text, mime) => downloads.push({ filename, text, mime }),
   });
   await download("coffee");
   assert.deepEqual(payload, {
@@ -123,6 +122,7 @@ test("download sends human edits and sample identifiers without report values", 
     items: [{ row_id: "a", labels: { urgent: false } }],
     settlements: [],
   });
+  assert.deepEqual(downloads, [{ filename: "coffee-agreement-session.json", text: "{}", mime: "application/json" }]);
   assert.equal(x.run.busy, false);
 });
 
@@ -160,9 +160,7 @@ test("mismatched CSV rows reach session validation and cannot be silently droppe
     handleError: (e) => {
       error = e;
     },
-    Blob: () => assert.fail("invalid session must not download"),
-    URL: {},
-    h: () => assert.fail("invalid session must not download"),
+    downloadText: () => assert.fail("invalid session must not download"),
   });
   await download("coffee");
   assert.deepEqual(

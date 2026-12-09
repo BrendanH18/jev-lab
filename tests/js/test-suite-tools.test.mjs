@@ -77,14 +77,12 @@ const body = (name) =>
 function harness() {
   const W = { items: structuredClone(items), runResults: structuredClone(results), testSearch: "Mixed" };
   const copies = [],
-    downloads = [],
-    payloads = [],
-    revoked = [];
+    downloads = [];
   const h = (tag, props, ...children) => ({
     tag,
     props,
     children: children.flat(Infinity).filter(Boolean),
-    click: () => downloads.push(props),
+    click: () => {},
   });
   const helpers = {
     ...tools,
@@ -99,12 +97,7 @@ function harness() {
     callStats: () => null,
     ms: String,
     usd: String,
-    Blob: class {
-      constructor(parts) {
-        payloads.push(parts.join(""));
-      }
-    },
-    URL: { createObjectURL: () => "blob:test", revokeObjectURL: (url) => revoked.push(url) },
+    downloadText: (filename, text, mime) => downloads.push({ filename, text, mime }),
   };
   return {
     ...new Function(
@@ -123,8 +116,6 @@ function harness() {
     )(...Object.values(helpers)),
     copies,
     downloads,
-    payloads,
-    revoked,
   };
 }
 const nodes = (node) => (typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : []);
@@ -155,12 +146,12 @@ test("visible summaries, clipboard and metadata download use current filtered sc
   button(tree, "Download visible metadata JSON").props.onclick();
   assert.deepEqual(ui.copies, ["mixed"]);
   assert.deepEqual(
-    JSON.parse(ui.payloads[0]).map((row) => row.id),
+    JSON.parse(ui.downloads[0].text).map((row) => row.id),
     ["mixed"],
   );
-  assert.equal(ui.payloads[0].includes("PRIVATE"), false);
-  assert.equal(ui.downloads[0].download, "jev-test-metadata.json");
-  assert.deepEqual(ui.revoked, ["blob:test"]);
+  assert.equal(ui.downloads[0].text.includes("PRIVATE"), false);
+  assert.equal(ui.downloads[0].filename, "jev-test-metadata.json");
+  assert.equal(ui.downloads[0].mime, "application/json");
   ui.W.testSearch = "no match";
   assert.equal(button(ui.renderTests(), "Download visible metadata JSON").props.disabled, true);
 });
