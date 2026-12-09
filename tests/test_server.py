@@ -218,7 +218,8 @@ class HttpTests(unittest.TestCase):
             patch.object(client, "system_one", side_effect=one_with_bad_metadata),
         ):
             status, error = self.autopilot_request("process", payload)
-            self.assertEqual(status, 400, error)
+            self.assertEqual(status, 500, error)
+            self.assertTrue(error["error"].startswith("Server error"), error)
             self.assertEqual(self.autopilot_request("state"), (200, initial))
             status, result = self.autopilot_request("process", payload)
             self.assertEqual(status, 200, result)
@@ -563,6 +564,59 @@ class HttpTests(unittest.TestCase):
         status, _, body = self.request("POST", "/api/workbench/export", "[]", self.post_headers())
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(body)["error"], "Body must be a JSON object")
+
+    def test_invalid_json_bodies_are_rejected(self):
+        for body in ("{", b"\xff"):
+            with self.subTest(body=body):
+                status, _, response = self.request("POST", "/api/workbench/export", body, self.post_headers())
+                self.assertEqual(status, 400)
+                self.assertTrue(
+                    json.loads(response)["error"].startswith("Body must be valid JSON"),
+                    json.loads(response)["error"],
+                )
+
+    def test_internal_key_value_and_type_errors_are_server_errors(self):
+        route_key = ("POST", "/api/workbench/export")
+        for error_type in (KeyError, ValueError, TypeError):
+            with self.subTest(error_type=error_type.__name__):
+
+                def fail(_body):
+                    raise error_type("x")
+
+                with (
+                    patch.dict(server.ROUTES, {route_key: fail}),
+                    patch.object(server.traceback, "print_exc"),
+                ):
+                    status, _, response = self.request("POST", route_key[1], "{}", self.post_headers())
+                self.assertEqual(status, 500)
+                self.assertTrue(
+                    json.loads(response)["error"].startswith("Server error"),
+                    json.loads(response)["error"],
+                )
+
+    def test_malformed_pure_code_inputs_are_rejected(self):
+        cases = (
+            ("/api/shield/rescore", {}),
+            ("/api/shield/rescore", {"answers": {}, "fact": {}}),
+            ("/api/claims/decide", {}),
+            ("/api/claims/decide", {"answers": {}, "facts": {}}),
+            ("/api/autopilot/resolve", {"id": "missing"}),
+            ("/api/autopilot/resolve", {"id": []}),
+            ("/api/workbench/pictures/load", {"names": [{}]}),
+        )
+        for path, payload in cases:
+            with self.subTest(path=path, payload=payload):
+                status, _, response = self.request("POST", path, json.dumps(payload), self.post_headers())
+                self.assertNotEqual(status, 200, response)
+                self.assertEqual(status, 400, response)
+
+        with patch.object(server.client, "system_one", side_effect=AssertionError) as system_one:
+            status, _, response = self.request(
+                "POST", "/api/shield/batch", json.dumps({"messages": True}), self.post_headers()
+            )
+            self.assertNotEqual(status, 200, response)
+            self.assertEqual(status, 400, response)
+            system_one.assert_not_called()
 
     def test_export_works_without_a_model_call(self):
         payload = json.dumps(

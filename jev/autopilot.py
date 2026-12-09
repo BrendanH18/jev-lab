@@ -211,6 +211,8 @@ class Autopilot:
 
     def resolve(self, record_id: str, approve: bool) -> dict:
         with self._lock:
+            if not isinstance(record_id, str) or record_id not in self.records:
+                raise AutopilotError("Unknown Autopilot record.")
             record = self.records[record_id]
             integrated = record["integrated"]
             if integrated["resolved"]:
