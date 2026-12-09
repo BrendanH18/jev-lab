@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { fakeAnswers, startBrowserApp } from "./app.mjs";
 
 let app;
 let mergedInputTokens = 50;
@@ -7,27 +7,13 @@ let modelCalls = 0;
 test.beforeAll(async () => {
   app = await startBrowserApp(({ state, questions }) => {
     modelCalls++;
-    const answers = {};
-    for (const [id, q] of Object.entries(questions)) {
-      if (q.type === "choice") {
-        const defaults = {
-          "dispatch.tool": "refund_order",
-          "dispatch.refund.order": "not_identified",
-          claimed_identity: "customer_or_person",
-          "shield.claimed_identity": "customer_or_person",
-        };
-        const choice = defaults[id] || Object.keys(q.criteria)[0];
-        answers[id] = { type: "choice", choice, probabilities: { [choice]: 1 }, confidence: 1 };
-      } else if (q.type === "score") {
-        answers[id] = {
-          type: "score",
-          score: 0,
-          legend: Object.fromEntries(q.criteria.entries()),
-          probabilities: { 0: 1 },
-          confidence: 1,
-        };
-      } else answers[id] = { type: "noul", noul: 0 };
-    }
+    const picks = {
+      "dispatch.tool": "refund_order",
+      "dispatch.refund.order": "not_identified",
+      claimed_identity: "customer_or_person",
+      "shield.claimed_identity": "customer_or_person",
+    };
+    const answers = fakeAnswers(questions, { picks, score: 0, noul: 0 });
     const merged = "shield.claimed_identity" in questions;
     const subject = state?.message?.subject;
     if (subject === "Synthetic incomplete response") delete answers.claimed_identity;

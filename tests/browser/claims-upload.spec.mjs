@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { fakeAnswers, startBrowserApp } from "./app.mjs";
 
 test("choosing a sample supersedes a photo still decoding", async ({ page }) => {
   const app = await startBrowserApp(() => [500, {}]);
@@ -35,24 +35,8 @@ test("choosing a sample supersedes a photo still decoding", async ({ page }) => 
 
 function startClaimsApp() {
   return startBrowserApp(({ questions }) => {
-    const dispatchPicks = { tool: "refund_order", "refund.order": "A-1041", "refund.reason": "damaged" };
-    const answers = {};
-    for (const [id, q] of Object.entries(questions)) {
-      if (q.type === "choice") {
-        const choice = dispatchPicks[id] || Object.keys(q.criteria)[0];
-        answers[id] = { type: "choice", choice, probabilities: { [choice]: 1 }, confidence: 1 };
-      } else if (q.type === "score") {
-        answers[id] = {
-          type: "score",
-          score: 2,
-          probabilities: { 2: 1 },
-          legend: Object.fromEntries(q.criteria.entries()),
-          confidence: 1,
-        };
-      } else if (q.type === "box") {
-        answers[id] = { type: "box", box: { left: 0.1, right: 0.8, top: 0.2, bottom: 0.7 }, confidence: 1 };
-      } else answers[id] = { type: "noul", noul: 0.9 };
-    }
+    const picks = { tool: "refund_order", "refund.order": "A-1041", "refund.reason": "damaged" };
+    const answers = fakeAnswers(questions, { picks, score: 2, noul: 0.9 });
     return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 100, output_tokens: 10 } }];
   });
 }
