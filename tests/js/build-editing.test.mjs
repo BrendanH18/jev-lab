@@ -13,6 +13,7 @@ import {
   parseBuildState,
   formatBuildState,
   buildEditorContext,
+  toQuestions,
 } from "../../static/js/build-request.js";
 
 import { workbenchSource as source } from "./workbench-source.mjs";
@@ -82,11 +83,6 @@ test("Choice moves keep descriptions with keys; Score moves change the explicit 
   const row = question();
   row.choice = moveEditorEntry(row.choice, 1, -1);
   row.score = moveEditorEntry(row.score, 0, 1);
-  const toQuestions = new Function(
-    "editorQuestionError",
-    "parseMaybeJson",
-    `${body("toQuestions")}; return toQuestions;`,
-  )(editorQuestionError, (v) => v);
   assert.deepEqual(Object.entries(toQuestions([row]).route.criteria), [
     ["shipping", "Deliveries"],
     ["billing", "Invoices"],

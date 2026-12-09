@@ -1,5 +1,5 @@
 // Session-only Build checkpoints and diffs over authored questions and their active criteria.
-import { editorQuestionError, parseMaybeJson } from "./build-request.js";
+import { editorQuestionError, toQuestions } from "./build-request.js";
 
 const MAX_CHECKPOINTS = 20;
 const BASELINE = "When this panel opened";
@@ -314,9 +314,8 @@ function diffMarkdown(title, changes) {
   return `${lines.join("\n")}\n`;
 }
 
-// The checkpoint as the request's questions map (the shape Raw JSON takes), built the way the editor builds the request.
+// Add the checkpoint's own duplicate messages, then build the map with the editor's toQuestions.
 function questionsMap(questions) {
-  const out = {};
   const seen = new Set();
   for (const question of questions) {
     const qid = qidOf(question);
@@ -324,7 +323,6 @@ function questionsMap(questions) {
     if (seen.has(qid))
       throw new Error(`This checkpoint repeats the id ${quote(qid)}, so it is not a valid questions map.`);
     seen.add(qid);
-    const entry = { type: question.type, instructions: parseMaybeJson(question.instructions) };
     if (question.type === "choice") {
       const keys = question.choice.map(([key]) => key.trim()).filter(Boolean);
       const repeated = keys.find((key, index) => keys.indexOf(key) !== index);
@@ -332,22 +330,11 @@ function questionsMap(questions) {
         throw new Error(
           `In this checkpoint, ${quote(qid)} repeats the option key ${quote(repeated)}, so it is not a valid questions map.`,
         );
-      entry.criteria = Object.fromEntries(
-        question.choice
-          .filter(([key]) => key.trim())
-          .map(([key, text]) => [key.trim(), text.trim() ? parseMaybeJson(text) : null]),
-      );
-    } else if (question.type === "score")
-      entry.criteria = question.score.filter((level) => level.trim()).map(parseMaybeJson);
-    else if (question.type === "noul" && (question.noulYes.trim() || question.noulNo.trim())) {
-      entry.criteria = {
-        true: question.noulYes.trim() ? parseMaybeJson(question.noulYes) : null,
-        false: question.noulNo.trim() ? parseMaybeJson(question.noulNo) : null,
-      };
     }
-    Object.defineProperty(out, qid, { value: entry, enumerable: true, writable: true, configurable: true });
   }
-  return out;
+  const error = editorQuestionError(questions);
+  if (error) throw new Error(error);
+  return toQuestions(questions);
 }
 
 const CHECKPOINT_TYPES = ["noul", "choice", "score", "box"];
