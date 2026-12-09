@@ -228,6 +228,18 @@ class HttpTests(unittest.TestCase):
             for world in result["worlds"].values():
                 self.assertEqual(len(world["outbox"]), 1)
 
+    def test_autopilot_resolves_custom_record_with_numeric_id(self):
+        client = FakeClient(lambda _state, _questions: SHIPPING_PICKS)
+        pilot = Autopilot(client)
+        message = dict(server.INBOX[3], id=5)
+        with patch.object(server, "autopilot", pilot):
+            status, result = self.autopilot_request("process", {"message": message})
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["record"]["id"], 5)
+            status, resolved = self.autopilot_request("resolve", {"id": 5, "approve": False})
+            self.assertEqual(status, 200, resolved)
+            self.assertEqual(resolved["record"]["integrated"]["lane"], "handled")
+
     def test_autopilot_keeps_custom_emails_without_ids_distinct(self):
         client = FakeClient(lambda _state, _questions: SHIPPING_PICKS)
         message = {
