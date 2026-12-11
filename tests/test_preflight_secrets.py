@@ -4,6 +4,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -99,6 +100,28 @@ class PreflightSecretsTests(unittest.TestCase):
             self.assertNotIn("4111", item["message"])
             self.assertNotIn("hunter22", item["message"])
         self.assertEqual({item["row"] for item in notes}, {1})
+
+    def test_failed_check_is_reported_for_each_row(self):
+        def broken_check(state, questions, refs):
+            yield "urgent", "Incomplete finding."
+            raise ValueError("billing")
+
+        rows = [
+            {"text": "Hi team", "note": "key sk-proj-abcdefghij0123456789xyz"},
+            {"text": "My order is arriving tomorrow"},
+        ]
+        with patch.dict(preflight_secrets.CHECKS, {"card_numbers": broken_check}):
+            with self.assertLogs("jev.advisory", "ERROR"):
+                report = preflight.check(rows, URGENT)
+
+        notes = report["advisory"]
+        failures = [item for item in notes if item["code"] == "preflight-secrets/check-failed"]
+        self.assertEqual(len(failures), 2)
+        self.assertEqual({item["row"] for item in failures}, {1, 2})
+        self.assertTrue(all("card_numbers" in item["message"] for item in failures))
+        self.assertTrue(
+            any(item["row"] == 1 and item["code"] == "preflight-secrets/credentials_in_row" for item in notes)
+        )
 
 
 if __name__ == "__main__":

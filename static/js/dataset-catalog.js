@@ -246,17 +246,62 @@ export function matchesCatalog(item, filters = {}) {
   return true;
 }
 
+// Missing values (null) always follow known ones.
+function byValue(value, descending) {
+  return (a, b) => {
+    const left = value(a),
+      right = value(b);
+    if (left === null || right === null) return Number(left === null) - Number(right === null);
+    return descending ? right - left : left - right;
+  };
+}
+
+const catalogName = (item) => String(item.name || item.id);
+const labelShare = (item) => (Number(item.rows || 0) > 0 ? Number(item.labeled || 0) / Number(item.rows) : null);
+const unlabeledCount = (item) => Math.max(0, Number(item.rows || 0) - Number(item.labeled || 0));
+const tuningCount = (item) => Math.max(0, Number(item.rows || 0) - Number(item.test?.rows || 0));
+
+function bySavedAt(newest) {
+  return (a, b) => {
+    // Unknown timestamps always follow dated datasets.
+    const left = String(a.saved_at || ""),
+      right = String(b.saved_at || "");
+    if (!left || !right) return Number(!left) - Number(!right);
+    return newest ? right.localeCompare(left) : left.localeCompare(right);
+  };
+}
+
 export function sortedCatalog(items, sort = "saved") {
   const copy = [...items];
-  const metricSorts = {
-    looks: [(item) => Number(item.test?.looks || 0), true],
-    "looks-asc": [(item) => Number(item.test?.looks || 0), false],
-    "tuning-labeled": [(item) => catalogMetrics(item).tuningLabeled, true],
-    "tuning-labeled-asc": [(item) => catalogMetrics(item).tuningLabeled, false],
-    "held-out-share": [(item) => catalogMetrics(item).heldOutShare, true],
-    "held-out-share-asc": [(item) => catalogMetrics(item).heldOutShare, false],
-    "guideline-share": [(item) => catalogMetrics(item).guidelineShare, true],
-    "guideline-share-asc": [(item) => catalogMetrics(item).guidelineShare, false],
+  const sorts = {
+    looks: byValue((item) => Number(item.test?.looks || 0), true),
+    "looks-asc": byValue((item) => Number(item.test?.looks || 0), false),
+    "tuning-labeled": byValue((item) => catalogMetrics(item).tuningLabeled, true),
+    "tuning-labeled-asc": byValue((item) => catalogMetrics(item).tuningLabeled, false),
+    "held-out-share": byValue((item) => catalogMetrics(item).heldOutShare, true),
+    "held-out-share-asc": byValue((item) => catalogMetrics(item).heldOutShare, false),
+    "guideline-share": byValue((item) => catalogMetrics(item).guidelineShare, true),
+    "guideline-share-asc": byValue((item) => catalogMetrics(item).guidelineShare, false),
+    "label-share-desc": byValue(labelShare, true),
+    "label-share": byValue(labelShare, false),
+    newest: bySavedAt(true),
+    oldest: bySavedAt(false),
+    name: (a, b) => catalogName(a).localeCompare(catalogName(b)),
+    "name-desc": (a, b) => catalogName(b).localeCompare(catalogName(a)),
+    rows: byValue((item) => Number(item.rows || 0), true),
+    "rows-asc": byValue((item) => Number(item.rows || 0), false),
+    labeled: byValue((item) => Number(item.labeled || 0), true),
+    "labeled-asc": byValue((item) => Number(item.labeled || 0), false),
+    unlabeled: byValue(unlabeledCount, true),
+    "unlabeled-asc": byValue(unlabeledCount, false),
+    questions: byValue((item) => Number(item.questions || 0), true),
+    "questions-asc": byValue((item) => Number(item.questions || 0), false),
+    "held-out": byValue((item) => Number(item.test?.rows || 0), true),
+    "held-out-asc": byValue((item) => Number(item.test?.rows || 0), false),
+    guidelines: byValue((item) => Number(item.guidelines || 0), true),
+    "guidelines-asc": byValue((item) => Number(item.guidelines || 0), false),
+    tuning: byValue(tuningCount, true),
+    "tuning-asc": byValue(tuningCount, false),
   };
   for (const [name, key] of [
     ["tuning-unlabeled", "tuningUnlabeled"],
@@ -264,63 +309,10 @@ export function sortedCatalog(items, sort = "saved") {
     ["tuning-label-share", "tuningLabelShare"],
     ["held-out-label-share", "heldOutLabelShare"],
   ]) {
-    metricSorts[name] = [(item) => catalogSplitProgress(item)[key], true];
-    metricSorts[`${name}-asc`] = [(item) => catalogSplitProgress(item)[key], false];
+    sorts[name] = byValue((item) => catalogSplitProgress(item)[key], true);
+    sorts[`${name}-asc`] = byValue((item) => catalogSplitProgress(item)[key], false);
   }
-  if (metricSorts[sort]) {
-    const [value, descending] = metricSorts[sort];
-    copy.sort((a, b) => {
-      const left = value(a),
-        right = value(b);
-      if (left === null || right === null) return Number(left === null) - Number(right === null);
-      return descending ? right - left : left - right;
-    });
-  } else if (sort === "label-share-desc")
-    copy.sort((a, b) => {
-      const share = (item) => (Number(item.rows || 0) > 0 ? Number(item.labeled || 0) / Number(item.rows) : -Infinity);
-      return share(b) - share(a);
-    });
-  else if (sort === "newest" || sort === "oldest")
-    copy.sort((a, b) => {
-      // Unknown timestamps always follow dated datasets.
-      const left = String(a.saved_at || ""),
-        right = String(b.saved_at || "");
-      if (!left || !right) return Number(!left) - Number(!right);
-      return sort === "newest" ? right.localeCompare(left) : left.localeCompare(right);
-    });
-  else if (sort === "label-share")
-    copy.sort((a, b) => {
-      const share = (item) => (Number(item.rows || 0) > 0 ? Number(item.labeled || 0) / Number(item.rows) : Infinity);
-      return share(a) - share(b);
-    });
-  else if (sort === "name") copy.sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
-  else if (sort === "name-desc") copy.sort((a, b) => String(b.name || b.id).localeCompare(String(a.name || a.id)));
-  else if (sort === "rows-asc") copy.sort((a, b) => Number(a.rows || 0) - Number(b.rows || 0));
-  else if (sort === "unlabeled")
-    copy.sort(
-      (a, b) =>
-        Math.max(0, Number(b.rows || 0) - Number(b.labeled || 0)) -
-        Math.max(0, Number(a.rows || 0) - Number(a.labeled || 0)),
-    );
-  else if (sort === "labeled-asc") copy.sort((a, b) => Number(a.labeled || 0) - Number(b.labeled || 0));
-  else if (sort === "unlabeled-asc")
-    copy.sort(
-      (a, b) =>
-        Math.max(0, Number(a.rows || 0) - Number(a.labeled || 0)) -
-        Math.max(0, Number(b.rows || 0) - Number(b.labeled || 0)),
-    );
-  else if (sort === "questions-asc") copy.sort((a, b) => Number(a.questions || 0) - Number(b.questions || 0));
-  else if (sort === "held-out-asc") copy.sort((a, b) => Number(a.test?.rows || 0) - Number(b.test?.rows || 0));
-  else if (sort === "guidelines-asc") copy.sort((a, b) => Number(a.guidelines || 0) - Number(b.guidelines || 0));
-  else if (sort === "tuning" || sort === "tuning-asc")
-    copy.sort((a, b) => {
-      const count = (item) => Math.max(0, Number(item.rows || 0) - Number(item.test?.rows || 0));
-      return sort === "tuning" ? count(b) - count(a) : count(a) - count(b);
-    });
-  else if (sort === "guidelines") copy.sort((a, b) => Number(b.guidelines || 0) - Number(a.guidelines || 0));
-  else if (sort === "questions") copy.sort((a, b) => Number(b.questions || 0) - Number(a.questions || 0));
-  else if (sort === "held-out") copy.sort((a, b) => Number(b.test?.rows || 0) - Number(a.test?.rows || 0));
-  else if (sort === "rows" || sort === "labeled") copy.sort((a, b) => Number(b[sort] || 0) - Number(a[sort] || 0));
+  if (Object.hasOwn(sorts, sort)) copy.sort(sorts[sort]);
   return copy;
 }
 

@@ -80,6 +80,18 @@ test("catalog sorting preserves ties, original saved order and source arrays", (
   assert.equal(items[0].id, "tickets");
 });
 
+test("catalog sorting keeps empty label shares last and ignores inherited sort keys", () => {
+  const shares = [{ id: "a", rows: 0 }, { id: "b" }, { id: "c", rows: 2, labeled: 1 }];
+  for (const sort of ["label-share", "label-share-desc"]) {
+    assert.deepEqual(
+      sortedCatalog(shares, sort).map((item) => item.id),
+      ["c", "a", "b"],
+    );
+  }
+  assert.deepEqual(sortedCatalog(items, "constructor"), items);
+  assert.deepEqual(sortedCatalog(items, "toString"), items);
+});
+
 test("catalog summaries aggregate shown counts without interpreting label quality", () => {
   assert.deepEqual(catalogTotals(items), { datasets: 3, rows: 12, labeled: 5, heldOut: 2, checks: 1 });
   assert.equal(

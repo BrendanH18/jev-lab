@@ -227,23 +227,30 @@ class AdvisoryCheckTests(unittest.TestCase):
 
         q = {"team": choice("Which team handles `missing`?", {"billing": "Charges and refunds"})}
         with patch.dict(lint_wording.CHECKS, {"vague_amount": (broken_check, "advice", lint_wording.STRUCTURE)}):
-            report = server.api_wb_lint({"state": {"text": "My order arrived late."}, "questions": q})
+            with self.assertLogs("jev.advisory", "ERROR"):
+                report = server.api_wb_lint({"state": {"text": "My order arrived late."}, "questions": q})
         self.assertEqual({item["code"] for item in report["findings"]}, {"missing_path"})
         self.assertEqual(report["counts"], {"problem": 1, "advice": 0})
         codes = {item["code"] for item in report["advisory"]["findings"]}
         self.assertIn("lint-criteria/single_option", codes)
         self.assertNotIn("lint-wording/vague_amount", codes)
+        failures = [item for item in report["advisory"]["findings"] if item["code"] == "lint-wording/check-failed"]
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures[0]["level"], "advice")
+        self.assertIsNone(failures[0]["question"])
+        self.assertIn("vague_amount", failures[0]["message"])
         self.assertGreaterEqual(report["advisory"]["counts"]["problem"], 1)
 
     def test_advisory_checks_use_local_helpers_only(self):
-        local_helpers = {
+        checked_modules = {
+            "advisory": set(),
             "lint_criteria": {"lint"},
             "lint_wording": {"lint"},
-            "health_labels": {"calibrate", "decisions", "health", "holdout", "testsplit", "workbench"},
-            "preflight_secrets": {"lint"},
+            "health_labels": {"advisory", "calibrate", "decisions", "health", "holdout", "testsplit", "workbench"},
+            "preflight_secrets": {"advisory", "lint"},
         }
-        standard_library = {"__future__", "itertools", "json", "re", "typing", "unicodedata"}
-        for name, helpers in local_helpers.items():
+        standard_library = {"__future__", "itertools", "json", "logging", "re", "typing", "unicodedata"}
+        for name, helpers in checked_modules.items():
             source = Path(lint.__file__).with_name(name + ".py")
             for node in ast.walk(ast.parse(source.read_text())):
                 with self.subTest(module=name, line=getattr(node, "lineno", None)):
