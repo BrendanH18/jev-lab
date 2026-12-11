@@ -192,6 +192,9 @@ test("gallery actions keep hidden pins, use current views and never open Build i
     assert.ok(csv.includes("Coffee routing"));
     assert.ok(!csv.includes("Quality review"));
     assert.ok(!csv.includes("never-label"));
+    button(root, "Download shown example metadata").attrs.onclick();
+    assert.deepEqual(JSON.parse(await downloads.at(-1).text()), [exampleMetadata(examples[0])]);
+    assert.equal(downloads.at(-1).type, "application/json");
     assert.deepEqual(opened, []);
     assert.equal(root.replacement, undefined); // typing kept the control tree mounted
     button(root, "Reset example view").attrs.onclick();

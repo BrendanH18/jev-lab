@@ -75,6 +75,7 @@ function harness() {
     estimateLine: () => null,
     api: () => {},
     icon: () => null,
+    downloadText: () => {},
   };
   return new Function(
     ...Object.keys(helpers),

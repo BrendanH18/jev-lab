@@ -104,10 +104,7 @@ test("shown JSON downloads contain authored questions only and never mutate the 
     "questionEditorError",
     "toQuestions",
     "toast",
-    "URL",
-    "Blob",
-    "h",
-    "setTimeout",
+    "downloadText",
     "getRaw",
     `
     ${body("shareShownQuestions").replace("if (buildRawText !== null)", "if (getRaw() !== null)")}; return shareShownQuestions;
@@ -117,25 +114,16 @@ test("shown JSON downloads contain authored questions only and never mutate the 
     editorQuestionError,
     (rows) => Object.fromEntries(rows.map((row) => [row.id, { type: row.type, instructions: row.instructions }])),
     (text) => messages.push(text),
-    {
-      createObjectURL: (blob) => {
-        downloads.push({ blob });
-        return "blob:test";
-      },
-      revokeObjectURL: () => {},
-    },
-    Blob,
-    (tag, attrs) => ({ click: () => Object.assign(downloads.at(-1), attrs) }),
-    (fn) => fn(),
+    (filename, text, mime) => downloads.push({ filename, text, mime }),
     () => raw,
   );
   const before = JSON.stringify(rows);
   share();
-  assert.deepEqual(JSON.parse(await downloads[0].blob.text()), {
+  assert.deepEqual(JSON.parse(downloads[0].text), {
     route: { type: "choice", instructions: rows[0].instructions },
   });
-  assert.equal(downloads[0].download, "jev-questions.json");
-  assert.equal(downloads[0].blob.type, "application/json");
+  assert.equal(downloads[0].filename, "jev-questions.json");
+  assert.equal(downloads[0].mime, "application/json");
   assert.equal(JSON.stringify(rows), before);
   shown = [];
   share();

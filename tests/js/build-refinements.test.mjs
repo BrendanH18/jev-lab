@@ -335,10 +335,7 @@ test("real cleanup coordinator guards Raw JSON, invalidates request products, an
     "buildDiagnosticsMetadata",
     "markBuildEdited",
     "render",
-    "URL",
-    "Blob",
-    "h",
-    "setTimeout",
+    "downloadText",
     "buildEditState",
     `let buildCleanupPreview = null, buildCleanupUndo = null; ${body("cleanupBuildQuestions").replace("if (buildRawText !== null)", "if (getRaw() !== null)")}; return { run: cleanupBuildQuestions, preview: () => buildCleanupPreview };`,
   )(
@@ -353,16 +350,7 @@ test("real cleanup coordinator guards Raw JSON, invalidates request products, an
     buildDiagnosticsMetadata,
     () => edits++,
     () => renders++,
-    {
-      createObjectURL: (blob) => {
-        downloads.push({ blob });
-        return "blob:test";
-      },
-      revokeObjectURL() {},
-    },
-    Blob,
-    (tag, attrs) => ({ click: () => Object.assign(downloads.at(-1), attrs) }),
-    (fn) => fn(),
+    (filename, text, mime) => downloads.push({ filename, text, mime }),
     () => ({ collapsed }),
   );
   raw = "pending";
@@ -383,8 +371,9 @@ test("real cleanup coordinator guards Raw JSON, invalidates request products, an
   assert.equal(W.questions[2], hidden);
   assert.equal(collapsed.has(hidden), true);
   coordinator.run("download");
-  assert.equal(downloads[0].download, "jev-question-diagnostics.json");
-  assert.deepEqual(JSON.parse(await downloads[0].blob.text()), buildDiagnosticsMetadata(W.questions.slice(0, 2)));
+  assert.equal(downloads[0].filename, "jev-question-diagnostics.json");
+  assert.deepEqual(JSON.parse(downloads[0].text), buildDiagnosticsMetadata(W.questions.slice(0, 2)));
+  assert.equal(downloads[0].mime, "application/json");
   // Collapse changes are presentation only; Undo preserves the current view preferences.
   collapsed.delete(W.questions[0]);
   collapsed.add(W.questions[1]);

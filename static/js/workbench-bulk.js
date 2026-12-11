@@ -17,6 +17,7 @@ import {
   toast,
   usd,
 } from "./common.js";
+import { downloadText } from "./palette.js";
 import { bulkPreflightBody, checkBulkPreflight } from "./bulk-preflight.js";
 import { bulkRetryContext, bulkRetryRows, bulkRetryPlan, mergeBulkRetry, clearBulkRetryReports } from "./bulk-retry.js";
 import { datasetEditsBody, confirmDatasetEditsDiscard, datasetEditsUnsaved } from "./dataset-edits.js";
@@ -769,11 +770,7 @@ function downloadBulkCsv() {
         .join(","),
     );
   }
-  const blob = new Blob([lines.join("\n")], { type: "text/csv" });
-  const a = h("a", { href: URL.createObjectURL(blob), download: "jev-bulk.csv" });
-  document.body.append(a);
-  a.click();
-  a.remove();
+  downloadText("jev-bulk.csv", lines.join("\n"), "text/csv");
 }
 
 function renderBulkTable() {

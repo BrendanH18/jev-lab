@@ -16,6 +16,7 @@ import {
   undoBuildCleanup,
 } from "./build-refinements.js";
 import { $, copyText, h, toast } from "./common.js";
+import { downloadText } from "./palette.js";
 import { buildEditState, buildRawText } from "./workbench-build-editor.js";
 import { TYPES, markBuildEdited, questionEditorError, toQuestions } from "./workbench-build.js";
 import { W } from "./workbench-state.js";
@@ -312,9 +313,7 @@ function shareShownQuestions() {
   const error = questionEditorError(rows);
   if (error) return toast(error, "error");
   const text = JSON.stringify(toQuestions(rows), null, 2) + "\n";
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  h("a", { href: url, download: "jev-questions.json" }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadText("jev-questions.json", text, "application/json");
 }
 
 function authoringSummaryText() {
@@ -364,15 +363,13 @@ export function shareAuthoringQuestions(format, singleIndex = null) {
   if (format === "outline-csv") {
     text = editorOutlineCsv(rows);
     filename = "jev-question-outline.csv";
-    mime = "text/csv;charset=utf-8";
+    mime = "text/csv";
   } else {
     text = shownEditorInstructions(rows);
     filename = "jev-instructions.txt";
-    mime = "text/plain;charset=utf-8";
+    mime = "text/plain";
   }
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
-  h("a", { href: url, download: filename }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadText(filename, text, mime);
 }
 
 export function renderBuildAuthoringTools() {
@@ -542,11 +539,11 @@ function cleanupBuildQuestions(action) {
     } else if (action === "download") {
       const shown = visibleBuildQuestions();
       if (!shown.length) return toast("No questions are shown.", "error");
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(buildDiagnosticsMetadata(shown), null, 2) + "\n"], { type: "application/json" }),
+      downloadText(
+        "jev-question-diagnostics.json",
+        JSON.stringify(buildDiagnosticsMetadata(shown), null, 2) + "\n",
+        "application/json",
       );
-      h("a", { href: url, download: "jev-question-diagnostics.json" }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
       return;
     }
     render();

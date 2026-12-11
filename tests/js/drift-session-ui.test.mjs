@@ -106,15 +106,14 @@ test("download strips all report fields and sends only original inputs, position
   const s = setup();
   s.d.report.labeling.items[0].labels = { urgent: false, level: 0, empty: null };
   let payload;
+  const downloads = [];
   await make("downloadDriftSession", {
     ...s.deps,
     api: async (_path, data) => {
       payload = data;
       return {};
     },
-    Blob,
-    URL: { createObjectURL: () => "blob:session", revokeObjectURL: nothing },
-    h: () => ({ click: nothing }),
+    downloadText: (filename, text, mime) => downloads.push({ filename, text, mime }),
   })("coffee");
   assert.deepEqual(payload, {
     id: "coffee",
@@ -122,6 +121,9 @@ test("download strips all report fields and sends only original inputs, position
     members: [{ line: 3, row: { text: "An input", _image: "torn-bag" } }],
     items: [{ line: 3, labels: { urgent: false, level: 0 } }],
   });
+  assert.deepEqual(downloads, [
+    { filename: "coffee-traffic-labeling-draft.json", text: "{}", mime: "application/json" },
+  ]);
   assert.equal(s.d.busy, false);
 });
 

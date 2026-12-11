@@ -1,5 +1,6 @@
 // Portable ZIP bundles for saved Workbench datasets.
 import { $, api, h, handleError, toast } from "./common.js";
+import { downloadBlob } from "./palette.js";
 import { slugOf } from "./dataset-catalog.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
@@ -9,10 +10,7 @@ export async function exportBundle(id) {
   try {
     const { filename, data } = await api("/api/workbench/datasets/bundle/export", { id });
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-    const link = h("a", { href: url, download: filename });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(filename, new Blob([bytes], { type: "application/zip" }));
   } catch (e) {
     handleError(e);
   }

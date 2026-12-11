@@ -1,5 +1,6 @@
 // Labels: pre-run labeling of missing labels (jev/prelabel.py) and the Review labels panel (jev/review.py).
 import { $, api, debounce, h, handleError, icon, mount, pct, photoView, statusBadge, toast } from "./common.js";
+import { downloadText } from "./palette.js";
 import { labelProgress, visibleLabels, nextLabel, labelShortcut } from "./prelabel.js";
 import { W, canon } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
@@ -114,9 +115,7 @@ async function downloadPreparedDraft() {
         .map(([index, labels]) => ({ index: Number(index), labels })),
     });
     if (context !== prelabelContext() || draftKey !== preparedDraftKey()) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }));
-    h("a", { href: url, download: "labeling-draft.json" }).click();
-    URL.revokeObjectURL(url);
+    downloadText("labeling-draft.json", JSON.stringify(out, null, 2), "application/json");
     toast("Downloaded labeling draft. Keep the original rows and questions to restore it; pictures travel separately.");
   } catch (e) {
     handleError(e);
@@ -140,9 +139,7 @@ async function exportPreparedLabels() {
       value: state.value,
     });
     if (context !== prelabelContext()) return;
-    const url = URL.createObjectURL(new Blob([out.csv], { type: "text/csv;charset=utf-8" }));
-    h("a", { href: url, download: "tuning-labels.csv" }).click();
-    URL.revokeObjectURL(url);
+    downloadText("tuning-labels.csv", out.csv, "text/csv");
   } catch (e) {
     handleError(e);
   } finally {

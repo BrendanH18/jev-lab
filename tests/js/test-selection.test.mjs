@@ -385,6 +385,7 @@ test("rendered test controls reset presentation filters and copy hidden selected
     api: () => {},
     icon: () => null,
     downloadTestMetadata: (rows, format) => downloads.push([rows.map((row) => row.id), format]),
+    downloadText: () => {},
     copyText: (value) => {
       copied = value;
     },

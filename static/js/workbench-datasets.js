@@ -1,5 +1,6 @@
 // Saved Workbench datasets: editor actions, catalog filters and revision history.
 import { $, api, copyText, h, handleError, icon, toast } from "./common.js";
+import { downloadText } from "./palette.js";
 import {
   catalogDefaults,
   matchesCatalog,
@@ -824,9 +825,7 @@ function datasetSearchControls(filters) {
           onclick: () => {
             const items = visible();
             if (!items.length) return;
-            const url = URL.createObjectURL(new Blob([catalogCsv(items)], { type: "text/csv;charset=utf-8" }));
-            h("a", { href: url, download: "jev-dataset-catalog.csv" }).click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            downloadText("jev-dataset-catalog.csv", catalogCsv(items), "text/csv");
           },
         },
         "Download shown catalog CSV",
@@ -840,9 +839,7 @@ function datasetSearchControls(filters) {
           onclick: () => {
             const items = visible();
             if (!items.length) return;
-            const url = URL.createObjectURL(new Blob([catalogJson(items)], { type: "application/json" }));
-            h("a", { href: url, download: "jev-dataset-catalog.json" }).click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            downloadText("jev-dataset-catalog.json", catalogJson(items), "application/json");
           },
         },
         "Download shown catalog JSON",

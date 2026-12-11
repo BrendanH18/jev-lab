@@ -153,6 +153,7 @@ function harness() {
     ms: String,
     usd: String,
     downloadTestMetadata: (items, format) => downloads.push([ids(items), format]),
+    downloadText: () => {},
   };
   return {
     ...new Function(

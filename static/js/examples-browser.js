@@ -389,10 +389,7 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     {
       class: "btn sm",
       onclick: () => {
-        const url = URL.createObjectURL(new Blob([exampleMetadataJson(shown())], { type: "application/json" }));
-        const a = h("a", { href: url, download: "example-metadata.json" });
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        save(exampleMetadataJson(shown()), "example-metadata.json");
       },
     },
     "Download shown example metadata",

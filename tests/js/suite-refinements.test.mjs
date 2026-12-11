@@ -123,14 +123,12 @@ const body = (name) =>
 function harness() {
   const W = { items: structuredClone(items), runResults: null, testSearch: "" };
   const elements = new Map(),
-    payloads = [],
-    downloads = [],
-    revoked = [];
+    downloads = [];
   const h = (tag, props, ...children) => ({
     tag,
     props,
     children: children.flat(Infinity).filter((x) => x != null && x !== false),
-    click: () => downloads.push(props),
+    click: () => {},
   });
   const helpers = {
     ...tools,
@@ -147,12 +145,7 @@ function harness() {
     ms: String,
     usd: String,
     $: (id) => elements.get(id),
-    Blob: class {
-      constructor(parts) {
-        payloads.push(parts.join(""));
-      }
-    },
-    URL: { createObjectURL: () => "blob:test", revokeObjectURL: (url) => revoked.push(url) },
+    downloadText: (filename, text, mime) => downloads.push({ filename, text, mime }),
   };
   return {
     ...new Function(
@@ -170,9 +163,7 @@ function harness() {
   `,
     )(...Object.values(helpers)),
     elements,
-    payloads,
     downloads,
-    revoked,
   };
 }
 const nodes = (node) => (node && typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : []);
@@ -209,14 +200,23 @@ test("inventory downloads distinguish visible and hidden-selected scope and rema
   button(ui.renderTests(), "Download visible question inventory").props.onclick();
   button(ui.renderTests(), "Download selected question inventory").props.onclick();
   assert.deepEqual(
-    JSON.parse(ui.payloads[0]).map((row) => row.id),
+    JSON.parse(ui.downloads[0].text).map((row) => row.id),
     ["route", "quality"],
   );
-  assert.deepEqual(JSON.parse(ui.payloads[1]), [{ id: "route", tests: 2, withExpectations: 1, types: ["noul"] }]);
-  assert.equal(ui.payloads.join("").includes("SECRET"), false);
-  assert.deepEqual(ui.revoked, ["blob:test", "blob:test"]);
-  assert.equal(ui.downloads[0].download, "jev-visible-question-inventory.json");
-  assert.equal(ui.downloads[1].download, "jev-selected-question-inventory.json");
+  assert.deepEqual(JSON.parse(ui.downloads[1].text), [{ id: "route", tests: 2, withExpectations: 1, types: ["noul"] }]);
+  assert.equal(
+    ui.downloads
+      .map(({ text }) => text)
+      .join("")
+      .includes("SECRET"),
+    false,
+  );
+  assert.equal(ui.downloads[0].filename, "jev-visible-question-inventory.json");
+  assert.equal(ui.downloads[1].filename, "jev-selected-question-inventory.json");
+  assert.deepEqual(
+    ui.downloads.map(({ mime }) => mime),
+    ["application/json", "application/json"],
+  );
 });
 
 test("live filters update inventory and first-N action without losing selection or request data", () => {

@@ -1,5 +1,6 @@
 // Drift (jev/drift.py): compare unlabeled new rows with a check's dataset, and label the new traffic it found.
 import { api, h, handleError, icon, mount, pct, photoView, stat, toast, usd } from "./common.js";
+import { downloadText } from "./palette.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
@@ -210,9 +211,7 @@ async function downloadDriftSession(id) {
       })),
     });
     if (W.bulk.checkRuns[id] !== run || d.report !== report) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(session)], { type: "application/json" }));
-    h("a", { href: url, download: `${id}-traffic-labeling-draft.json` }).click();
-    URL.revokeObjectURL(url);
+    downloadText(`${id}-traffic-labeling-draft.json`, JSON.stringify(session), "application/json");
     toast("Downloaded traffic labeling draft. Keep the saved dataset/check unchanged to restore it.");
   } catch (e) {
     handleError(e);

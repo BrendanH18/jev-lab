@@ -3,6 +3,7 @@
 // two people agree and Cohen's kappa; the rows where they differ can be settled and written back to the dataset, rows
 // and labels only. Nothing here calls the model.
 import { $, api, h, handleError, icon, pct, stat, toast } from "./common.js";
+import { downloadText } from "./palette.js";
 import {
   secondItems,
   settleKey,
@@ -165,9 +166,7 @@ async function downloadAgreementSession(id) {
       items: sessionItems(run.labels),
       settlements: [...(run.pendingSettlements || []), ...sessionSettlements(run.choices)],
     });
-    const url = URL.createObjectURL(new Blob([JSON.stringify(session, null, 2)], { type: "application/json" }));
-    h("a", { href: url, download: `${id}-agreement-session.json` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadText(`${id}-agreement-session.json`, JSON.stringify(session, null, 2), "application/json");
     toast("Downloaded agreement session. Keep the unchanged saved dataset to restore it.");
   } catch (e) {
     handleError(e);
@@ -387,12 +386,7 @@ function agreeSampleView(x, a) {
     if (f) await compareAgreement(x.id, await f.text());
   });
   const download = () => {
-    const url = URL.createObjectURL(new Blob([s.csv], { type: "text/csv" }));
-    const link = h("a", { href: url, download: `${x.id}-second-labels.csv` });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url));
+    downloadText(`${x.id}-second-labels.csv`, s.csv, "text/csv");
   };
   return h(
     "div",
