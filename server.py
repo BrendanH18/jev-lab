@@ -1013,7 +1013,9 @@ def api_wb_check_save(body):
         spec = dict(spec, model=client.model)  # a blank model is the one this server asks now
     if isinstance(spec, dict):
         check_model(str(spec.get("model")).strip())
-    return {"dataset": workbench.dataset_summary(checks.save_check(str(body.get("id", "")), spec))}
+    revision = str(body["upgrade_revision"]) if "upgrade_revision" in body else None
+    dataset = checks.save_check(str(body.get("id", "")), spec, upgrade_revision=revision)
+    return {"dataset": workbench.dataset_summary(dataset)}
 
 
 def api_wb_estimate(body):

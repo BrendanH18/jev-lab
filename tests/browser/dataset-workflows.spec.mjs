@@ -148,12 +148,8 @@ test("bundle preview hides held-out labels and a renamed replacement needs a cur
   }
 });
 
-test("saved checks and version comparisons require a fresh spend preview after a model edit", async ({
-  page,
-  request,
-}) => {
-  const calls = [];
-  const app = await startBrowserApp(({ model }) => {
+function refundApp(calls) {
+  return startBrowserApp(({ model }) => {
     calls.push(model);
     return [
       200,
@@ -164,24 +160,36 @@ test("saved checks and version comparisons require a fresh spend preview after a
       },
     ];
   });
+}
+
+async function saveRefundCheck(page, request, base) {
+  await page.goto(`${base}/workbench#bulk`);
+  const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+  const post = (path, data) => request.post(`${base}${path}`, { data, headers: { "X-Jev-Token": token } });
+  await expect(
+    await post("/api/workbench/datasets", {
+      name: "Refund checks",
+      rows: [{ text: "Please refund the charge", _expect: { refund: true } }],
+      questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
+    }),
+  ).toBeOK();
+  await expect(
+    await post("/api/workbench/checks", {
+      id: "refund-checks",
+      check: { gates: { refund: 0.8 }, model: "jev-1.14.0", min_accuracy: 0.9 },
+    }),
+  ).toBeOK();
+  await page.reload();
+}
+
+test("saved checks and version comparisons ignore repeat clicks and require a fresh spend preview after a model edit", async ({
+  page,
+  request,
+}) => {
+  const calls = [];
+  const app = await refundApp(calls);
   try {
-    await page.goto(`${app.base}/workbench#bulk`);
-    const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
-    const post = (path, data) => request.post(`${app.base}${path}`, { data, headers: { "X-Jev-Token": token } });
-    await expect(
-      await post("/api/workbench/datasets", {
-        name: "Refund checks",
-        rows: [{ text: "Please refund the charge", _expect: { refund: true } }],
-        questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
-      }),
-    ).toBeOK();
-    await expect(
-      await post("/api/workbench/checks", {
-        id: "refund-checks",
-        check: { gates: { refund: 0.8 }, model: "jev-1.14.0", min_accuracy: 0.9 },
-      }),
-    ).toBeOK();
-    await page.reload();
+    await saveRefundCheck(page, request, app.base);
 
     const dataset = page.locator('[data-dataset-id="refund-checks"]');
     const estimate = "**/api/workbench/estimate";
@@ -201,15 +209,19 @@ test("saved checks and version comparisons require a fresh spend preview after a
         const body = req.postDataJSON();
         return body.kind === kind && body.model === "jev-1.13.1";
       };
+      let previews = 0;
       await page.route(estimate, async (route) => {
-        if (isOriginalPreview(route.request())) await delayed;
+        if (isOriginalPreview(route.request())) {
+          previews++;
+          await delayed;
+        }
         await route.continue();
       });
       const before = calls.length;
       try {
         await Promise.all([
           page.waitForRequest((req) => req.url().endsWith("/estimate") && isOriginalPreview(req)),
-          button.click(),
+          button.dblclick(),
         ]);
         await model.fill("jev-1.13.0");
       } finally {
@@ -219,6 +231,7 @@ test("saved checks and version comparisons require a fresh spend preview after a
       await expect(
         page.getByRole("alert").filter({ hasText: `The saved check or model changed. ${retry}` }),
       ).toBeVisible();
+      expect(previews).toBe(1);
       expect(calls).toHaveLength(before);
       await page.unroute(estimate);
 
@@ -232,6 +245,45 @@ test("saved checks and version comparisons require a fresh spend preview after a
       });
       expect(calls.slice(before)).toEqual(upgrade ? ["jev-1.14.0", "jev-1.13.0"] : ["jev-1.13.0"]);
     }
+  } finally {
+    await app.close();
+  }
+});
+
+test("an old comparison cannot overwrite a check moved in another tab", async ({ page, request }) => {
+  const calls = [];
+  const app = await refundApp(calls);
+  try {
+    await saveRefundCheck(page, request, app.base);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    const compare = async (tab, model) => {
+      await tab.getByRole("button", { name: "Try a new version" }).click();
+      await tab.getByLabel(/^Model to try for/).fill(model);
+      await tab.getByRole("button", { name: "Compare · 2 calls" }).click();
+      await expect(tab.getByRole("button", { name: `Move to ${model}, same thresholds` })).toBeVisible();
+    };
+    const move = async (tab, name) => {
+      tab.once("dialog", (dialog) => dialog.accept());
+      const saved = tab.waitForResponse("**/api/workbench/checks");
+      await tab.getByRole("button", { name }).click();
+      return saved;
+    };
+    await compare(page, "jev-1.15.0");
+    await compare(other, "jev-1.16.0");
+    expect((await move(other, "Move to jev-1.16.0, same thresholds")).ok()).toBe(true);
+    const stale = await move(page, "Move to jev-1.15.0, new thresholds");
+    expect(stale.status()).toBe(400);
+    await expect(page.getByRole("alert").filter({ hasText: "Compare again" })).toBeVisible();
+    expect(calls).toHaveLength(4);
+
+    await page.reload();
+    await expect(page.getByText(/asks jev-1\.16\.0/)).toBeVisible();
+    await compare(page, "jev-1.15.0");
+    const fresh = await move(page, "Move to jev-1.15.0, new thresholds");
+    expect(fresh.ok()).toBe(true);
+    expect((await fresh.json()).dataset.check).toMatchObject({ model: "jev-1.15.0", gates: { refund: 0 } });
+    expect(calls.slice(4)).toEqual(["jev-1.16.0", "jev-1.15.0"]);
   } finally {
     await app.close();
   }
