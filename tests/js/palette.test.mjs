@@ -29,7 +29,8 @@ test("download helpers append, click, remove and revoke object URLs after one se
     return appendBefore.apply(this, nodes);
   };
   try {
-    palette.downloadBlob("archive.zip", new Blob(["zip"], { type: "application/zip" }));
+    const archive = new Blob(["zip"], { type: "application/zip" });
+    palette.downloadBlob("archive.zip", archive);
     palette.downloadText("notes.txt", "sample content", "text/plain");
     assert.deepEqual(
       clicks.map(({ node }) => [node.getAttribute("download"), node.style.display]),
@@ -50,6 +51,7 @@ test("download helpers append, click, remove and revoke object URLs after one se
       blobs.map(({ type }) => type),
       ["application/zip", "text/plain;charset=utf-8"],
     );
+    assert.equal(blobs[0], archive, "downloadBlob hands over the caller's Blob unchanged");
     assert.equal(await blobs[1].text(), "sample content");
     const timers = b.timers.slice(timersBefore);
     assert.deepEqual(
