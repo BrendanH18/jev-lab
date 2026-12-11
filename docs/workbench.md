@@ -276,14 +276,16 @@ The server (`POST /api/workbench/estimate`, [`jev/estimate.py`](../jev/estimate.
 requests the run would send, with the run's own code, and adds up the most each call can hold against
 the session budget (two characters per token, plus an allowance per picture). The dollar figure is an
 *upper bound*, rounded up, never a measured cost; the bill is usually far lower. Calls are counted as
-the run makes them (test rows left out, two per row for a variant that averages orders), and a drift
-or upgrade preview counts both halves even though one stopping early skips the second.
+the run makes them: Bulk sends test rows, so it counts them; Compare and the saved-check runs leave
+them out; a variant that averages orders asks twice per row. A drift or upgrade preview counts both
+halves even though one stopping early skips the second.
 
 Estimating makes no model call and reserves nothing. When the bound exceeds the budget left, the line
 turns amber and the run asks you to confirm; the budget then stops the run once it is spent, and the
-remaining rows get no answer. A run that cannot be estimated, such as a Box question on a row without a
-picture, shows no line and asks before it runs. `uv run scripts/check.py <id> --estimate` prints the same
-preview in the terminal, with `--model`, `--drift rows.jsonl` or `--upgrade-to <version>`.
+remaining rows get no answer. A Bulk or Compare run that cannot be estimated, such as a Box question on
+a row without a picture, shows no line and asks before it runs. Runs on a saved dataset or saved tests
+do not start without their preview. `uv run scripts/check.py <id> --estimate` prints the same preview
+in the terminal, with `--model`, `--drift rows.jsonl` or `--upgrade-to <version>`.
 
 #### Picture rows
 
@@ -297,10 +299,11 @@ its own `photo` field.
 {"customer_note": "The bag arrived torn.", "_image": "torn-bag", "_expect": {"damage_visible": true, "damage_box": {"left": 0.45, "top": 0.36, "right": 0.68, "bottom": 0.58}}}
 ```
 
-**Add pictures** resizes PNG or JPEG files in the browser, as Build does, stores them in
-`data/workbench/images/` by a hash of their bytes, and adds one row per picture. Review those files
-before committing them. Without photos of your own, name the samples in rows, or open the Claims
-demo's request in the Workbench for its photo questions, Box included.
+**Add pictures** resizes PNG or JPEG files in the browser and re-encodes them as JPEG, as Build does.
+Each is stored in `data/workbench/images/` under a hash of its stored bytes, such as
+`0123456789abcdef.jpg`, and gets a row of its own. Review those files before committing them. Without
+photos of your own, name the samples in rows, or open the Claims demo's request in the Workbench for
+its photo questions, Box included.
 
 Box questions run in Bulk when every row has a picture, and a dataset saved with Box questions needs
 a picture on every row. Label a Box with its four edges as fractions of the picture's width and
@@ -776,7 +779,8 @@ rows it applies to and which break it (a wrong answer or a wrong rule, worth a l
 many cannot be checked because an answer is missing; on rows labeled for its questions, how often an
 answer is wrong when the row breaks the rule and when it keeps it, with Fisher's exact test, since a
 rule worth keeping catches wrong answers more often than chance; and how many rows' labels break it,
-which points at the rule.
+which points at the rule. An edit applies once it is checked: until then the panel says the rules were
+edited since the last check.
 
 With **Policy sends rows that break a rule to review** checked (the default), Policy holds a row that
 breaks a rule, or cannot be checked against one, whatever its confidence. Such rows still count as
@@ -1610,10 +1614,11 @@ accuracy, rows escalated, cost per 1,000 rows (the first call on every row, the 
 ones), and mean latency (both calls added). Each call asks all of its variant's questions.
 
 The shortcuts set the lowest threshold that matches the second variant's accuracy, and the most accurate
-one; a cascade can beat both when each is right where the other is unsure. A chart plots accuracy
-against the share escalated, and the Python under it asks the first variant, checks the gate, and asks
-the second only when the gate fails. Scores use labeled rows both variants answered, so confirm a
-cascade on more labeled rows before using it.
+one; a cascade can beat both when each is right where the other is unsure. The first shortcut is off
+when the first variant alone already matches the second. A chart plots accuracy against the share
+escalated, and the Python under it asks the first variant, checks the gate, and asks the second only
+when the gate fails. Scores use labeled rows both variants answered, so confirm a cascade on more
+labeled rows before using it.
 
 ### Export a request
 
@@ -1638,8 +1643,9 @@ whitespace, are rejected. Editing a request, even while it runs, marks earlier a
 rerun before saving them as a test.
 
 **Check Bulk inputs** builds every Bulk row's state as the paid run would and reports, by row number and
-without label values, missing backticked paths and pictures. Bulk runs it before spending; its findings
-are advice you can deliberately run past, and changed inputs need a new check.
+without label values, missing backticked paths and pictures. Bulk runs it before spending and asks before
+going on with findings. Missing paths are advice you can deliberately run past; a missing picture stops
+the run before any call. Changed inputs hide the report and need a new check.
 
 **Repair dataset labels** lists invalid and conflicting Choice, Noul, and Score tuning labels with their
 inputs. Choose replacements, **Preview label repairs** for the counts, and **Apply previewed edits to

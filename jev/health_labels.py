@@ -12,7 +12,7 @@ import json
 import re
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from . import calibrate, decisions, health, holdout, testsplit, workbench
+from . import advisory, calibrate, decisions, health, holdout, testsplit, workbench
 from .workbench import WorkbenchError
 
 CV_MIN_ROWS = holdout.FOLDS * holdout.MIN_PER_FOLD  # valid labeled rows grouped cross-validation needs (10)
@@ -776,11 +776,18 @@ CHECKS = {
 def findings(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     """Report label coverage with positions and counts only."""
     out = []
-    for code, (check, title) in CHECKS.items():
-        try:
-            results = list(check(rows, questions) or [])
-        except Exception:
-            # A failing check must leave the rest of the report available.
+    checks = {code: entry[0] for code, entry in CHECKS.items()}
+    for code, results in advisory.run_checks(checks, rows, questions):
+        title = CHECKS[code][1]
+        if results is None:
+            out.append(
+                {
+                    "code": "health-labels/" + advisory.FAILED,
+                    "title": "A dataset health check failed",
+                    "rows": [],
+                    "message": advisory.failure_message(code),
+                }
+            )
             continue
         out.extend(
             {

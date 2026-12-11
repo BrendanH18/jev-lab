@@ -40,7 +40,7 @@ export function bulkPreflightBody() {
   const current = key === context() ? report : null;
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "grid", id: "bulk-preflight", style: { gap: "6px" } },
     h(
       "div",
       {},

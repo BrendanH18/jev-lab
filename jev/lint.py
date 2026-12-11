@@ -280,15 +280,17 @@ def _state(state: Any) -> List[dict]:
 
 def _advisory_findings(state: Any, questions: Dict[str, dict], refs: set) -> List[dict]:
     # These checks reuse the text and path helpers above.
-    from . import lint_criteria, lint_wording
+    from . import advisory, lint_criteria, lint_wording
 
     findings = []
     for prefix, checks in (("lint-criteria", lint_criteria.CHECKS), ("lint-wording", lint_wording.CHECKS)):
-        for code, (check, level, anchor) in checks.items():
-            try:
-                results = list(check(state, questions, refs) or [])
-            except Exception:
-                # A failing check must leave the rest of the report available.
+        check_functions = {code: entry[0] for code, entry in checks.items()}
+        for code, results in advisory.run_checks(check_functions, state, questions, refs):
+            level, anchor = checks[code][1:]
+            if results is None:
+                findings.append(
+                    _finding("advice", "%s/%s" % (prefix, advisory.FAILED), None, advisory.failure_message(code))
+                )
                 continue
             findings.extend(
                 _finding(level, "%s/%s" % (prefix, code), question, message, anchor) for question, message in results

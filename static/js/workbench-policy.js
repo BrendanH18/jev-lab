@@ -79,8 +79,19 @@ export function renderRules() {
     },
     r.text,
   );
+  const checkButton = h("button", { class: "btn sm", onclick: applyRules });
+  const editedNote = h("span", { class: "faint" }, "Edited since the last check. Check rules to apply them.");
+  // Typing does not redraw the panel, so the button and the note follow the box as it changes.
+  const markEdited = () => {
+    const text = r.text.trim();
+    const stale = text !== r.checked;
+    mount(checkButton, icon("check"), stale || !text ? "Check rules" : "Check again");
+    editedNote.hidden = !stale;
+  };
+  markEdited();
   box.addEventListener("input", () => {
     r.text = box.value;
+    markEdited();
   });
   box.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -94,7 +105,6 @@ export function renderRules() {
     await repolicy();
     render();
   });
-  const stale = r.text.trim() !== r.checked;
   return h(
     "div",
     { class: "panel", id: "rules-panel" },
@@ -125,16 +135,14 @@ export function renderRules() {
       h(
         "div",
         { style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap", fontSize: "12.5px" } },
-        h("button", { class: "btn sm", onclick: applyRules }, icon("check"), stale ? "Check rules" : "Check again"),
+        checkButton,
         h(
           "label",
           { for: "rules-hold", class: "pol-check" },
           hold,
           h("span", {}, "Policy sends rows that break a rule to review"),
         ),
-        stale && r.text.trim()
-          ? h("span", { class: "faint" }, "Edited since the last check. Check rules to apply them.")
-          : null,
+        editedNote,
       ),
       r.error
         ? h(
