@@ -285,7 +285,9 @@ def api_shield_rescore(body):
 
 
 def api_shield_batch(body):
-    messages = body.get("messages") or [dict(m) for m in INBOX]
+    messages = body.get("messages")
+    if messages is None:
+        messages = [dict(m) for m in INBOX]
     if not isinstance(messages, list):
         raise BadRequest("messages must be a list")
     messages = messages[:50]

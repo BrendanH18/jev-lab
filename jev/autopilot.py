@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Hashable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Optional
 
@@ -210,9 +209,10 @@ class Autopilot:
         if pending is not self._pending:
             raise AutopilotError("The inbox was reset. Reload Autopilot to continue.")
 
-    def resolve(self, record_id: Hashable, approve: bool) -> dict:
+    def resolve(self, record_id: object, approve: bool) -> dict:
         with self._lock:
-            if not isinstance(record_id, Hashable) or record_id not in self.records:
+            # bool is an int subclass, and True and 1.0 would otherwise find the record stored under 1.
+            if type(record_id) not in (str, int) or record_id not in self.records:
                 raise AutopilotError("Unknown Autopilot record.")
             record = self.records[record_id]
             integrated = record["integrated"]

@@ -236,6 +236,8 @@ class HttpTests(unittest.TestCase):
             status, result = self.autopilot_request("process", {"message": message})
             self.assertEqual(status, 200, result)
             self.assertEqual(result["record"]["id"], 5)
+            status, error = self.autopilot_request("resolve", {"id": 5.0, "approve": False})
+            self.assertEqual(status, 400, error)
             status, resolved = self.autopilot_request("resolve", {"id": 5, "approve": False})
             self.assertEqual(status, 200, resolved)
             self.assertEqual(resolved["record"]["integrated"]["lane"], "handled")
@@ -622,13 +624,16 @@ class HttpTests(unittest.TestCase):
                 self.assertNotEqual(status, 200, response)
                 self.assertEqual(status, 400, response)
 
-        with patch.object(server.client, "system_one", side_effect=AssertionError) as system_one:
-            status, _, response = self.request(
-                "POST", "/api/shield/batch", json.dumps({"messages": True}), self.post_headers()
-            )
-            self.assertNotEqual(status, 200, response)
-            self.assertEqual(status, 400, response)
-            system_one.assert_not_called()
+        for messages in (True, False, 0, ""):
+            with (
+                self.subTest(messages=messages),
+                patch.object(server.client, "system_one", side_effect=AssertionError) as system_one,
+            ):
+                status, _, response = self.request(
+                    "POST", "/api/shield/batch", json.dumps({"messages": messages}), self.post_headers()
+                )
+                self.assertEqual(status, 400, response)
+                system_one.assert_not_called()
 
     def test_export_works_without_a_model_call(self):
         payload = json.dumps(
