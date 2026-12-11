@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { fakeAnswers, startBrowserApp } from "./app.mjs";
 
 // docs/workbench.md, "Import a CSV": new rows and labels from a spreadsheet, as a user follows the guide. The labeling
 // CSV round trip (Download CSV and back) is covered in review-session.spec.mjs.
@@ -37,16 +37,7 @@ let app;
 test.beforeAll(async () => {
   app = await startBrowserApp(({ state, questions }) => {
     calls.push(state);
-    const answers = {};
-    for (const [id, q] of Object.entries(questions)) {
-      if (q.type === "choice") {
-        const choice = Object.keys(q.criteria)[0];
-        answers[id] = { type: "choice", choice, probabilities: { [choice]: 1 }, confidence: 1 };
-      } else if (q.type === "score") {
-        const legend = Object.fromEntries(q.criteria.entries());
-        answers[id] = { type: "score", score: 0, probabilities: { 0: 1 }, legend, confidence: 1 };
-      } else answers[id] = { type: "noul", noul: 0.9 };
-    }
+    const answers = fakeAnswers(questions, { score: 0, noul: 0.9 });
     return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 100, output_tokens: 4 } }];
   });
 });

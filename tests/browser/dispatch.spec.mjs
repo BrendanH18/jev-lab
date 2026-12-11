@@ -1,26 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { fakeAnswers, startBrowserApp } from "./app.mjs";
 
 let app;
 test.beforeAll(async () => {
   app = await startBrowserApp((request) => {
-    const answers = {};
-    for (const [id, q] of Object.entries(request.questions)) {
-      if (q.type === "score") {
-        answers[id] = {
-          type: "score",
-          score: 1,
-          legend: Object.fromEntries(q.criteria.entries()),
-          probabilities: { 1: 1 },
-          confidence: 1,
-        };
-      } else {
-        const value = id === "tool" ? "create_task" : Object.keys(q.criteria)[0];
-        answers[id] = { type: "choice", choice: value, probabilities: { [value]: 1 }, confidence: 1 };
-        if (id === "tool" && request.state.request.includes("bistro")) {
-          answers[id] = { ...answers[id], choice: "none", probabilities: { none: 0.74, create_task: 0.26 } };
-        }
-      }
+    const answers = fakeAnswers(request.questions, { picks: { tool: "create_task" }, score: 1 });
+    if (request.state.request.includes("bistro")) {
+      answers.tool = { ...answers.tool, choice: "none", probabilities: { none: 0.74, create_task: 0.26 } };
     }
     return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 90, output_tokens: 14 } }];
   });

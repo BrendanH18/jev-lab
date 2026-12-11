@@ -4,6 +4,30 @@ import http from "node:http";
 import { createInterface } from "node:readline";
 import zlib from "node:zlib";
 
+// Build one fake model answer per question. `picks` overrides the Choice option a question id answers with
+// (the first option otherwise), `score` is the Score level and `noul` the Noul probability. Specs pass the
+// defaults their flow expects and adjust the returned answers for the rows they test.
+export function fakeAnswers(questions, { picks = {}, score = 0, noul = 0.9 } = {}) {
+  const answers = {};
+  for (const [id, q] of Object.entries(questions)) {
+    if (q.type === "choice") {
+      const choice = picks[id] || Object.keys(q.criteria)[0];
+      answers[id] = { type: "choice", choice, probabilities: { [choice]: 1 }, confidence: 1 };
+    } else if (q.type === "score") {
+      answers[id] = {
+        type: "score",
+        score,
+        probabilities: { [score]: 1 },
+        legend: Object.fromEntries(q.criteria.entries()),
+        confidence: 1,
+      };
+    } else if (q.type === "box") {
+      answers[id] = { type: "box", box: { left: 0.1, right: 0.8, top: 0.2, bottom: 0.7 }, confidence: 1 };
+    } else answers[id] = { type: "noul", noul };
+  }
+  return answers;
+}
+
 // Start the real Jev Lab server with temporary data and a loopback model stub. `respond(request, { headers, parts })`
 // answers each model call with [status, body]. `models` are the names the stub's GET /v1/models lists, such as an
 // alias a spec picks in the Model menu. `budgetUsd` replaces the server's default session budget, so a spec can reach
