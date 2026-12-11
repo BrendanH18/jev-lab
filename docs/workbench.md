@@ -297,10 +297,11 @@ its own `photo` field.
 {"customer_note": "The bag arrived torn.", "_image": "torn-bag", "_expect": {"damage_visible": true, "damage_box": {"left": 0.45, "top": 0.36, "right": 0.68, "bottom": 0.58}}}
 ```
 
-**Add pictures** resizes PNG or JPEG files in the browser, as Build does, stores them in
-`data/workbench/images/` by a hash of their bytes, and adds one row per picture. Review those files
-before committing them. Without photos of your own, name the samples in rows, or open the Claims
-demo's request in the Workbench for its photo questions, Box included.
+**Add pictures** resizes PNG or JPEG files in the browser and re-encodes them as JPEG, as Build does.
+Each is stored in `data/workbench/images/` under a hash of its stored bytes, such as
+`0123456789abcdef.jpg`, and gets a row of its own. Review those files before committing them. Without
+photos of your own, name the samples in rows, or open the Claims demo's request in the Workbench for
+its photo questions, Box included.
 
 Box questions run in Bulk when every row has a picture, and a dataset saved with Box questions needs
 a picture on every row. Label a Box with its four edges as fractions of the picture's width and

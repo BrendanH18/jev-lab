@@ -4,8 +4,9 @@ import http from "node:http";
 import { createInterface } from "node:readline";
 import zlib from "node:zlib";
 
-// Start the real Jev Lab server with temporary data and a loopback model stub. `models` are the names the stub's
-// GET /v1/models lists, such as an alias a spec picks in the Model menu.
+// Start the real Jev Lab server with temporary data and a loopback model stub. `respond(request, { headers, parts })`
+// answers each model call with [status, body]. `models` are the names the stub's GET /v1/models lists, such as an
+// alias a spec picks in the Model menu.
 export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {}) {
   const stub = http.createServer(async (req, res) => {
     const send = (status, body) => {
@@ -23,12 +24,17 @@ export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {})
     let raw = Buffer.concat(chunks);
     if (req.headers["content-encoding"] === "zstd") raw = zlib.zstdDecompressSync(raw); // the SDK on Python 3.14
     const contentType = req.headers["content-type"];
+    const parts = {}; // a multipart request's file parts by name, such as a picture's bytes
     if (contentType?.startsWith("multipart/form-data")) {
       const form = await new Response(raw, { headers: { "Content-Type": contentType } }).formData();
+      for (const [name, part] of form) {
+        if (name !== "request" && typeof part !== "string")
+          parts[name] = { type: part.type, bytes: Buffer.from(await part.arrayBuffer()) };
+      }
       const request = form.get("request");
       raw = typeof request === "string" ? request : await request.text();
     }
-    send(...respond(JSON.parse(raw)));
+    send(...respond(JSON.parse(raw), { headers: req.headers, parts }));
   });
   stub.listen(0, "127.0.0.1");
   await once(stub, "listening");
