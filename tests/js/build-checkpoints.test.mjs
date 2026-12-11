@@ -624,6 +624,12 @@ test("Build checkpoints: download", () => {
     "In this checkpoint, “tone” repeats the option key “calm”, so it is not a valid questions map.",
   );
   assert.equal(t.env.downloads.length, 1);
+  rows(page)[6].choice = [["calm", "Calm and polite"]];
+  rows(page)[6].instructions = '{"rule":1,"rule":2}';
+  save(t, page, "Repeated instruction key");
+  t.fire(act(t, t.render(page), "download", { "data-cp": "4" }), "click");
+  assert.match(lastToast(t).message, /instructions.*repeats key “rule”/);
+  assert.equal(t.env.downloads.length, 1);
 });
 
 test("Build checkpoints: restore preview", () => {

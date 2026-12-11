@@ -271,7 +271,7 @@ function renderScores() {
 }
 
 // ---------- rows ----------
-function describeOutcome(side, rec) {
+function describeOutcome(side) {
   const plan = side.plan;
   const parts = [];
   if (plan.tool !== "none") parts.push(h("div", { class: "sig", title: plan.signature }, plan.signature));
@@ -397,7 +397,7 @@ function renderRow(m) {
           "Nothing was run. Dispatch's proposed action was blocked: ",
           h("span", { class: "mono" }, I.plan.signature),
         )
-      : describeOutcome(I, r),
+      : describeOutcome(I),
     !I.executed && I.lane !== "quarantine" && I.plan.reasons?.length
       ? h(
           "div",

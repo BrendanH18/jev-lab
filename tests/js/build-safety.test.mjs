@@ -8,17 +8,13 @@ import {
   parseRequestDraft,
   buildEditorContext,
   buildContextChanged,
+  toQuestions,
 } from "../../static/js/build-request.js";
 
 import { JS_DIR, workbenchSource as source } from "./workbench-source.mjs";
 
 const body = (name, async = false) =>
   source.match(new RegExp(`${async ? "async " : ""}function ${name}\\([^]*?\\n\\}`))[0];
-const toQuestions = new Function(
-  "editorQuestionError",
-  "parseMaybeJson",
-  `${body("toQuestions")}; return toQuestions;`,
-)(editorQuestionError, (v) => v);
 const choice = (id = "department", keys = ["billing", "shipping"]) => ({
   id,
   type: "choice",

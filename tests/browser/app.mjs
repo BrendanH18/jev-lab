@@ -4,9 +4,11 @@ import http from "node:http";
 import { createInterface } from "node:readline";
 import zlib from "node:zlib";
 
-// Start the real Jev Lab server with temporary data and a loopback model stub. `models` are the names the stub's
-// GET /v1/models lists, such as an alias a spec picks in the Model menu.
-export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {}) {
+// Start the real Jev Lab server with temporary data and a loopback model stub. `respond(request, { headers, parts })`
+// answers each model call with [status, body]. `models` are the names the stub's GET /v1/models lists, such as an
+// alias a spec picks in the Model menu. `budgetUsd` replaces the server's default session budget, so a spec can reach
+// a spend preview above the budget left with a few rows.
+export async function startBrowserApp(respond, { models = ["jev-1.14.0"], budgetUsd } = {}) {
   const stub = http.createServer(async (req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { "Content-Type": "application/json" });
@@ -23,12 +25,17 @@ export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {})
     let raw = Buffer.concat(chunks);
     if (req.headers["content-encoding"] === "zstd") raw = zlib.zstdDecompressSync(raw); // the SDK on Python 3.14
     const contentType = req.headers["content-type"];
+    const parts = {}; // a multipart request's file parts by name, such as a picture's bytes
     if (contentType?.startsWith("multipart/form-data")) {
       const form = await new Response(raw, { headers: { "Content-Type": contentType } }).formData();
+      for (const [name, part] of form) {
+        if (name !== "request" && typeof part !== "string")
+          parts[name] = { type: part.type, bytes: Buffer.from(await part.arrayBuffer()) };
+      }
       const request = form.get("request");
       raw = typeof request === "string" ? request : await request.text();
     }
-    send(...respond(JSON.parse(raw)));
+    send(...respond(JSON.parse(raw), { headers: req.headers, parts }));
   });
   stub.listen(0, "127.0.0.1");
   await once(stub, "listening");
@@ -36,7 +43,8 @@ export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {})
   // Use the installed locked environment and keep SDK calls off any configured proxy.
   const noProxy = ["127.0.0.1", "localhost", process.env.NO_PROXY].filter(Boolean).join(",");
   const stubUrl = `http://127.0.0.1:${stub.address().port}`;
-  const app = spawn("uv", ["run", "--offline", "--locked", "python", "tests/browser/serve.py", stubUrl], {
+  const args = [stubUrl, ...(budgetUsd === undefined ? [] : [String(budgetUsd)])];
+  const app = spawn("uv", ["run", "--offline", "--locked", "python", "tests/browser/serve.py", ...args], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, NO_PROXY: noProxy, no_proxy: noProxy },
   });

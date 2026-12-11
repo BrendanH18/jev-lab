@@ -92,6 +92,9 @@ function markUnsaved() {
   renderGuide();
   const healthPanel = $("#dataset-health");
   if (healthPanel) mount(healthPanel, healthBody());
+  // An input check or an edit preview describes the rows it read: take it off the screen once they change.
+  $("#bulk-preflight")?.replaceWith(bulkPreflightBody());
+  $("#dataset-edits")?.replaceWith(datasetEditsBody());
   const labeling = $("#prelabel-panel");
   if (labeling) mount(labeling, prelabelBody());
   const el = $("#ds-unsaved");

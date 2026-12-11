@@ -5,6 +5,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -389,6 +390,24 @@ class HealthLabelsTests(unittest.TestCase):
             for item in check(rows, {"team": TEAM}):
                 for value in ("billing", "shipping", "product", "Shipping"):
                     self.assertNotIn(value, item["message"])
+
+    def test_failed_check_is_reported_and_other_findings_remain_available(self):
+        def broken_check(rows, questions):
+            yield {"rows": [1], "message": "Incomplete finding."}
+            raise ValueError("billing")
+
+        rows = labeled(["billing"] * 9 + ["shipping"])
+        title = health_labels.CHECKS["single_answer"][1]
+        with patch.dict(health_labels.CHECKS, {"single_answer": (broken_check, title)}):
+            with self.assertLogs("jev.advisory", "ERROR"):
+                found = health_labels.findings(rows, {"team": TEAM})
+
+        failures = [item for item in found if item["code"] == "health-labels/check-failed"]
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures[0]["rows"], [])
+        self.assertIn("single_answer", failures[0]["message"])
+        self.assertTrue(all("billing" not in item["message"] for item in found))
+        self.assertTrue(any(item["code"] == "health-labels/dominant_answer" for item in found))
 
 
 if __name__ == "__main__":

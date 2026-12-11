@@ -189,7 +189,6 @@ const ICONS = {
   x: '<path d="M5 5l10 10M15 5L5 15"/>',
   play: '<path d="M6 4l10 6-10 6z"/>',
   reset: '<path d="M3.5 10a6.5 6.5 0 106.5-6.5c-2 0-3.8.9-5 2.4"/><path d="M4.5 2.5v3.9h3.9"/>',
-  mail: '<rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M3 5.5l7 5.5 7-5.5"/>',
   money: '<rect x="2.5" y="5" width="15" height="10" rx="2"/><circle cx="10" cy="10" r="2.2"/>',
   calendar: '<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3"/>',
   list: '<path d="M7 5.5h10M7 10h10M7 14.5h10M3 5.5h.01M3 10h.01M3 14.5h.01"/>',
@@ -208,7 +207,6 @@ const ICONS = {
   image:
     '<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7" cy="8" r="1.6"/><path d="M17.5 13l-4-4-8 7.5"/>',
   upload: '<path d="M10 13V3.5M6 7.5l4-4 4 4M3.5 13v2.5a1 1 0 001 1h11a1 1 0 001-1V13"/>',
-  frame: '<path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"/>',
 };
 export function icon(name, cls = "icon") {
   const span = document.createElement("span");

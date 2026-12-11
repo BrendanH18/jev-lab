@@ -1,10 +1,11 @@
 """Start Jev Lab for the browser tests, isolated from this checkout's own data.
 
-    python tests/browser/serve.py http://127.0.0.1:<stub port>
+    python tests/browser/serve.py http://127.0.0.1:<stub port> [session budget in USD]
 
 The server binds 127.0.0.1 on a free port and prints its port and temporary Workbench directory on its first line.
 Every model call goes to the given loopback stub with a fake key. The project's .env is never read, and the temporary
-directory is deleted on exit.
+directory is deleted on exit. The optional budget is JEV_LAB_BUDGET_USD for this server, so a spec can reach a spend
+preview above the budget left with a few rows.
 """
 
 from __future__ import annotations
@@ -27,9 +28,10 @@ from jev import envfile  # noqa: E402
 
 
 def main() -> int:
-    stub = sys.argv[1] if len(sys.argv) == 2 else ""
+    stub = sys.argv[1] if len(sys.argv) in (2, 3) else ""
     if urlparse(stub).hostname != "127.0.0.1":
-        sys.exit("usage: serve.py http://127.0.0.1:<stub port>")
+        sys.exit("usage: serve.py http://127.0.0.1:<stub port> [session budget in USD]")
+    budget = {"JEV_LAB_BUDGET_USD": sys.argv[2]} if len(sys.argv) == 3 else {}
     folder = Path(tempfile.mkdtemp(prefix="jev-browser-"))
     try:
         (folder / ".gitignore").write_text(".env\n")
@@ -39,6 +41,7 @@ def main() -> int:
                 "TYPESAFE_BASE_URL": stub,
                 "TYPESAFE_DEFAULT_MODEL": "jev-1.14.0",
                 "JEV_LAB_QUIET": "1",
+                **budget,
             },
             env_file=folder / ".env",
         )
