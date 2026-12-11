@@ -166,9 +166,11 @@ def run_notes(check: dict, asked: str, answered_by: List[str], *, partial: bool 
 
 
 @workbench.dataset_update()
-def save_check(dataset_id: str, spec: Any) -> dict:
+def save_check(dataset_id: str, spec: Any, *, upgrade_revision: Optional[str] = None) -> dict:
     """Add or replace the check in a saved dataset; the rows, labels, and questions stay as they are."""
     dataset = workbench.load_dataset(dataset_id)
+    if upgrade_revision is not None and upgrade_revision != spend_revision(dataset):
+        raise WorkbenchError("The saved dataset or check changed. Compare again before moving the check.")
     check = validate_check(spec, dataset.get("questions"))
     check["saved_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     dataset["check"] = check

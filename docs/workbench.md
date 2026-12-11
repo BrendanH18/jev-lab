@@ -1090,7 +1090,7 @@ tests with stubbed responses; maintainers run live checks on Boat with synthetic
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `POST /api/workbench/checks` | `id`, `check`: `gates`, `min_accuracy` (0.5–1), optional `min_coverage` (default 0), `signal`, `bound`, `model` (default: the current model), optional `slice_targets` (field/value and minimum accuracy/coverage), and optional `tuned_on` (the versioned id that answered the tuning run) | `dataset`: the summary, with the `check` and `check_notes` |
+| `POST /api/workbench/checks` | `id`, `check`, optional `upgrade_revision` (use the comparison's `preview_revision` to reject a move if the dataset changed). The `check` holds `gates`, `min_accuracy` (0.5–1), optional `min_coverage` (default 0), `signal`, `bound`, `model` (defaults to the current model), optional `slice_targets` (field/value and minimum accuracy/coverage), and optional `tuned_on` (the versioned id that answered the tuning run) | `dataset` summary with `check` and `check_notes` |
 | `POST /api/workbench/checks/delete` | `id` | `removed`: whether the dataset held a check |
 | `POST /api/workbench/checks/run` | `id`, optional `model` | `status` (`pass`, `fail`, or `error`), `reasons`, `targets` (`accuracy` and `coverage`, each with `ok`, `value`, and `target`), Policy's counts and accuracy, optional `slice_targets` (each slice's status, reasons, targets, counts, and accuracy), `mistakes` (up to 20), `errors`, `cost_usd`, `input_tokens`, `latency_ms_median`, `model`, `answered_by`, and `notes` |
 
@@ -1247,11 +1247,11 @@ every candidate response to report the same versioned model ID. The report shows
 model, the names responses reported, and rows answered without a version; when both sides report the
 same version, the comparison shows run-to-run variation.
 
-**Move to …, same thresholds** and **Move to …, new thresholds** appear for each gate that meets the
-targets. Either saves the check with those thresholds, the same targets, signal, and rules, and the
-version that answered as both its model and `tuned_on`, never answers. Nothing changes until you
-choose. Keeping the saved thresholds changes the least; retuned ones may automate more, and the
-cross-validated numbers say how far to trust that.
+**Move to …, same thresholds** and **Move to …, new thresholds** appear for gates that meet the
+targets. Choosing one saves its thresholds and pins both the model and `tuned_on` to the version that
+answered. The targets, signal and rules stay the same. Answers are never saved. If the dataset or check
+changed since the comparison, Workbench keeps the newer edits and asks you to compare again. Retuning
+may automate more rows. The cross-validated numbers show how far to trust that gain.
 
 `scripts/check.py --upgrade-to jev-1.15.0` runs the same comparison for every check, or the ids you
 name, prints each verdict, and never changes a check. It exits 0 when every check can move, 1 when any
@@ -1260,7 +1260,7 @@ with `--estimate`. `--out` writes the reports, which include rows.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `POST /api/workbench/checks/upgrade` | `id`, `model` (the version to try) | `verdict` (`keep`, `retune`, `stay`, or `error`), `reasons`, `current` and `candidate` (the saved gate judged on each side: `status`, `targets`, `accuracy`, `coverage`, and counts), `retuned` (`gates`, its `report`, and `unseen`, the cross-validated `accuracy` and `coverage`), `paired` (the four row counts, `p`, and each side's accuracy), `changed` (per gated question and the first rows), `sides` (each side's `model`, `answered_by`, `unreported_model_rows`, cost, and median latency), `proposals` (`saved` and `retuned`: a check to save with `POST /api/workbench/checks`, or `null`), `notes`, `cost_usd`, and `calls` |
+| `POST /api/workbench/checks/upgrade` | `id`, `model` (the version to try), `preview_revision` from the upgrade spend preview | `verdict` (`keep`, `retune`, `stay`, or `error`), `reasons`, `current` and `candidate` (the saved gate judged on each side: `status`, `targets`, `accuracy`, `coverage`, and counts), `retuned` (`gates`, its `report`, and `unseen`, the cross-validated `accuracy` and `coverage`), `paired` (the four row counts, `p`, and each side's accuracy), `changed` (per gated question and the first rows), `sides` (each side's `model`, `answered_by`, `unreported_model_rows`, cost, and median latency), `proposals` (`saved` and `retuned`, each a check or `null`), `notes`, `cost_usd`, and `calls` |
 
 ### Compare new rows with a check's dataset
 

@@ -396,7 +396,8 @@ async function runUpgrade(id) {
   u.report = null;
   render();
   try {
-    u.report = await api("/api/workbench/checks/upgrade", { ...body, preview_revision: revision });
+    const report = await api("/api/workbench/checks/upgrade", { ...body, preview_revision: revision });
+    u.report = { ...report, revision };
   } catch (e) {
     handleError(e);
   }
@@ -404,14 +405,14 @@ async function runUpgrade(id) {
   render();
 }
 
-async function moveCheck(id, check, what) {
+async function moveCheck(id, check, what, revision) {
   if (!confirmReviewDiscard(id)) return;
   if (
     !confirm(`Move the check saved with “${id}” to ${check.model}, ${what}? It then asks ${check.model} on every run.`)
   )
     return;
   try {
-    await api("/api/workbench/checks", { id, check });
+    await api("/api/workbench/checks", { id, check, upgrade_revision: revision });
     W.bulk.datasets = (await api("/api/workbench/datasets")).datasets;
     delete W.bulk.checkRuns[id];
     toast(`Moved the check to ${check.model}`);
@@ -430,6 +431,7 @@ function upgradeReport(x, rep) {
     Object.entries(g)
       .map(([q, v]) => `${q} ≥ ${v.toFixed(2)}`)
       .join(" · ");
+  const move = (check, what) => moveCheck(x.id, check, what, rep.revision);
   const judged = (j) =>
     h(
       "div",
@@ -620,7 +622,7 @@ function upgradeReport(x, rep) {
                 "button",
                 {
                   class: `btn sm${rep.verdict === "keep" ? " primary" : ""}`,
-                  onclick: () => moveCheck(x.id, rep.proposals.saved, "keeping its thresholds"),
+                  onclick: () => move(rep.proposals.saved, "keeping its thresholds"),
                 },
                 icon("check"),
                 `Move to ${rep.proposals.saved.model}, same thresholds`,
@@ -632,7 +634,7 @@ function upgradeReport(x, rep) {
                 {
                   class: `btn sm${rep.verdict === "retune" ? " primary" : ""}`,
                   onclick: () =>
-                    moveCheck(x.id, rep.proposals.retuned, `with thresholds ${gatesText(rep.proposals.retuned.gates)}`),
+                    move(rep.proposals.retuned, `with thresholds ${gatesText(rep.proposals.retuned.gates)}`),
                 },
                 icon("check"),
                 `Move to ${rep.proposals.retuned.model}, new thresholds`,

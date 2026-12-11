@@ -170,7 +170,8 @@ previews and warnings report question IDs and counts only.
 gate, model, the versioned ID that answered the tuning run as `tuned_on`, and user-chosen
 targets. The Datasets panel and `scripts/check.py` rerun checks live. `jev/upgrade.py` asks a
 check's tuned-on version and the candidate the same rows live, then retunes the gate from
-the candidate's answers. Moving the check saves thresholds and the version.
+the candidate's answers. Moving the check saves thresholds and the version only if the dataset
+still matches the comparison's spend preview. Verify that revision under the dataset update lock.
 
 Saved checks, drift and upgrades attribute answers using the model name in each response.
 Count answered rows without a versioned model ID separately. An upgrade proposal requires every
