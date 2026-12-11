@@ -6,8 +6,9 @@ import zlib from "node:zlib";
 
 // Start the real Jev Lab server with temporary data and a loopback model stub. `respond(request, { headers, parts })`
 // answers each model call with [status, body]. `models` are the names the stub's GET /v1/models lists, such as an
-// alias a spec picks in the Model menu.
-export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {}) {
+// alias a spec picks in the Model menu. `budgetUsd` replaces the server's default session budget, so a spec can reach
+// a spend preview above the budget left with a few rows.
+export async function startBrowserApp(respond, { models = ["jev-1.14.0"], budgetUsd } = {}) {
   const stub = http.createServer(async (req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { "Content-Type": "application/json" });
@@ -42,7 +43,8 @@ export async function startBrowserApp(respond, { models = ["jev-1.14.0"] } = {})
   // Use the installed locked environment and keep SDK calls off any configured proxy.
   const noProxy = ["127.0.0.1", "localhost", process.env.NO_PROXY].filter(Boolean).join(",");
   const stubUrl = `http://127.0.0.1:${stub.address().port}`;
-  const app = spawn("uv", ["run", "--offline", "--locked", "python", "tests/browser/serve.py", stubUrl], {
+  const args = [stubUrl, ...(budgetUsd === undefined ? [] : [String(budgetUsd)])];
+  const app = spawn("uv", ["run", "--offline", "--locked", "python", "tests/browser/serve.py", ...args], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, NO_PROXY: noProxy, no_proxy: noProxy },
   });

@@ -175,6 +175,20 @@ function schedule() {
   timer = setTimeout(refreshAll, WAIT_MS);
 }
 
+// A request that names no model is priced for the session's model, so its key stays the same when the Model menu
+// changes it. The page reports the model in every jev:status event: when it differs, ask for every preview again.
+let sessionModel;
+function onStatus(event) {
+  const model = event.detail?.model;
+  if (model === sessionModel) return;
+  const changed = sessionModel !== undefined;
+  sessionModel = model;
+  if (!changed) return;
+  cache.clear();
+  compareRetryCache.clear();
+  schedule();
+}
+
 // A compact line to put next to a paid run button. getBody() returns the body the run would post (without kind), or
 // null; it is read again after any typing on the page (debounced) and whenever the page renders a new line.
 export function estimateLine(h, api, kind, getBody) {
@@ -185,6 +199,7 @@ export function estimateLine(h, api, kind, getBody) {
     listening = true;
     document.addEventListener("input", schedule, true);
     document.addEventListener("change", schedule, true);
+    window.addEventListener("jev:status", onStatus);
   }
   const request = requestOf(line);
   if (request && previewCache(kind).has(JSON.stringify(request)))
