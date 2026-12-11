@@ -6,7 +6,7 @@ import {
   editorQuestionError,
   formatBuildState,
   parseBuildState,
-  parseMaybeJson,
+  toQuestions,
 } from "./build-request.js";
 import {
   $,
@@ -83,33 +83,7 @@ function clearBuildRunContext() {
 export const stringify = (v) => (typeof v === "string" ? v : v === null || v === undefined ? "" : JSON.stringify(v));
 export const parseState = (text) => parseBuildState(text, W.loadedScalarState);
 
-export function toQuestions(rows) {
-  // Rendering callers can keep the editor open while invalid keys are being fixed.
-  // Outbound actions also report questionEditorError before making a request.
-  if (editorQuestionError(rows)) return {};
-  const out = Object.create(null);
-  for (const r of rows) {
-    const id = (r.id || "").trim();
-    if (!id) continue;
-    const q = { type: r.type, instructions: parseMaybeJson(r.instructions || "") };
-    if (r.type === "box") {
-      // A Box takes no criteria: its answer is always four edges.
-    } else if (r.type === "choice") {
-      q.criteria = Object.fromEntries(
-        r.choice.filter(([k]) => k.trim()).map(([k, d]) => [k.trim(), d.trim() ? parseMaybeJson(d) : null]),
-      );
-    } else if (r.type === "score") {
-      q.criteria = r.score.filter((s) => s.trim()).map(parseMaybeJson);
-    } else if ((r.noulYes || "").trim() || (r.noulNo || "").trim()) {
-      q.criteria = {
-        true: (r.noulYes || "").trim() ? parseMaybeJson(r.noulYes) : null,
-        false: (r.noulNo || "").trim() ? parseMaybeJson(r.noulNo) : null,
-      };
-    }
-    out[id] = q;
-  }
-  return out;
-}
+export { toQuestions };
 
 export const questionEditorError = (rows = W.questions) => editorQuestionError(rows);
 
