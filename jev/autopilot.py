@@ -99,6 +99,8 @@ class Autopilot:
 
     def process_with_worlds(self, message: dict) -> dict:
         message_id = message.get("id")
+        if message_id is not None and not _is_record_id(message_id):
+            raise AutopilotError("An Autopilot email id must be text or a whole number.")
         with self._lock:
             pending = self._pending
             if message_id:
@@ -211,8 +213,7 @@ class Autopilot:
 
     def resolve(self, record_id: object, approve: bool) -> dict:
         with self._lock:
-            # bool is an int subclass, and True and 1.0 would otherwise find the record stored under 1.
-            if type(record_id) not in (str, int) or record_id not in self.records:
+            if not _is_record_id(record_id) or record_id not in self.records:
                 raise AutopilotError("Unknown Autopilot record.")
             record = self.records[record_id]
             integrated = record["integrated"]
@@ -279,6 +280,11 @@ class Autopilot:
 
     def _worlds(self) -> dict:
         return {"integrated": self.integrated.snapshot(), "naive": self.naive.snapshot()}
+
+
+def _is_record_id(value: object) -> bool:
+    # bool is an int subclass, and True and 1.0 would otherwise find the record stored under 1.
+    return type(value) in (str, int)
 
 
 def find_message(inbox: list, message_id: Optional[str]) -> Optional[dict]:

@@ -233,6 +233,11 @@ class HttpTests(unittest.TestCase):
         pilot = Autopilot(client)
         message = dict(server.INBOX[3], id=5)
         with patch.object(server, "autopilot", pilot):
+            for bad_id in (5.5, True, [5]):
+                with self.subTest(bad_id=bad_id):
+                    status, error = self.autopilot_request("process", {"message": dict(message, id=bad_id)})
+                    self.assertEqual(status, 400, error)
+            self.assertEqual(client.calls, [])
             status, result = self.autopilot_request("process", {"message": message})
             self.assertEqual(status, 200, result)
             self.assertEqual(result["record"]["id"], 5)
