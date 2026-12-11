@@ -181,9 +181,7 @@ let sessionModel;
 function onStatus(event) {
   const model = event.detail?.model;
   if (model === sessionModel) return;
-  const changed = sessionModel !== undefined;
   sessionModel = model;
-  if (!changed) return;
   cache.clear();
   compareRetryCache.clear();
   schedule();

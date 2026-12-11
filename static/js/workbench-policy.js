@@ -86,7 +86,7 @@ export function renderRules() {
     const text = r.text.trim();
     const stale = text !== r.checked;
     mount(checkButton, icon("check"), stale || !text ? "Check rules" : "Check again");
-    editedNote.hidden = !stale || !text;
+    editedNote.hidden = !stale;
   };
   markEdited();
   box.addEventListener("input", () => {
