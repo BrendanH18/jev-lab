@@ -93,7 +93,7 @@ function cleanupRow(row, action) {
   return row;
 }
 
-export const buildCleanupSnapshot = (rows, expect) => JSON.stringify([rows, expect]);
+const buildCleanupSnapshot = (rows, expect) => JSON.stringify([rows, expect]);
 
 export function prepareBuildCleanup(rows, expect, shown, action) {
   if (!cleanupActions.some(([value]) => value === action)) throw new Error("Choose a cleanup action.");
