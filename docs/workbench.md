@@ -776,7 +776,8 @@ rows it applies to and which break it (a wrong answer or a wrong rule, worth a l
 many cannot be checked because an answer is missing; on rows labeled for its questions, how often an
 answer is wrong when the row breaks the rule and when it keeps it, with Fisher's exact test, since a
 rule worth keeping catches wrong answers more often than chance; and how many rows' labels break it,
-which points at the rule.
+which points at the rule. An edit applies once it is checked: until then the panel says the rules were
+edited since the last check.
 
 With **Policy sends rows that break a rule to review** checked (the default), Policy holds a row that
 breaks a rule, or cannot be checked against one, whatever its confidence. Such rows still count as
