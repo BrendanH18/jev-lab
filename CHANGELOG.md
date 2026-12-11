@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Browser specs now follow the guide through **Rules**, Bulk picture rows and pictures in exported
+  gates, **Check Bulk inputs**, **Repair dataset labels** and **Preview duplicate cleanup**, the spend
+  preview above the budget left and Compare's cascade in both directions. They found three bugs, now
+  fixed. The Rules button read **Check again** before any check, and neither it nor the "Edited since
+  the last check" note followed typing. An input-check report and a label-repair or cleanup preview
+  stayed on screen after the rows changed, with an **Apply previewed edits to rows** button that did
+  nothing. A Bulk spend preview kept the earlier model's figures after the Model menu changed it.
+- The guide now says that a rule edit applies once it is checked, that a missing picture stops a Bulk
+  run while missing paths are advice, that Bulk counts test rows in its spend preview while Compare
+  and saved-check runs leave them out, that saved-dataset and saved-test runs do not start without
+  their preview, that uploaded pictures are stored as JPEG, and when the cascade's first shortcut is off.
 - Browser specs now follow the guide through Compare's order check, order averaging, input check,
   **Compare by slice** and **Label missing disagreement inputs**; slice targets in **Save as a check**
   and **Check on unseen rows** in Calibrate and Policy; and **Check questions** and **Export code**. The

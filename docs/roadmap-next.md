@@ -22,7 +22,8 @@ the freeze below.
 ## Measured state
 
 Measured on `main` at `131cf78` with `wc -l`, `ls` and `git grep`, and updated on 2026-12-07 for the
-startup measurement, the four new browser specs, the guide's docs-label test and the guide trim.
+startup measurement, the four new browser specs, the guide's docs-label test and the guide trim, and on
+2026-12-10 for four more browser specs.
 
 | Item | Value |
 | --- | --- |
@@ -30,9 +31,9 @@ startup measurement, the four new browser specs, the guide's docs-label test and
 | `static/js` files / `workbench*.js` modules | 81 / 38 |
 | Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07) |
 | `AGENTS.md` | 238 lines; target ≤250 |
-| Browser specs | 31 files in `tests/browser` (2026-12-07) |
+| Browser specs | 35 files in `tests/browser` (2026-12-10) |
 | Node test files | 69 in `tests/js` |
-| `docs/workbench.md` | 1,700 lines (2,058 on 2026-12-04) |
+| `docs/workbench.md` | 1,706 lines (2,058 on 2026-12-04) |
 | Python test modules / `def test_` | 56 / 907 |
 | Python modules in `jev/` | 59 |
 | Open issues and pull requests (`gh`) | none listed on 2026-12-04 |
@@ -84,13 +85,15 @@ These need a live key, a decision or a person.
   calibration, recalibration and cost thresholds, the multi-question Policy gate and its gate check,
   accuracy by slice, dataset health, pre-run labeling, guidelines and label agreement, and then
   Compare's order, averaging and input checks, slice targets, Check on unseen rows, Check questions and
-  Export code.
+  Export code. Rules, Bulk picture rows and pictures in exported gates, Bulk input checks with label
+  repairs and duplicate cleanup, and the spend preview with Compare's cascade followed on 2026-12-10.
+  Every control the guide names in bold for those flows is now pressed by a spec.
 - A third prune on 2026-12-07 removed Build, Examples, Tests and page-tool controls that were
   undocumented, untested in the browser and duplicated a control that stays. Controls that are
   undocumented and untested but not duplicates were kept for the walkthrough to judge, among them
   Build's shown-question and per-card copy tools, checkpoint Download, Go to and Bring back, the
   Tests pasted-ID and question inventory tools, example pins and the labeling draft download.
-- Keep `docs/workbench.md` (1,700 lines, down from 2,058) shrinking. `tests/js/docs-labels.test.mjs`
+- Keep `docs/workbench.md` (1,706 lines, down from 2,058) shrinking. `tests/js/docs-labels.test.mjs`
   fails when a bold UI label in the guide no longer exists in `static/`. Move each worked example into the tutorial only if
   a spec runs it.
 
