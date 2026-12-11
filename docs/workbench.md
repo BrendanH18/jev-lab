@@ -1639,8 +1639,9 @@ whitespace, are rejected. Editing a request, even while it runs, marks earlier a
 rerun before saving them as a test.
 
 **Check Bulk inputs** builds every Bulk row's state as the paid run would and reports, by row number and
-without label values, missing backticked paths and pictures. Bulk runs it before spending; its findings
-are advice you can deliberately run past, and changed inputs need a new check.
+without label values, missing backticked paths and pictures. Bulk runs it before spending and asks before
+going on with findings. Missing paths are advice you can deliberately run past; a missing picture stops
+the run before any call. Changed inputs hide the report and need a new check.
 
 **Repair dataset labels** lists invalid and conflicting Choice, Noul, and Score tuning labels with their
 inputs. Choose replacements, **Preview label repairs** for the counts, and **Apply previewed edits to
