@@ -142,6 +142,8 @@ Toolbox calculators and Compare's retry estimate use numeric helpers in `static/
 On the server, `jev/lint.py`, `jev/health.py` and `jev/preflight.py` call advisory checks
 directly. Findings under `advisory` are outside the built-in counts and Bulk run confirmations.
 These checks use the supplied questions, row metadata and input types without a model call.
+They run through `jev/advisory.py`'s `run_checks`, which logs a check that raises and reports it
+as a `<prefix>/check-failed` finding naming the check, so the rest of the report stays available.
 
 ## Test boundaries
 
