@@ -1,6 +1,7 @@
 # Each ecosystem waits a week after a release before proposing it (cooldown),
-# so a version pulled or found compromised in its first days never reaches a
-# pull request. Security updates still arrive at once.
+# so a version pulled in its first days never reaches a pull request. One that
+# stays published can still be proposed after the week. Security updates still
+# arrive at once.
 version: 2
 updates:
   - package-ecosystem: github-actions
