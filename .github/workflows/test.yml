@@ -58,7 +58,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser tests (loopback server and model stub, no key)
-        run: npx playwright test
+        run: npx playwright test --workers=2
 
   # The check the main ruleset requires. A job that a failed job `needs` is skipped, and a skipped
   # required check counts as passing, so this runs always() and passes only if every job it needs
