@@ -559,8 +559,8 @@ def save_pictures(uploads: Any) -> List[str]:
 
 def load_pictures(names: Any) -> Dict[str, dict]:
     """{name: {"format", "data_base64"}} for row pictures, so the browser can show them."""
-    if not isinstance(names, list) or len(names) > MAX_BULK_ROWS:
-        raise WorkbenchError("names must be a list of up to %d pictures" % MAX_BULK_ROWS)
+    if not isinstance(names, list) or len(names) > MAX_BULK_ROWS or not all(isinstance(name, str) for name in names):
+        raise WorkbenchError("names must be a list of up to %d picture names" % MAX_BULK_ROWS)
     out = {}
     for name in dict.fromkeys(names):
         entry = picture_asset(name)

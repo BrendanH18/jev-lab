@@ -274,12 +274,23 @@ def api_shield(body):
 def api_shield_rescore(body):
     """Re-weight existing judgments. Pure code: no Jev call."""
     started = time.perf_counter()
-    verdict = shield.verdict(body["answers"], body["fact"], body.get("weights"), body.get("policy"))
+    answers, fact = body.get("answers"), body.get("fact")
+    if not isinstance(answers, dict) or not isinstance(fact, dict):
+        raise BadRequest("answers and fact must be objects")
+    try:
+        verdict = shield.verdict(answers, fact, body.get("weights"), body.get("policy"))
+    except (KeyError, TypeError, ValueError) as err:
+        raise BadRequest("Invalid Shield answers: %s" % err) from err
     return {"verdict": verdict, "compute_ms": round((time.perf_counter() - started) * 1000, 3)}
 
 
 def api_shield_batch(body):
-    messages = (body.get("messages") or [dict(m) for m in INBOX])[:50]
+    messages = body.get("messages")
+    if messages is None:
+        messages = [dict(m) for m in INBOX]
+    if not isinstance(messages, list):
+        raise BadRequest("messages must be a list")
+    messages = messages[:50]
     started = time.perf_counter()
     stop = threading.Event()
     weights = body.get("weights")
@@ -373,6 +384,8 @@ def _run_approved(editor: str, preview: dict, tool, exec_args):
     except MeetingSlotChanged as err:
         _discard_dispatch_preview(editor, preview)
         raise BadRequest(str(err)) from err
+    except (KeyError, ValueError) as err:
+        raise BadRequest(str(err)) from err
     _discard_dispatch_preview(editor, preview)
     return entry
 
@@ -455,10 +468,7 @@ def api_dispatch_replan(body):
 def api_dispatch_execute(body):
     with _approved_lock:
         editor, preview = _current_preview(body)
-        try:
-            entry = _run_approved(editor, preview, body.get("tool"), body.get("exec_args"))
-        except (KeyError, ValueError) as err:
-            raise BadRequest(str(err))
+        entry = _run_approved(editor, preview, body.get("tool"), body.get("exec_args"))
         return {"executed": entry, "world": dispatch_world.snapshot()}
 
 
@@ -487,7 +497,7 @@ def api_autopilot_process(body):
 
 
 def api_autopilot_resolve(body):
-    return {"record": autopilot.resolve(body["id"], bool(body.get("approve"))), "worlds": _autopilot_worlds()}
+    return {"record": autopilot.resolve(body.get("id"), bool(body.get("approve"))), "worlds": _autopilot_worlds()}
 
 
 def api_autopilot_state(_body):
@@ -529,7 +539,13 @@ def api_claims_check(body):
 def api_claims_decide(body):
     """Re-apply a changed policy to existing answers. Pure code: no Jev call."""
     started = time.perf_counter()
-    out = claims.redecide(body["answers"], body["facts"], body.get("policy"))
+    answers, facts = body.get("answers"), body.get("facts")
+    if not isinstance(answers, dict) or not isinstance(facts, dict):
+        raise BadRequest("answers and facts must be objects")
+    try:
+        out = claims.redecide(answers, facts, body.get("policy"))
+    except (KeyError, TypeError, ValueError) as err:
+        raise BadRequest("Invalid claim answers: %s" % err) from err
     out["compute_ms"] = round((time.perf_counter() - started) * 1000, 3)
     return out
 
@@ -1371,7 +1387,10 @@ class Handler(BaseHTTPRequestHandler):
                 if len(raw_body) != length:
                     self.close_connection = True
                     raise BadRequest("Incomplete request body")
-                body = json.loads(raw_body.decode()) if length else {}
+                try:
+                    body = json.loads(raw_body.decode()) if length else {}
+                except ValueError as err:
+                    raise BadRequest("Body must be valid JSON: %s" % err) from err
                 if not isinstance(body, dict):
                     raise BadRequest("Body must be a JSON object")
                 if length > MAX_BODY_BYTES and not (
@@ -1395,9 +1414,6 @@ class Handler(BaseHTTPRequestHandler):
             except JevError as err:
                 status = err.status if err.status in (400, 401, 402, 403, 413, 422, 429) else 502
                 self._send(status, {"error": str(err), "jev_status": err.status})
-            except (KeyError, ValueError, TypeError) as err:
-                traceback.print_exc()
-                self._send(400, {"error": "Bad request: %s" % err})
             except Exception as err:  # noqa: BLE001
                 traceback.print_exc()
                 self._send(500, {"error": "Server error: %s" % err})
