@@ -568,6 +568,19 @@ def load_pictures(names: Any) -> Dict[str, dict]:
     return out
 
 
+def dataset_revision(dataset: dict) -> str:
+    """Hash a saved snapshot, preserving the order of rows, questions and Choice options."""
+    # The file writer moves rows to the end. Ignore only the order of the top-level fields.
+    data = json.dumps({k: dataset[k] for k in sorted(dataset)}, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify_dataset_revision(dataset: dict, expected_revision: Optional[str]) -> None:
+    """Check the snapshot under the dataset update lock, before writing any history."""
+    if expected_revision is not None and expected_revision != dataset_revision(dataset):
+        raise WorkbenchError("The saved dataset or check changed. Select Load to review it before trying again.")
+
+
 def dataset_summary(dataset: dict) -> dict:
     """What the dataset list shows: the counts, without the rows."""
     rows = dataset.get("rows") or []
@@ -590,6 +603,7 @@ def dataset_summary(dataset: dict) -> dict:
     pin = pin_note(str(check.get("model") or ""), check.get("tuned_on")) if check else None
     return {
         "id": dataset.get("id"),
+        "revision": dataset_revision(dataset),
         "name": dataset.get("name"),
         "notes": dataset.get("notes", ""),
         "saved_at": dataset.get("saved_at"),
@@ -775,16 +789,20 @@ def load_dataset(dataset_id: str) -> dict:
     try:
         data = _dataset_path(dataset_id).read_bytes()
     except FileNotFoundError:
-        raise WorkbenchError("No saved dataset %r" % dataset_id)
+        raise WorkbenchError(
+            "No saved dataset %r. Check the ID or open Recover deleted or damaged datasets in Workbench." % dataset_id
+        )
     return _decode_dataset(data, dataset_id)
 
 
 @dataset_update()
-def delete_dataset(dataset_id: str) -> bool:
+def delete_dataset(dataset_id: str, *, expected_revision: Optional[str] = None) -> bool:
     """Delete a saved dataset. Its history (jev/history.py) is kept, with the deleted file as the newest revision."""
     from . import history
 
     path = _dataset_path(dataset_id)
+    if expected_revision is not None:
+        verify_dataset_revision(load_dataset(dataset_id), expected_revision)
     if path.exists():
         history.snapshot(dataset_id)
         path.unlink()

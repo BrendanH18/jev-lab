@@ -5,7 +5,8 @@ import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
 import { render } from "./workbench.js";
-import { rowsText, bulkUnsaved, loadPictureUrls, rowsPayload, rowText } from "./workbench-bulk-inputs.js";
+import { loadPictureUrls, rowsPayload, rowText } from "./workbench-bulk-inputs.js";
+import { refreshLabeledRows } from "./workbench-datasets.js";
 import { agreeQuestions } from "./workbench-dataset-agreement.js";
 import { runCheck } from "./workbench-checks.js";
 import { CHECK_BADGE } from "./workbench-checks-report.js";
@@ -702,26 +703,7 @@ async function addDriftLabels(id) {
     d.saved = { added: (d.saved?.added || 0) + out.added, already: (d.saved?.already || 0) + out.already };
     b.datasets = b.datasets.map((x) => (x.id === id ? out.dataset : x));
     run.report = run.upgrade.report = null;
-    if (b.dataset.id === id) {
-      b.testScore = null;
-      const source = b.dataset;
-      const clean = !bulkUnsaved();
-      // Until refreshed, saving this old editor snapshot must ask before it can replace the appended rows.
-      source.id = null;
-      if (clean) {
-        const loaded = (await api("/api/workbench/datasets/load", { id })).dataset;
-        if (b.dataset === source && source.id === null && !bulkUnsaved()) {
-          b.rowsText = b.savedText = rowsText(loaded.rows);
-          source.id = id;
-        }
-      }
-      if (b.dataset === source && source.id === null && bulkUnsaved()) {
-        toast(
-          "The rows box has unsaved edits. They are kept; saving under this dataset's name will ask before replacing the added rows.",
-          "error",
-        );
-      }
-    }
+    if (b.dataset.id === id) await refreshLabeledRows(id);
     toast(`Added ${out.added} labeled row${out.added === 1 ? "" : "s"}. Rerun the check when you want fresh answers.`);
   } catch (e) {
     handleError(e);

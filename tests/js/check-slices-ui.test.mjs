@@ -105,7 +105,12 @@ test("slice form adds selected values, edits percentages, and removes targets", 
 test("save handler sends the current slice configuration with the check", async () => {
   let saved;
   const W = {
-    bulk: { policy: { signal: "confidence", bound: "lower" }, dataset: { id: "coffee" }, datasets: [], checkRuns: {} },
+    bulk: {
+      policy: { signal: "confidence", bound: "lower" },
+      dataset: { id: "coffee", revision: "original" },
+      datasets: [],
+      checkRuns: {},
+    },
   };
   const handler = new Function(
     "W",
@@ -122,7 +127,7 @@ test("save handler sends the current slice configuration with the check", async 
     "render",
     "handleError",
     "confirmReviewDiscard",
-    `${body("saveCheck")}; return saveCheck;`,
+    `${body("advanceDatasetRevision")}; ${body("refreshCheck")}; ${body("saveCheck")}; return saveCheck;`,
   )(
     W,
     (selector) => ({ value: selector.includes("accuracy") ? "95" : "50" }),
@@ -133,9 +138,9 @@ test("save handler sends the current slice configuration with the check", async 
     () => "",
     () => undefined,
     () => [target],
-    async (path, payload) => {
-      if (payload) saved = payload.check;
-      return { datasets: [] };
+    async (_path, payload) => {
+      saved = payload;
+      return { dataset: { id: "coffee", revision: "saved" } };
     },
     () => {},
     () => {},
@@ -145,8 +150,10 @@ test("save handler sends the current slice configuration with the check", async 
     () => true,
   );
   await handler();
-  assert.deepEqual(saved.slice_targets, [target]);
-  assert.equal(saved.bound, "lower");
+  assert.deepEqual(saved.check.slice_targets, [target]);
+  assert.equal(saved.check.bound, "lower");
+  assert.equal(saved.expected_revision, "original");
+  assert.equal(W.bulk.dataset.revision, "saved");
 });
 
 test("saving a Bulk gate only pins one version reported by every answer", () => {

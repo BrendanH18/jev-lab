@@ -177,6 +177,11 @@ Saved checks, drift and upgrades attribute answers using the model name in each 
 Count answered rows without a versioned model ID separately. An upgrade proposal requires every
 candidate row to report the same versioned model ID.
 
+Bind Policy check saves and replacements to the revision loaded or saved in the editor. Bind check
+removal and dataset deletion to the revision displayed in the catalog. Verify under the dataset
+update lock before changing the file or its history. A catalog refresh alone cannot advance the
+editor's revision. Keep unsaved edits and queues on conflicts.
+
 `jev/rules.py` applies consistency rules such as “if A = x then B in y, z” to a row's
 answers in code. Policy, Tune, cost, cross-validation, checks, drift and exported gates
 send rows that break a rule to review. `jev/recalibrate.py` fits monotone probability maps

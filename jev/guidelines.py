@@ -225,10 +225,16 @@ def load(dataset_id: str) -> dict:
 def save(dataset_id: str, raw: Any) -> dict:
     """Replace a saved dataset's guidelines; its rows, labels, questions, check, and test history stay as they are."""
     dataset = workbench.load_dataset(dataset_id)
+    previous_revision = workbench.dataset_revision(dataset)
     clean = validate(raw, dataset.get("questions"))
     if clean:
         dataset[KEY] = clean
     else:
         dataset.pop(KEY, None)
     workbench.write_dataset(dataset)
-    return {"id": dataset_id, KEY: clean, "dataset": workbench.dataset_summary(dataset)}
+    return {
+        "id": dataset_id,
+        KEY: clean,
+        "previous_revision": previous_revision,
+        "dataset": workbench.dataset_summary(dataset),
+    }

@@ -23,7 +23,7 @@ import { bulkRetryContext, bulkRetryRows, bulkRetryPlan, mergeBulkRetry, clearBu
 import { datasetEditsBody, confirmDatasetEditsDiscard, datasetEditsUnsaved } from "./dataset-edits.js";
 import { confirmSpend, estimateLine } from "./estimate.js";
 import { createGuidelines } from "./guidelines.js";
-import { W } from "./workbench-state.js";
+import { W, advanceDatasetRevision } from "./workbench-state.js";
 import { questionEditorError, toQuestions } from "./workbench-build.js";
 import {
   bulkQuestions,
@@ -61,7 +61,15 @@ import { renderRules, GATEABLE, resetPolicy, repolicy, renderPolicy, updatePolic
 
 export function bulkPanel() {
   // Human-only guidance for datasets and their label controls.
-  W.guides = createGuidelines({ h, api, handleError, toast, rerender: render, beforeSave: confirmReviewDiscard });
+  W.guides = createGuidelines({
+    h,
+    api,
+    handleError,
+    toast,
+    rerender: render,
+    beforeSave: confirmReviewDiscard,
+    afterSave: advanceDatasetRevision,
+  });
   const resize = () => {
     if (W.advanced) updateCal();
   };

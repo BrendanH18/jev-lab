@@ -62,6 +62,7 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
     await page.getByRole("button", { name: "Score this gate on 2 test rows · look 1" }).click();
     await expect(page.getByRole("columnheader", { name: "accuracy on every test row" })).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save check to support-labels-copy" })).toBeVisible();
     expect(calls.map((state) => state.text).sort()).toEqual(inputs.sort());
     expect(calls.every((state) => Object.keys(state).length === 1)).toBe(true);
     expect(errors).toEqual([]);
@@ -162,7 +163,7 @@ function refundApp(calls) {
   });
 }
 
-async function saveRefundCheck(page, request, base) {
+async function saveRefundDataset(page, request, base, withCheck = true) {
   await page.goto(`${base}/workbench#bulk`);
   const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
   const post = (path, data) => request.post(`${base}${path}`, { data, headers: { "X-Jev-Token": token } });
@@ -173,14 +174,66 @@ async function saveRefundCheck(page, request, base) {
       questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
     }),
   ).toBeOK();
-  await expect(
-    await post("/api/workbench/checks", {
-      id: "refund-checks",
-      check: { gates: { refund: 0.8 }, model: "jev-1.14.0", min_accuracy: 0.9 },
-    }),
-  ).toBeOK();
+  if (withCheck) {
+    await expect(
+      await post("/api/workbench/checks", {
+        id: "refund-checks",
+        check: { gates: { refund: 0.8 }, model: "jev-1.14.0", min_accuracy: 0.9 },
+      }),
+    ).toBeOK();
+  }
   await page.reload();
 }
+
+test("a stale tab cannot overwrite or remove another tab's check or delete its dataset", async ({ page, request }) => {
+  const calls = [];
+  const app = await refundApp(calls);
+  try {
+    await saveRefundDataset(page, request, app.base, false);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    const button = (tab, name) => tab.getByRole("button", { name, exact: true });
+    const write = async (tab, name, route = "checks") => {
+      const response = tab.waitForResponse(`**/api/workbench/${route}`);
+      await button(tab, name).click();
+      return (await response).status();
+    };
+    for (const tab of [page, other]) {
+      tab.on("dialog", (dialog) => dialog.accept());
+      await button(tab, "Load").click();
+      await expect(tab.getByText("loaded", { exact: true })).toBeVisible();
+      await tab.locator("#bulk-run").click();
+      await tab.locator("#check-accuracy").fill(tab === page ? "86" : "94");
+    }
+
+    const save = "Save check to refund-checks";
+    const replace = "Replace the saved check";
+    expect(await write(other, save)).toBe(200);
+    expect(await write(page, save)).toBe(400);
+    await expect(page.getByRole("alert").filter({ hasText: "Select Load" })).toBeVisible();
+    await button(page, "Load").click();
+    await expect(page.getByText(/94\.0% accurate/)).toBeVisible();
+    await expect(button(page, replace)).toBeVisible();
+
+    await other.locator("#check-accuracy").fill("97");
+    expect(await write(other, replace)).toBe(200);
+    expect(await write(page, replace)).toBe(400);
+    expect(await write(page, "Remove check", "checks/delete")).toBe(400);
+    expect(await write(page, "Delete refund-checks", "datasets/delete")).toBe(400);
+    await expect(page.locator("#check-accuracy")).toHaveValue("86");
+
+    await button(page, "Load").click();
+    await expect(page.getByText(/97\.0% accurate/)).toBeVisible();
+    expect(await write(page, "Remove check", "checks/delete")).toBe(200);
+    expect(await write(page, save)).toBe(200);
+    await expect(page.getByText(/86\.0% accurate/)).toBeVisible();
+    expect(await write(page, "Delete refund-checks", "datasets/delete")).toBe(200);
+    await expect(page.getByText(/No saved datasets yet/)).toBeVisible();
+    expect(calls).toHaveLength(2);
+  } finally {
+    await app.close();
+  }
+});
 
 test("saved checks and version comparisons ignore repeat clicks and require a fresh spend preview after a model edit", async ({
   page,
@@ -189,7 +242,7 @@ test("saved checks and version comparisons ignore repeat clicks and require a fr
   const calls = [];
   const app = await refundApp(calls);
   try {
-    await saveRefundCheck(page, request, app.base);
+    await saveRefundDataset(page, request, app.base);
 
     const dataset = page.locator('[data-dataset-id="refund-checks"]');
     const estimate = "**/api/workbench/estimate";
@@ -254,7 +307,7 @@ test("an old comparison cannot overwrite a check moved in another tab", async ({
   const calls = [];
   const app = await refundApp(calls);
   try {
-    await saveRefundCheck(page, request, app.base);
+    await saveRefundDataset(page, request, app.base);
     const other = await page.context().newPage();
     await other.goto(page.url());
     const compare = async (tab, model) => {

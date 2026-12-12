@@ -4,7 +4,7 @@ import { $, api, copyText, h, handleError, icon, mount, pct, stat, toast, usd } 
 import { downloadText } from "./palette.js";
 import { loadModels } from "./workbench-models.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
-import { W, canon } from "./workbench-state.js";
+import { W, advanceDatasetRevision } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";
 import { driftForm, pval, driftReport } from "./workbench-drift.js";
@@ -159,7 +159,11 @@ export function checkItem(x) {
       ),
       h(
         "button",
-        { class: "btn sm ghost", disabled: run.running || run.drift.busy, onclick: () => removeCheck(x.id) },
+        {
+          class: "btn sm ghost",
+          disabled: run.running || run.drift.busy,
+          onclick: () => removeCheck(x.id, x.revision),
+        },
         "Remove check",
       ),
     ),
@@ -310,14 +314,20 @@ export async function runCheck(id) {
   render();
 }
 
-async function removeCheck(id) {
+function refreshCheck(revision, saved) {
+  const b = W.bulk;
+  advanceDatasetRevision(revision, saved.revision);
+  delete b.checkRuns[saved.id];
+  b.datasets = b.datasets.map((x) => (x.id === saved.id ? saved : x));
+  render();
+}
+
+async function removeCheck(id, revision) {
   if (!confirmReviewDiscard(id)) return;
   if (!confirm(`Remove the check from “${id}”? The rows, labels, and questions stay.`)) return;
   try {
-    await api("/api/workbench/checks/delete", { id });
-    delete W.bulk.checkRuns[id];
-    W.bulk.datasets = (await api("/api/workbench/datasets")).datasets;
-    render();
+    const { dataset } = await api("/api/workbench/checks/delete", { id, expected_revision: revision ?? null });
+    refreshCheck(revision, dataset);
   } catch (e) {
     handleError(e);
   }
@@ -412,11 +422,9 @@ async function moveCheck(id, check, what, revision) {
   )
     return;
   try {
-    await api("/api/workbench/checks", { id, check, upgrade_revision: revision });
-    W.bulk.datasets = (await api("/api/workbench/datasets")).datasets;
-    delete W.bulk.checkRuns[id];
+    const { dataset } = await api("/api/workbench/checks", { id, check, upgrade_revision: revision });
+    refreshCheck(revision, dataset);
     toast(`Moved the check to ${check.model}`);
-    render();
   } catch (e) {
     handleError(e);
   }
@@ -715,9 +723,12 @@ function checkBlocker() {
   const b = W.bulk;
   const d = b.dataset;
   if (!d.id) return "Save these rows as a dataset, with their questions, to keep this gate as a check.";
-  if (bulkUnsaved() || b.runText !== b.savedText)
+  if (bulkUnsaved())
     return `Save the dataset first: a check reruns the rows saved in data/workbench/datasets/${d.id}.json, and these differ.`;
-  if (!d.questions || canon(b.ranQuestions) !== canon(d.questions)) {
+  if (b.runText !== b.savedText) return "Run Bulk on the saved rows before saving a check.";
+  if (!d.revision || d.revision !== b.datasets.find((x) => x.id === d.id)?.revision)
+    return "The saved dataset or check changed. Select Load to review it before trying again.";
+  if (!d.questions || JSON.stringify(b.ranQuestions) !== JSON.stringify(d.questions)) {
     return `This run asked other questions than the ones saved with “${d.name}”. Run its saved questions, or save the dataset with these.`;
   }
   return null;
@@ -946,7 +957,7 @@ export function checkSaveBody(rep) {
 async function saveCheck() {
   const b = W.bulk;
   const p = b.policy;
-  const id = b.dataset.id;
+  const { id, revision } = b.dataset;
   const blocker = checkBlocker(); // the rows box or labels may have changed since the panel was drawn
   if (blocker) return toast(blocker, "error");
   if (!confirmReviewDiscard(id)) return;
@@ -964,11 +975,9 @@ async function saveCheck() {
       min_accuracy: Number($("#check-accuracy").value) / 100,
       min_coverage: Number($("#check-coverage").value) / 100,
     };
-    await api("/api/workbench/checks", { id, check });
-    b.datasets = (await api("/api/workbench/datasets")).datasets;
-    delete b.checkRuns[id];
+    const { dataset } = await api("/api/workbench/checks", { id, check, expected_revision: revision });
+    refreshCheck(revision, dataset);
     toast(`Saved the check to data/workbench/datasets/${id}.json`);
-    render();
   } catch (e) {
     handleError(e);
   }

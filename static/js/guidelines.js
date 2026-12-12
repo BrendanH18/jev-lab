@@ -204,6 +204,7 @@ export function createGuidelines({
   toast = () => {},
   rerender = () => {},
   beforeSave = () => true,
+  afterSave = () => {},
 }) {
   const cache = new Map(); // dataset id -> { status: "loading" | "ready" | "error", data }
   const editors = new Map(); // dataset id -> { open, busy, draft, data }
@@ -300,6 +301,7 @@ export function createGuidelines({
     rerender();
     try {
       const out = await api("/api/workbench/datasets/guidelines/save", { id: x.id, guidelines });
+      afterSave(out.previous_revision, out.dataset.revision);
       Object.assign(x, out.dataset);
       e.data = { ...e.data, guidelines: out.guidelines, warnings: [], saved_at: out.dataset.saved_at };
       cache.set(x.id, { status: "ready", data: e.data });

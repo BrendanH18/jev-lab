@@ -206,9 +206,12 @@ function setup({ items = [fresh(1)], room = 5, dirty = false, api: apiOverride }
     if (apiOverride) return apiOverride(path, payload, added);
     return path.endsWith("/add")
       ? added
-      : { dataset: { rows: ["Original", { ...items[0].row, _expect: items[0].labels }] } };
+      : {
+          dataset: { rows: ["Original", { ...items[0].row, _expect: items[0].labels }] },
+          summary: { revision: "new" },
+        };
   };
-  const funcs = ["queueReady", "rowLineFor", "rowsText", "addDriftLabels"].map(body).join("\n");
+  const funcs = ["queueReady", "rowLineFor", "rowsText", "refreshLabeledRows", "addDriftLabels"].map(body).join("\n");
   const add = new Function(
     "W",
     "api",
@@ -244,6 +247,7 @@ test("saving sends only human labels and inputs, refreshes clean rows, and never
   assert.deepEqual(s.rep.items, [pending]);
   assert.equal(s.rep.session_context, null, "dataset changes invalidate recovery of the original snapshot");
   assert.equal(s.bulk.dataset.id, "tickets");
+  assert.equal(s.bulk.dataset.revision, "new");
   assert.match(s.bulk.rowsText, /Traffic 1/);
   assert.equal(s.bulk.rowsText, s.bulk.savedText);
   assert.equal(s.run.report, null);

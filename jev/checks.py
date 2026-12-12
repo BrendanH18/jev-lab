@@ -26,7 +26,6 @@ nonzero when a check fails so a CI job can rerun them after a change to wording 
 
 from __future__ import annotations
 
-import hashlib
 import json
 import statistics
 import time
@@ -36,7 +35,7 @@ from typing import Any, Dict, List, Optional
 from . import answersets, calibrate, policy, rules as rulebook, slices, workbench
 from .calibrate import CalibrationError
 from .client import JevClient, is_versioned
-from .workbench import WorkbenchError
+from .workbench import WorkbenchError, dataset_revision as spend_revision
 
 STATUSES = ("pass", "fail", "error")
 MAX_MODEL_CHARS = 100
@@ -166,9 +165,12 @@ def run_notes(check: dict, asked: str, answered_by: List[str], *, partial: bool 
 
 
 @workbench.dataset_update()
-def save_check(dataset_id: str, spec: Any, *, upgrade_revision: Optional[str] = None) -> dict:
+def save_check(
+    dataset_id: str, spec: Any, *, expected_revision: Optional[str] = None, upgrade_revision: Optional[str] = None
+) -> dict:
     """Add or replace the check in a saved dataset; the rows, labels, and questions stay as they are."""
     dataset = workbench.load_dataset(dataset_id)
+    workbench.verify_dataset_revision(dataset, expected_revision)
     if upgrade_revision is not None and upgrade_revision != spend_revision(dataset):
         raise WorkbenchError("The saved dataset or check changed. Compare again before moving the check.")
     check = validate_check(spec, dataset.get("questions"))
@@ -179,13 +181,15 @@ def save_check(dataset_id: str, spec: Any, *, upgrade_revision: Optional[str] = 
 
 
 @workbench.dataset_update()
-def remove_check(dataset_id: str) -> bool:
+def remove_check(dataset_id: str, *, expected_revision: Optional[str] = None) -> Optional[dict]:
+    """Return the updated snapshot, or None when there was no check to remove."""
     dataset = workbench.load_dataset(dataset_id)
+    workbench.verify_dataset_revision(dataset, expected_revision)
     if "check" not in dataset:
-        return False
+        return None
     del dataset["check"]
     workbench.write_dataset(dataset)
-    return True
+    return dataset
 
 
 def listed() -> List[dict]:
@@ -357,12 +361,6 @@ def evaluate(results: List[dict], check: dict, stopped: Optional[str] = None) ->
 
 def _pct(value: Optional[float]) -> str:
     return "n/a" if value is None else "%.1f%%" % (100 * value)
-
-
-def spend_revision(dataset: dict) -> str:
-    """Hash the loaded snapshot, retaining row order and ordered question keys."""
-    data = json.dumps(dataset, separators=(",", ":")).encode()
-    return hashlib.sha256(data).hexdigest()
 
 
 def load(dataset_id: str, *, preview_revision: Any = None) -> tuple:

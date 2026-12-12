@@ -94,6 +94,7 @@ async function saveDataset() {
       b.savedText = b.rowsText;
       b.labelsDirty = false;
       d.id = dataset.id;
+      d.revision = dataset.revision;
       d.name = dataset.name;
       // Match the file: a dataset saved without questions offers none, as when it is loaded.
       d.questions = questions && Object.keys(questions).length ? questions : null;
@@ -114,10 +115,18 @@ async function saveDataset() {
 export async function loadDataset(id) {
   const b = W.bulk;
   try {
-    const { dataset } = await api("/api/workbench/datasets/load", { id });
+    const { dataset, summary } = await api("/api/workbench/datasets/load", { id });
+    const changed = b.datasets.find((x) => x.id === id)?.revision !== summary.revision;
+    if (changed && !confirmReviewDiscard(id)) return;
     if (!replaceRows(rowsText(dataset.rows), `“${dataset.name || id}”`)) return;
+    if (changed) {
+      delete b.checkRuns[id];
+      delete b.agreeRuns[id];
+    }
+    b.datasets = b.datasets.map((x) => (x.id === id ? summary : x));
     b.dataset = {
       id,
+      revision: summary.revision,
       name: dataset.name || id,
       notes: dataset.notes || "",
       withQuestions: !!dataset.questions,
@@ -132,6 +141,30 @@ export async function loadDataset(id) {
   } catch (e) {
     handleError(e);
   }
+}
+
+// Review, agreement and traffic labels can update a loaded dataset. Reattach only the
+// snapshot that supplied the new rows, and leave edits made during the read alone.
+export async function refreshLabeledRows(id) {
+  const b = W.bulk;
+  const source = b.dataset;
+  source.id = null;
+  b.testScore = null;
+  if (!bulkUnsaved()) {
+    const { dataset, summary } = await api("/api/workbench/datasets/load", { id });
+    if (b.dataset !== source || source.id !== null) return;
+    if (!bulkUnsaved()) {
+      b.rowsText = b.savedText = rowsText(dataset.rows);
+      source.id = id;
+      source.revision = summary.revision;
+      source.questions = dataset.questions || null;
+      return;
+    }
+  }
+  toast(
+    "Your unsaved rows are still in the editor. Saving under the same name will ask before replacing the updated dataset.",
+    "error",
+  );
 }
 
 async function loadDatasetCopy(id) {
@@ -183,7 +216,7 @@ async function loadDatasetCopy(id) {
   }
 }
 
-async function deleteDataset(id) {
+async function deleteDataset(id, revision) {
   const b = W.bulk;
   if (!confirmReviewDiscard(id)) return;
   if (
@@ -193,7 +226,7 @@ async function deleteDataset(id) {
   )
     return;
   try {
-    await api("/api/workbench/datasets/delete", { id });
+    await api("/api/workbench/datasets/delete", { id, expected_revision: revision ?? null });
     if (b.dataset.id === id) b.dataset.id = null;
     b.datasets = (await api("/api/workbench/datasets")).datasets;
     render();
@@ -364,7 +397,7 @@ export function renderDatasets() {
                     {
                       class: "btn sm ghost danger",
                       "aria-label": `Delete ${x.id}`,
-                      onclick: () => deleteDataset(x.id),
+                      onclick: () => deleteDataset(x.id, x.revision),
                     },
                     icon("trash"),
                   ),

@@ -139,6 +139,7 @@ def score(
         raise WorkbenchError(str(err)) from err
     test = dataset.get("test") if isinstance(dataset.get("test"), dict) else {}
     earlier = [look for look in (test.get("looks") or []) if isinstance(look, dict)]
+    previous_revision = workbench.dataset_revision(dataset)
     look: Dict[str, Any] = {
         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "gates": rep["gates"],
@@ -172,5 +173,11 @@ def score(
     out["questions"] = [
         {k: q[k] for k in ("qid", "accuracy", "accuracy_low", "accuracy_high")} for q in rep["questions"]
     ]
-    out.update(look=len(earlier) + 1, earlier=earlier[-10:], rows=expected)
+    out.update(
+        look=len(earlier) + 1,
+        earlier=earlier[-10:],
+        rows=expected,
+        previous_revision=previous_revision,
+        revision=workbench.dataset_revision(dataset),
+    )
     return out

@@ -259,6 +259,7 @@ test("canceling the shared discard guard keeps guideline drafts and makes no sav
     `${body("replaceQueue")}; ${body("confirmReviewDiscard")}; ${body("bulkPanel")};
     const confirmDriftDiscard = () => true;
     const confirmAgreementDiscard = () => true;
+    const advanceDatasetRevision = () => {};
     const handleError = () => {};
     const toast = () => {};
     const render = () => {};
