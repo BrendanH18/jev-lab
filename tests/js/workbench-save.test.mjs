@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { testFormSnapshot } from "../../static/js/workbench-state.js";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const setBuildBaseline = workbenchSource.match(/function setBuildBaseline\(context\) \{[\s\S]*?\n\}/)[0];
-const testFormSnapshot = workbenchSource.match(/function testFormSnapshot\([\s\S]*?\n\}/)[0];
-const handler = `${testFormSnapshot}\n${workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0]}`;
+const handler = workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
+
+test("restoring bounds or clearing an optional check leaves only real edits to discard", () => {
+  const form = { saveName: "Refund", saveNotes: "", expect: { refund: { min: 0.2, max: 0.8 } } };
+  const saved = testFormSnapshot(form);
+  form.expect = { refund: { max: 0.8, min: 0.2 }, urgent: {} };
+  assert.equal(testFormSnapshot(form), saved);
+  form.expect.refund.min = 0.3;
+  assert.notEqual(testFormSnapshot(form), saved);
+  const repair = (text) => testFormSnapshot({ ...form, expectRepair: { text } });
+  assert.notEqual(repair("{"), repair("{ "));
+});
 
 test("a name collision retains the editor and a renamed retry saves the current expectations", async () => {
   // Exercise the page's real submit handler without booting the DOM or making model calls.
@@ -31,6 +42,7 @@ test("a name collision retains the editor and a renamed retry saves the current 
     return { item: { id: "revised-name" } };
   };
   const saveTest = new Function(
+    "testFormSnapshot",
     "W",
     "api",
     "toQuestions",
@@ -44,6 +56,7 @@ test("a name collision retains the editor and a renamed retry saves the current 
     "buildResultStale",
     `let buildRawText = null, buildBaseline = null; ${setBuildBaseline}; ${handler}; return saveTest;`,
   )(
+    testFormSnapshot,
     state,
     api,
     () => questions,
@@ -84,6 +97,7 @@ test("correcting legacy expectations explicitly updates the same test without Bu
   };
   const requests = [];
   const saveTest = new Function(
+    "testFormSnapshot",
     "W",
     "api",
     `let buildRawText = null;
@@ -97,7 +111,7 @@ test("correcting legacy expectations explicitly updates the same test without Bu
     const setBuildBaseline = () => {};
     const handleTestError = (error) => { throw error; };
     ${handler}; return saveTest;`,
-  )(W, async (path, body) => {
+  )(testFormSnapshot, W, async (path, body) => {
     assert.equal(path, "/api/workbench/items");
     if (!body) return { items: [] };
     requests.push(body);
@@ -155,6 +169,7 @@ async function pendingSave({ switched = false } = {}) {
         })
       : Promise.resolve({ items: [] });
   const harness = new Function(
+    "testFormSnapshot",
     "W",
     "api",
     "toQuestions",
@@ -169,6 +184,7 @@ async function pendingSave({ switched = false } = {}) {
     `let buildRawText = null, buildBaseline = null; ${setBuildBaseline}; ${handler};
     return { saveTest, baseline: () => buildBaseline };`,
   )(
+    testFormSnapshot,
     W,
     api,
     () => ({ q: { type: "noul", instructions: "Urgent?" } }),

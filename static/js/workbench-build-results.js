@@ -9,10 +9,9 @@ import {
   parseState,
   questionEditorError,
   setBuildBaseline,
-  testFormSnapshot,
   toQuestions,
 } from "./workbench-build.js";
-import { W } from "./workbench-state.js";
+import { testFormSnapshot, W } from "./workbench-state.js";
 import { handleTestError, render } from "./workbench.js";
 
 function defaultExpect(answer) {
@@ -418,7 +417,7 @@ async function saveTest() {
           ),
         );
     // Capture before awaiting the save. Edits made while it is in flight are still unsaved.
-    const submittedForm = testFormSnapshot(repair ? expect : W.expect);
+    const submittedForm = testFormSnapshot(W, repair ? expect : W.expect);
     W.testSave = api("/api/workbench/items", {
       id: W.editingId || undefined,
       expected_revision: W.editingId ? (W.editingRevision ?? null) : undefined,
