@@ -130,9 +130,7 @@ export function testBody(rep) {
   const looks = b.datasets.find((x) => x.id === b.dataset.id).test.looks;
   const gates = activeGates();
   const s =
-    b.testScore?.report.revision === b.dataset.revision && b.testScore.key === testPolicyKey()
-      ? b.testScore.report
-      : null;
+    b.testScore?.revision === b.dataset.revision && b.testScore.key === testPolicyKey() ? b.testScore.report : null;
   return [
     title,
     h(
@@ -194,7 +192,7 @@ async function scoreTest() {
     });
     advanceDatasetRevision(report.previous_revision, report.revision);
     if (b.dataset === dataset && b.result === result && dataset.revision === report.revision)
-      b.testScore = { key, report };
+      b.testScore = { key, report, revision: report.revision };
     b.datasets = (await api("/api/workbench/datasets")).datasets;
   } catch (e) {
     handleError(e);

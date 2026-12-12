@@ -60,9 +60,13 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
 
     await page.locator("#bulk-run").click();
     await page.getByRole("button", { name: "Score this gate on 2 test rows · look 1" }).click();
-    await expect(page.getByRole("columnheader", { name: "accuracy on every test row" })).toBeVisible();
+    const report = page.getByRole("columnheader", { name: "accuracy on every test row" });
+    await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save check to support-labels-copy" })).toBeVisible();
+    await page.getByRole("button", { name: "Save check to support-labels-copy" }).click();
+    await expect(copy.getByRole("button", { name: "Remove check" })).toBeVisible();
+    await expect(report).toBeVisible();
+    await expect(copy.getByText(/· 1 look$/)).toBeVisible();
     expect(calls.map((state) => state.text).sort()).toEqual(inputs.sort());
     expect(calls.every((state) => Object.keys(state).length === 1)).toBe(true);
     expect(errors).toEqual([]);
