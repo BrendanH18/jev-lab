@@ -16,7 +16,7 @@ import {
   trapFocus,
   writeTheme,
 } from "./chrome.js";
-import { handoffFromTrace, writeHandoff } from "./handoff.js";
+import { HANDOFF_HASH, handoffFromTrace, writeHandoff } from "./handoff.js";
 
 const TOKEN = document.querySelector('meta[name="jev-csrf"]')?.content || "";
 let status = { configured: false };
@@ -398,12 +398,14 @@ function highlight(json) {
 
 // Put the inspected request in the Workbench's Build tab, in a new tab so the demo keeps its place.
 async function openInWorkbench() {
+  let id;
   try {
-    writeHandoff(localStorage, await handoffFromTrace(drawer.current, drawer.source, drawer.uploads));
+    id = writeHandoff(localStorage, await handoffFromTrace(drawer.current, drawer.source, drawer.uploads));
   } catch (e) {
     return toast(e.message, "error");
   }
-  if (!window.open("/workbench#build", "_blank")) location.href = "/workbench#build";
+  const url = `/workbench${HANDOFF_HASH}${id}`;
+  if (!window.open(url, "_blank")) location.href = url;
 }
 
 let drawer;

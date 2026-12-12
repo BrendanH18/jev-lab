@@ -1,5 +1,5 @@
 // Build answers, question check and export output, and saving a test.
-import { $, answerCard, api, copyText, h, handleError, icon, pct, photoView, statusBadge, toast } from "./common.js";
+import { $, answerCard, api, copyText, h, icon, pct, photoView, statusBadge, toast } from "./common.js";
 import { buildRawText } from "./workbench-build-editor.js";
 import { imageFor } from "./build-box-image.js";
 import { imagesPayload } from "./workbench-build-inputs.js";
@@ -12,7 +12,7 @@ import {
   toQuestions,
 } from "./workbench-build.js";
 import { W } from "./workbench-state.js";
-import { render } from "./workbench.js";
+import { handleTestError, render } from "./workbench.js";
 
 function defaultExpect(answer) {
   if (answer.type === "choice") return { choice: answer.choice };
@@ -418,6 +418,7 @@ async function saveTest() {
         );
     W.testSave = api("/api/workbench/items", {
       id: W.editingId || undefined,
+      expected_revision: W.editingId ? (W.editingRevision ?? null) : undefined,
       name: W.saveName,
       notes: W.saveNotes,
       state: parseState(W.stateText),
@@ -428,6 +429,7 @@ async function saveTest() {
       W.testCatalogRevision += 1;
       if (W.buildDocument === submittedDocument) {
         W.editingId = item.id;
+        W.editingRevision = item.revision;
         if (!repair || (W.expectRepair === repair && repair.text === repairText)) {
           W.saveOpen = false;
           if (repair) {
@@ -446,7 +448,7 @@ async function saveTest() {
     });
     await W.testSave;
   } catch (e) {
-    handleError(e);
+    await handleTestError(e, "save");
   } finally {
     W.testSave = null;
   }

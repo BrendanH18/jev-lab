@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import { HANDOFF_KEY, HANDOFF_TTL_MS, handoffFromTrace, readHandoff, writeHandoff } from "../../static/js/handoff.js";
+import { HANDOFF_TTL_MS, handoffFromTrace, readHandoff, writeHandoff } from "../../static/js/handoff.js";
 
 class Storage {
   constructor(limit = Infinity) {
     this.map = new Map();
     this.limit = limit;
+  }
+  get length() {
+    return this.map.size;
+  }
+  key(i) {
+    return [...this.map.keys()][i] ?? null;
   }
   getItem(k) {
     return this.map.has(k) ? this.map.get(k) : null;
@@ -50,6 +56,9 @@ test("a request with a sample picture and an uploaded one keeps both, by referen
   assert.deepEqual(h.state, trace.request.state);
   assert.deepEqual(h.questions, QUESTIONS);
   assert.equal("answers" in h || "response" in h, false, "answers never travel");
+  const storage = new Storage();
+  const id = writeHandoff(storage, h);
+  assert.deepEqual(readHandoff(storage, id, 1000).images, h.images);
 });
 
 test("an uploaded picture the page no longer holds is refused, not dropped", async () => {
@@ -69,19 +78,39 @@ test("a trace without questions cannot be opened", async () => {
   await assert.rejects(handoffFromTrace({}, "Shield"), /no questions/);
 });
 
-test("a handoff is read once, then gone", async () => {
+test("handoffs can be read out of order, once each, only by their own IDs", async () => {
   const storage = new Storage();
   const h = await handoffFromTrace({ request: { questions: QUESTIONS, state: "text state" } }, "Shield", [], 5000);
-  writeHandoff(storage, h);
-  assert.deepEqual(readHandoff(storage, 6000), {
+  const first = writeHandoff(storage, h);
+  const second = writeHandoff(storage, { ...h, state: "another request" });
+  assert.notEqual(first, second);
+  assert.equal(readHandoff(storage, null, 6000), null);
+  assert.equal(readHandoff(storage, "missing", 6000), null);
+  assert.equal(readHandoff(storage, second, 6000).state, "another request");
+  assert.equal(readHandoff(storage, second, 6000), null);
+  assert.deepEqual(readHandoff(storage, first, 6000), {
     source: "Shield",
     model: null,
     state: "text state",
     questions: QUESTIONS,
     images: {},
   });
-  assert.equal(storage.getItem(HANDOFF_KEY), null);
-  assert.equal(readHandoff(storage, 6000), null);
+  assert.equal(storage.length, 0);
+  assert.equal(readHandoff(storage, first, 6000), null);
+});
+
+test("writes and ordinary visits prune abandoned handoffs without touching other storage", async () => {
+  const storage = new Storage();
+  storage.setItem("jev:theme", "dark");
+  const h = await handoffFromTrace({ request: { questions: QUESTIONS, state: "x" } }, "Find", [], 5000);
+  writeHandoff(storage, h);
+  writeHandoff(storage, h);
+  const later = h.at + HANDOFF_TTL_MS + 1;
+  writeHandoff(storage, { ...h, at: later });
+  assert.equal(storage.length, 2);
+  readHandoff(storage, null, later + HANDOFF_TTL_MS + 1);
+  assert.equal(storage.length, 1);
+  assert.equal(storage.getItem("jev:theme"), "dark");
 });
 
 test("a stale, future, malformed, or foreign handoff is ignored and removed", async () => {
@@ -96,17 +125,14 @@ test("a stale, future, malformed, or foreign handoff is ignored and removed", as
   ];
   for (const [text, now] of cases) {
     const storage = new Storage();
-    storage.setItem(HANDOFF_KEY, text);
-    assert.equal(readHandoff(storage, now), null, text);
-    assert.equal(storage.getItem(HANDOFF_KEY), null);
+    const id = writeHandoff(storage, h);
+    storage.setItem(storage.key(0), text);
+    assert.equal(readHandoff(storage, id, now), null, text);
+    assert.equal(storage.length, 0);
   }
-  assert.notEqual(
-    readHandoff(
-      Object.assign(new Storage(), { map: new Map([[HANDOFF_KEY, JSON.stringify(h)]]) }),
-      10_000 + HANDOFF_TTL_MS,
-    ),
-    null,
-  );
+  const storage = new Storage();
+  const id = writeHandoff(storage, h);
+  assert.notEqual(readHandoff(storage, id, 10_000 + HANDOFF_TTL_MS), null);
 });
 
 test("a request too large for the browser's storage says so", async () => {
@@ -121,5 +147,5 @@ test("storage the browser refuses to read means no handoff", () => {
     },
     removeItem() {},
   };
-  assert.equal(readHandoff(broken), null);
+  assert.equal(readHandoff(broken, "missing"), null);
 });

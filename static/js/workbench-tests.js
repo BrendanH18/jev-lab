@@ -1,5 +1,5 @@
 // Tests tab: saved requests, current-page selection, and results from user-triggered live runs.
-import { $, api, callStats, copyText, h, handleError, icon, inspect, ms, statusBadge, toast, usd } from "./common.js";
+import { $, api, callStats, copyText, h, icon, inspect, ms, statusBadge, toast, usd } from "./common.js";
 import { downloadText } from "./palette.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import {
@@ -23,7 +23,7 @@ import {
   firstVisibleSuiteIds,
 } from "./test-selection.js";
 import { W } from "./workbench-state.js";
-import { render } from "./workbench.js";
+import { handleTestError, render } from "./workbench.js";
 import {
   testFilterDefaults,
   testView,
@@ -941,7 +941,7 @@ export function renderTests() {
                       class: "btn sm ghost danger",
                       disabled: busy,
                       "aria-label": `Delete test ${it.name || it.id}`,
-                      onclick: () => deleteTest(it.id),
+                      onclick: () => deleteTest(it),
                     },
                     icon("trash"),
                   ),
@@ -1012,7 +1012,7 @@ async function runTests(ids = null, fromSelection = false, opener = null) {
     const batch = await api("/api/workbench/items/run", { ...body, preview_revision: revision });
     W.runResults = mergeTestResults(W.runResults, batch, W.items, requestedItems);
   } catch (e) {
-    handleError(e);
+    await handleTestError(e, "run");
   } finally {
     const active = doc?.activeElement;
     const focusId = active?.closest("#view") ? active.id : active === doc?.body ? restoreId : null;
@@ -1028,19 +1028,19 @@ async function runTests(ids = null, fromSelection = false, opener = null) {
   }
 }
 
-async function deleteTest(id) {
+async function deleteTest({ id, revision }) {
   if (testView.busy || !confirm(`Delete test “${id}”?`)) return;
   testView.busy = true;
   render();
   try {
-    await api("/api/workbench/items/delete", { id });
+    await api("/api/workbench/items/delete", { id, expected_revision: revision ?? null });
     // Clean up immediately even if the subsequent list refresh fails.
     W.items = W.items.filter((item) => item.id !== id);
     reconcileTests();
     W.items = (await api("/api/workbench/items")).items;
     reconcileTests();
   } catch (e) {
-    handleError(e);
+    await handleTestError(e, "delete");
   } finally {
     testView.busy = false;
     render();

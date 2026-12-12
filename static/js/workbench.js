@@ -3,7 +3,7 @@
 // from here. Modules only declare functions and constants at load time, so their import cycles are safe.
 import { searchCommands } from "./chrome.js";
 import { $, api, copyText, debounce, h, handleError, initChrome, mount, toast } from "./common.js";
-import { readHandoff } from "./handoff.js";
+import { HANDOFF_HASH, readHandoff } from "./handoff.js";
 import { downloadText, installPalette, registerCommands } from "./palette.js";
 import {
   renderWorkbenchGuide,
@@ -139,10 +139,11 @@ async function boot() {
   });
   registerCommands("workbench", pageCommands);
   const first = W.examples[0];
+  const handoffId = location.hash.startsWith(HANDOFF_HASH) ? location.hash.slice(HANDOFF_HASH.length) : null;
+  if (handoffId !== null) history.replaceState(null, "", "#build");
   let handed = null;
   try {
-    // A shared tool opens independently of a pending demo handoff in another tab.
-    if (!location.hash.startsWith(TOOL_HASH)) handed = readHandoff(localStorage);
+    handed = readHandoff(localStorage, handoffId);
   } catch {
     /* site data blocked: reading localStorage itself throws */
   }
@@ -152,6 +153,9 @@ async function boot() {
       handoff: { source: handed.source, model: handed.model },
     });
     return;
+  }
+  if (handoffId !== null) {
+    toast("Could not load the demo request. Showing an example. Open the request again from the demo.", "error");
   }
   loadInto(first.state, first.questions, { expect: first.expect, example: first.id, images: first.images });
   applyWorkbenchHash();
@@ -396,6 +400,34 @@ function renderTabs() {
     ),
   );
   if (focusedTab) $(`#${focusedTab}`)?.focus();
+}
+
+// Refresh only the catalog on a conflict. Build keeps the draft and the revision the user actually opened.
+export async function handleTestError(error, action) {
+  if (error.reason !== "saved_test_changed") return handleError(error);
+  const previous = W.items;
+  let items;
+  try {
+    items = (await api("/api/workbench/items")).items;
+  } catch {
+    const advice = action === "save" ? "Copy your edits before reloading Workbench." : "Reload Workbench to try again.";
+    toast(`A saved test changed or was deleted. Could not refresh Tests. ${advice}`, "error");
+    return;
+  }
+  if (W.items === previous) {
+    W.items = items;
+    // Run and Delete already render in finally. Replacing the controls here would lose the focused filter.
+    if (action === "save" || action === "open") {
+      if (W.tab === "tests") render();
+      else renderTabs();
+    }
+  }
+  toast(
+    action === "save"
+      ? "A saved test changed or was deleted. Your edits are still here. Copy them before reopening the test from Tests."
+      : error.message,
+    "error",
+  );
 }
 
 function renderDeferredPanel(tab, panel) {

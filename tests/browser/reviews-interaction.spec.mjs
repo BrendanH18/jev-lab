@@ -33,6 +33,76 @@ test.afterAll(async () => {
   await app?.close();
 });
 
+async function inspectReview(page, text) {
+  await page.goto(`${app.base}/reviews`);
+  await page.getByRole("textbox", { name: "Review", exact: true }).fill(text);
+  await page.getByRole("button", { name: "Triage review" }).click();
+  await page.getByRole("button", { name: "Inspect JSON" }).click();
+  return page.getByRole("button", { name: "Open in Workbench" });
+}
+
+test("overlapping Workbench handoffs stay with their own tabs", async ({ page, context }) => {
+  async function openReview(text) {
+    const open = await inspectReview(page, text);
+    const popup = page.waitForEvent("popup");
+    await open.click();
+    return popup;
+  }
+  const editor = (tab) => tab.getByRole("textbox", { name: "Request state" });
+  const first = "My cappuccino was cold.";
+  const second = "Thanks for the warm welcome!";
+
+  // Hold the first popup before it can read storage. An ordinary visit and another handoff finish first.
+  let release;
+  const resume = new Promise((resolve) => {
+    release = resolve;
+  });
+  await context.route(
+    "**/js/workbench.js",
+    async (route) => {
+      await resume;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const loading = context.waitForEvent("request", (request) => request.url().endsWith("/js/workbench.js"));
+  const slow = await openReview(first);
+  const ordinary = await context.newPage();
+  let link;
+  try {
+    await loading;
+    link = slow.url();
+    await ordinary.goto(`${app.base}/workbench#build`);
+    await expect(editor(ordinary)).toBeVisible();
+    const fast = await openReview(second);
+    expect(JSON.parse(await editor(fast).inputValue()).review.text).toBe(second);
+    await expect(fast).toHaveURL(`${app.base}/workbench#build`);
+    await expect(ordinary.getByText("Opened from Reviews", { exact: true })).toHaveCount(0);
+  } finally {
+    release();
+  }
+  expect(JSON.parse(await editor(slow).inputValue()).review.text).toBe(first);
+  await expect(slow).toHaveURL(`${app.base}/workbench#build`);
+
+  // Only an opaque ID travels in the link. Reusing it warns that the example is not the demo request.
+  expect(link.slice(app.base.length)).toMatch(/^\/workbench#handoff\/[a-f0-9-]{36}$/);
+  await page.goto(link);
+  await expect(page.getByRole("alert")).toContainText("Could not load the demo request");
+  await expect(page).toHaveURL(`${app.base}/workbench#build`);
+});
+
+test("a blocked Workbench popup opens the inspected request in the demo tab", async ({ page }) => {
+  const text = "The oat latte was excellent.";
+  const open = await inspectReview(page, text);
+  await page.evaluate(() => {
+    window.open = () => null;
+  });
+  await open.click();
+  await expect(page).toHaveURL(`${app.base}/workbench#build`);
+  const editor = page.getByRole("textbox", { name: "Request state" });
+  expect(JSON.parse(await editor.inputValue()).review.text).toBe(text);
+});
+
 for (const width of [390, 1280]) {
   test(`Reviews keeps a draft edited during triage at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });

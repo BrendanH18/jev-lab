@@ -24,6 +24,7 @@ export const W = {
   saveName: "",
   saveNotes: "",
   editingId: null,
+  editingRevision: null, // The version opened or saved in Build, independent of Tests catalog refreshes.
   bulk: {
     rowsText: "",
     result: null,

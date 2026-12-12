@@ -305,6 +305,7 @@ export function loadInto(
     name = "",
     notes = "",
     id = null,
+    revision = null,
     example = null,
     images = {},
     handoff = null,
@@ -323,6 +324,7 @@ export function loadInto(
   W.saveName = name;
   W.saveNotes = notes;
   W.editingId = id;
+  W.editingRevision = revision;
   W.loadedExample = example;
   W.handoff = handoff;
   W.result = null;

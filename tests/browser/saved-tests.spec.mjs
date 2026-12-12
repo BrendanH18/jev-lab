@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
 import { startBrowserApp } from "./app.mjs";
 
 const fixtures = [
@@ -11,15 +12,19 @@ const fixtures = [
 }));
 
 let app;
+let modelCalls = 0;
 test.beforeAll(async () => {
-  app = await startBrowserApp(() => [
-    200,
-    {
-      model: "jev-1.14.0",
-      answers: { refund: { type: "noul", noul: 0.8 } },
-      usage: { input_tokens: 100, output_tokens: 1 },
-    },
-  ]);
+  app = await startBrowserApp(() => {
+    modelCalls++;
+    return [
+      200,
+      {
+        model: "jev-1.14.0",
+        answers: { refund: { type: "noul", noul: 0.8 } },
+        usage: { input_tokens: 100, output_tokens: 1 },
+      },
+    ];
+  });
 });
 test.afterAll(async () => {
   await app?.close();
@@ -115,6 +120,93 @@ test("reopening a test discards unsaved expectation edits and uses its saved exp
   await expect(minimum).toHaveValue("0.73");
 });
 
+async function shareTests(page, items) {
+  await page.unroute("**/api/workbench/items");
+  const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+  for (const data of items) {
+    await expect(
+      await page.request.post(`${app.base}/api/workbench/items`, { headers: { "X-Jev-Token": token }, data }),
+    ).toBeOK();
+  }
+  await page.reload();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  return other;
+}
+
+const button = (tab, name) => tab.getByRole("button", { name, exact: true });
+const save = (tab) => button(tab, "Save to data/workbench/");
+const minimum = (tab) => tab.getByPlaceholder("min", { exact: true });
+
+async function editTest(tab, name) {
+  await button(tab, `Open ${name} in Build`).click();
+  await button(tab, "Run").click();
+  await button(tab, "Save as test").click();
+}
+
+test("a stale Tests tab keeps draft expectations until the newer test is reopened", async ({ page }) => {
+  const other = await shareTests(page, [{ ...fixtures[1], id: "shared", name: "Shared" }]);
+  await editTest(page, "Shared");
+  await minimum(page).fill("0.11");
+  await editTest(other, "Shared");
+  await other.getByPlaceholder(/^Test name/).fill("Updated");
+  await minimum(other).fill("0.93");
+  await save(other).click();
+  await expect(save(other)).toHaveCount(0);
+
+  await save(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: /changed or was deleted/i })).toBeVisible();
+  await expect(minimum(page)).toHaveValue("0.11");
+  // The catalog can refresh while the editor still holds the original version.
+  await page.getByRole("tab", { name: /^Tests/ }).click();
+  await expect(button(page, "Open Updated in Build")).toBeVisible();
+  await page.getByRole("tab", { name: "Build", exact: true }).click();
+  const retry = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/workbench/items"));
+  await save(page).click();
+  expect((await retry).status()).toBe(400);
+  await page.getByRole("tab", { name: /^Tests/ }).click();
+  await editTest(page, "Updated");
+  await expect(minimum(page)).toHaveValue("0.93");
+});
+
+test("a stale Tests tab cannot run a partial selection, delete a newer test or open mismatched pictures", async ({
+  page,
+}) => {
+  const other = await shareTests(page, [{ ...fixtures[0], state: "Inspect photo-1" }, fixtures[1]]);
+  for (const name of ["Alpha", "Beta"]) await page.getByRole("checkbox", { name: `Select test ${name}` }).check();
+  other.once("dialog", (dialog) => dialog.accept());
+  await button(other, "Delete test Beta").click();
+  await expect(button(other, "Delete test Beta")).toHaveCount(0);
+  const before = modelCalls;
+  await button(page, "Run selected (2)").click();
+  await expect(page.getByRole("alert").filter({ hasText: /changed or was deleted/i })).toBeVisible();
+  await expect(button(page, "Run selected (1)")).toBeEnabled();
+  expect(modelCalls).toBe(before);
+  await button(page, "Run selected (1)").click();
+  const passed = page.getByText(/^1 passed · 0 failed · 0 errors · \d+ not run$/);
+  await expect(passed).toBeVisible();
+  expect(modelCalls).toBe(before + 1);
+
+  await editTest(other, "Alpha");
+  await other.getByPlaceholder(/^Test name/).fill("Renamed");
+  await save(other).click();
+  await expect(save(other)).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Delete test Alpha").click();
+  await expect(button(page, "Open Renamed in Build")).toBeVisible();
+  await expect(passed).toHaveCount(0);
+
+  await button(other, "Save as test").click();
+  await other.getByPlaceholder(/^Test name/).fill("Latest");
+  await save(other).click();
+  await expect(save(other)).toHaveCount(0);
+  const images = page.waitForResponse("**/api/workbench/items/images");
+  await button(page, "Open Renamed in Build").click();
+  expect((await images).status()).toBe(400);
+  await expect(button(page, "Open Latest in Build")).toBeVisible();
+  await expect(page).toHaveURL(`${app.base}/workbench#tests`);
+});
+
 test("a legacy empty expectation stays unchecked in the catalog and when reopened in Build", async ({ page }) => {
   await page.unroute("**/api/workbench/items");
   const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
@@ -143,23 +235,18 @@ test("Build repairs malformed saved expectations without running the model", asy
     id: "legacy-repair",
     name: "Legacy repair",
     expect: { refund: { minimum: 0.6 } },
-    expectation_repair: {
-      error: "Question 'refund' has an invalid expectation: 'minimum' is not a supported noul check",
-      text: '{"refund":{"minimum":0.6}}',
-    },
   };
   let runCalls = 0;
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/workbench/run") runCalls++;
   });
-  let updated = false;
-  await page.route("**/api/workbench/items", (route) =>
-    route.request().method() === "GET" && !updated ? route.fulfill({ json: { items: [malformed] } }) : route.continue(),
-  );
+  await page.unroute("**/api/workbench/items");
+  await mkdir(app.workbenchDir, { recursive: true });
+  await writeFile(`${app.workbenchDir}/legacy-repair.json`, JSON.stringify(malformed));
   await page.route("**/api/workbench/estimate", (route) =>
     route.fulfill({ json: { calls: 0, usd: 0, fits: true, preview_revision: "saved-tests-revision" } }),
   );
-  const error = malformed.expectation_repair.error;
+  const error = "Question 'refund' has an invalid expectation: 'minimum' is not a supported noul check";
   let delayed = null;
   await page.route("**/api/workbench/items/run", async (route) => {
     if (delayed) await delayed;
@@ -197,10 +284,9 @@ test("Build repairs malformed saved expectations without running the model", asy
   await page.getByRole("button", { name: "Repair expectations", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Saved expectations JSON" });
   await expect(editor).toBeFocused();
-  await expect(editor).toHaveValue(malformed.expectation_repair.text);
-  await expect(page.getByText(malformed.expectation_repair.error, { exact: true })).toBeVisible();
+  await expect(editor).toHaveValue(JSON.stringify(malformed.expect, null, 2));
+  await expect(page.getByText(error, { exact: true })).toBeVisible();
   await editor.fill('{"refund":{"min":0.6}}');
-  updated = true;
   const response = page.waitForResponse(
     (result) => result.request().method() === "POST" && result.url().endsWith("/api/workbench/items"),
   );

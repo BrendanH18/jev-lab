@@ -38,7 +38,7 @@ test("a name collision retains the editor and a renamed retry saves the current 
     "imagesPayload",
     "toast",
     "render",
-    "handleError",
+    "handleTestError",
     "questionEditorError",
     "buildContext",
     "buildResultStale",
@@ -77,6 +77,7 @@ test("correcting legacy expectations explicitly updates the same test without Bu
     stateText: "Synthetic draft",
     saveName: "Legacy",
     editingId: "legacy",
+    editingRevision: "original",
     saveOpen: true,
     testCatalogRevision: 0,
     expect: {},
@@ -95,18 +96,20 @@ test("correcting legacy expectations explicitly updates the same test without Bu
     const toast = () => {};
     const render = () => {};
     const setBuildBaseline = () => {};
-    const handleError = (error) => { throw error; };
+    const handleTestError = (error) => { throw error; };
     ${handler}; return saveTest;`,
   )(W, async (path, body) => {
     assert.equal(path, "/api/workbench/items");
     if (!body) return { items: [] };
     requests.push(body);
-    return { item: { id: W.editingId } };
+    return { item: { id: W.editingId, revision: "repaired" } };
   });
 
   await saveTest();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].id, "legacy");
+  assert.equal(requests[0].expected_revision, "original");
+  assert.equal(W.editingRevision, "repaired");
   assert.deepEqual(requests[0].expect, { urgent: { min: 0.6 } });
   assert.equal(W.expectRepair, null);
   assert.deepEqual(W.expect, requests[0].expect);
@@ -161,7 +164,7 @@ async function pendingSave({ switched = false } = {}) {
     "imagesPayload",
     "toast",
     "render",
-    "handleError",
+    "handleTestError",
     "questionEditorError",
     "buildContext",
     "buildResultStale",

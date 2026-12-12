@@ -316,6 +316,11 @@ it would overwrite newer question or expectation edits.
 
 ## Saved tests
 
+Bind Build updates, picture loads, deletions, spend previews and runs to the saved versions the
+user saw. Hash each item before adapting legacy expectations for display. Compare and write under
+the saved-test lock. A catalog refresh must never advance the open editor's version. Reject an
+entire batch if any selected test changed or disappeared. Keep revisions out of saved files.
+
 Saved-test selections and results are session-only. Filters never change selection or the scope
 of Run all. Every paid run and its spend preview use the same explicit nonempty IDs. An empty list
 must never reach the API, whose legacy semantics mean all tests. Guard duplicate runs and changed
