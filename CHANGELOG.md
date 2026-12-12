@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Workbench and exported Python gates recognize JSON rows that start with a UTF-8 byte order mark.
+  This keeps human labels and test flags out of model inputs. Re-export existing Python gates to
+  pick up the fix.
+- Bulk keeps label corrections if you cancel the spend prompt or edit a label during a rerun.
+  A change during the preview stops the run before it spends anything.
+- Workbench checks the saved dataset before creating, scoring or removing a test split. A stale
+  tab can no longer erase a newer split or record a score against it. A late score stays with
+  the dataset and run it measured.
 - Workbench now keeps each **Open in Workbench** request with its own tab, even when tabs load
   out of order. An older tab can no longer overwrite or delete a newer saved test, reopen it with
   mismatched pictures or run a changed selection. If a save conflicts, your edits stay in Build.

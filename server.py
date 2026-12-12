@@ -1104,11 +1104,12 @@ def api_wb_drift_session_import(body):
 
 def api_wb_test_lock(body):
     share = body.get("share", testsplit.DEFAULT_SHARE)
-    return {"dataset": workbench.dataset_summary(testsplit.lock(str(body.get("id", "")), share))}
+    dataset = testsplit.lock(str(body.get("id", "")), share, expected_revision=_expected_revision(body))
+    return {"dataset": workbench.dataset_summary(dataset)}
 
 
 def api_wb_test_remove(body):
-    return {"removed": testsplit.remove(str(body.get("id", "")))}
+    return {"removed": testsplit.remove(str(body.get("id", "")), expected_revision=_expected_revision(body))}
 
 
 def api_wb_test_score(body):
@@ -1119,6 +1120,7 @@ def api_wb_test_score(body):
         str(body.get("signal") or "confidence"),
         body.get("rules"),
         body.get("model"),
+        expected_revision=_expected_revision(body),
     )
 
 

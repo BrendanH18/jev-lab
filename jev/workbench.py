@@ -932,7 +932,8 @@ def parse_rows(text: str) -> List[Any]:
     """
     rows: List[Any] = []
     for line in text.split("\n"):
-        line = line.strip()
+        # A pasted UTF-8 BOM must not turn a labeled object into plain model input.
+        line = line.lstrip().lstrip("\ufeff").strip()
         if not line:
             continue
         if line.startswith("{"):

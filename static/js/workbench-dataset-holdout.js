@@ -24,7 +24,7 @@ export function testControl(x) {
         },
         `test: ${x.test.rows} rows · ${x.test.labeled} labeled (${pct(x.test.share, 1)} of labeled rows) · ${looks} look${looks === 1 ? "" : "s"}`,
       ),
-      h("button", { class: "btn sm ghost", onclick: () => removeTest(x.id) }, "Remove test split"),
+      h("button", { class: "btn sm ghost", onclick: () => removeTest(x) }, "Remove test split"),
     ];
   }
   // The server finds the closest feasible share; whole groups must leave two labeled rows on each side.
@@ -39,27 +39,21 @@ export function testControl(x) {
     ),
   );
   sel.addEventListener("change", () => {
-    if (sel.value) lockTest(x.id, Number(sel.value));
+    if (sel.value) lockTest(x, Number(sel.value));
     sel.value = "";
   });
   return sel;
 }
 
 // The dataset file changed under the rows box: reload it, and drop a run whose rows no longer match the file.
-async function reloadAfterSplit(id) {
+async function reloadAfterSplit(id, editor) {
   const b = W.bulk;
   b.datasets = (await api("/api/workbench/datasets")).datasets;
-  if (b.dataset.id === id) {
-    b.savedText = b.rowsText; // nothing unsaved here: the caller checked, so the reload need not ask
-    b.labelsDirty = false;
-    await loadDataset(id);
-    b.result = null;
-    b.testScore = null;
-  }
+  if (b.dataset === editor && editor.id === id) await loadDataset(id, { afterSplit: editor });
   render();
 }
 
-async function lockTest(id, share) {
+async function lockTest({ id, revision }, share) {
   if (!confirmReviewDiscard(id)) return;
   const b = W.bulk;
   if (b.dataset.id === id && bulkUnsaved())
@@ -73,17 +67,22 @@ async function lockTest(id, share) {
   )
     return;
   try {
-    const { dataset } = await api("/api/workbench/datasets/test/lock", { id, share });
-    await reloadAfterSplit(id);
+    const editor = b.dataset;
+    const { dataset } = await api("/api/workbench/datasets/test/lock", {
+      id,
+      share,
+      expected_revision: revision ?? null,
+    });
+    await reloadAfterSplit(id, editor);
     toast(
-      `${dataset.test.rows} test rows · ${dataset.test.labeled} labeled (${pct(dataset.test.share, 1)} of labeled rows).${b.dataset.id === id ? " Run the rows again to get answers." : ""}`,
+      `${dataset.test.rows} test rows · ${dataset.test.labeled} labeled (${pct(dataset.test.share, 1)} of labeled rows).${b.dataset.revision === dataset.revision ? " Run the rows again to get answers." : ""}`,
     );
   } catch (e) {
     handleError(e);
   }
 }
 
-async function removeTest(id) {
+async function removeTest({ id, revision }) {
   if (!confirmReviewDiscard(id)) return;
   const b = W.bulk;
   if (b.dataset.id === id && bulkUnsaved())
@@ -95,8 +94,9 @@ async function removeTest(id) {
   )
     return;
   try {
-    await api("/api/workbench/datasets/test/remove", { id });
-    await reloadAfterSplit(id);
+    const editor = b.dataset;
+    await api("/api/workbench/datasets/test/remove", { id, expected_revision: revision ?? null });
+    await reloadAfterSplit(id, editor);
   } catch (e) {
     handleError(e);
   }
@@ -108,8 +108,11 @@ const testPolicyKey = () => canon({ gates: activeGates(), signal: W.bulk.policy.
 function testBlocker(tests) {
   const b = W.bulk;
   const d = b.dataset;
-  if (!d.id || !b.datasets.find((x) => x.id === d.id)?.test)
+  const saved = b.datasets.find((x) => x.id === d.id);
+  if (!d.id || !saved?.test)
     return "These rows carry test markers, but no saved dataset with a test split is loaded. Load the dataset to score its test rows.";
+  if (!d.revision || d.revision !== saved.revision)
+    return "The saved dataset or check changed. Select Load to review it before trying again.";
   if (bulkUnsaved() || b.runText !== b.savedText)
     return `Run the rows saved in “${d.name}” unchanged: the score is recorded in that file.`;
   if (tests.some((r) => !r.answers))
@@ -126,7 +129,10 @@ export function testBody(rep) {
   if (blocker) return [title, h("p", { class: "faint", style: { fontSize: "12.5px" } }, blocker)];
   const looks = b.datasets.find((x) => x.id === b.dataset.id).test.looks;
   const gates = activeGates();
-  const s = b.testScore?.key === testPolicyKey() ? b.testScore.report : null; // never beside a gate it did not measure
+  const s =
+    b.testScore?.report.revision === b.dataset.revision && b.testScore.key === testPolicyKey()
+      ? b.testScore.report
+      : null;
   return [
     title,
     h(
@@ -159,7 +165,9 @@ export function testBody(rep) {
 
 async function scoreTest() {
   const b = W.bulk;
-  const tests = b.result.results.filter(isTest);
+  if (b.testBusy) return;
+  const { dataset, result } = b;
+  const tests = result.results.filter(isTest);
   const blocker = testBlocker(tests);
   if (blocker) return toast(blocker, "error");
   const looks = b.datasets.find((x) => x.id === b.dataset.id).test.looks;
@@ -176,15 +184,17 @@ async function scoreTest() {
   updatePolicy();
   try {
     const report = await api("/api/workbench/datasets/test/score", {
-      id: b.dataset.id,
+      id: dataset.id,
+      expected_revision: dataset.revision,
       rows: policyRows(Object.keys(gates), tests),
       gates,
       signal: b.policy.signal,
       rules: policyRules() || undefined,
       model: b.runModel || undefined,
     });
-    b.testScore = { key, report };
     advanceDatasetRevision(report.previous_revision, report.revision);
+    if (b.dataset === dataset && b.result === result && dataset.revision === report.revision)
+      b.testScore = { key, report };
     b.datasets = (await api("/api/workbench/datasets")).datasets;
   } catch (e) {
     handleError(e);

@@ -89,7 +89,10 @@ recovery uncertain. Restore snapshots the current file so the restore can be und
 ## Held-out evaluation
 
 `jev/testsplit.py` marks test rows with `"_test": true`. Only an explicit test scoring action
-can evaluate those rows and record a look. Checks, drift and upgrades run on tuning rows.
+can evaluate those rows and record a look. Bind split creation and removal to the revision shown
+in the catalog and scoring to the editor's saved revision. Check under the dataset lock before
+writing. Show a score only with the dataset, Bulk run and gate it measured.
+Checks, drift and upgrades run on tuning rows.
 
 New test splits keep exact-input groups together, including unlabeled copies, using the same identity as
 dataset health and Review (labels and test markers ignored, picture names retained). Select the closest

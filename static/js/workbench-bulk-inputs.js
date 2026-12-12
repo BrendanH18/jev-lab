@@ -30,23 +30,17 @@ export function rowsText(rows) {
 export const bulkUnsaved = () => W.bulk.rowsText !== W.bulk.savedText || W.bulk.labelsDirty;
 
 export function countRows(text) {
-  const t = text.trim();
-  if (t.startsWith("[")) {
-    try {
-      const v = JSON.parse(t);
-      if (Array.isArray(v)) return v.filter((row) => row !== null && row !== "").length;
-    } catch {
-      /* count lines */
-    }
-  }
+  const rows = rowsPayload(text);
+  if (Array.isArray(rows)) return rows.filter((row) => row !== null && row !== "").length;
   return text.split("\n").filter((l) => l.trim()).length;
 }
 
 // The rows box as the server takes it: a JSON array, or the text itself (one row per line).
 export function rowsPayload(rows = W.bulk.rowsText) {
-  if (/^\[/.test(rows.trim())) {
+  const trimmed = rows.trim(); // Also strips a UTF-8 BOM, which JSON.parse rejects.
+  if (trimmed.startsWith("[")) {
     try {
-      return JSON.parse(rows);
+      return JSON.parse(trimmed);
     } catch {
       /* keep text */
     }

@@ -27,6 +27,15 @@ test.afterAll(async () => {
   await app?.close();
 });
 
+async function chooseRefundQuestion(page) {
+  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Questions as JSON" })
+    .fill(JSON.stringify({ __row: { type: "noul", instructions: "Does `text` ask for money back?" } })); // valid user id
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+}
+
 test("Bulk retries only the selected unanswered row and keeps human labels and drafts", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -40,12 +49,7 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   const tabs = page.getByRole("tablist", { name: "Workbench sections" });
   await expect(basic).toHaveAttribute("aria-pressed", "true");
   await expect(tabs.getByRole("tab")).toHaveText(["Build", "Bulk"]);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page
-    .getByRole("textbox", { name: "Questions as JSON" })
-    .fill(JSON.stringify({ __row: { type: "noul", instructions: "Does `text` ask for money back?" } })); // valid user id
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await chooseRefundQuestion(page);
 
   const input = [
     { text: answered, _expect: { __row: true } },
@@ -134,6 +138,87 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
     { text: stillPending },
   ]);
   expect(errors).toEqual([]);
+});
+
+const row = (label) => JSON.stringify({ text: answered, _expect: { __row: label } });
+
+async function firstRun(page) {
+  await page.goto(`${app.base}/workbench#build`);
+  await chooseRefundQuestion(page);
+  const rows = page.locator("#bulk-rows textarea");
+  const run = page.locator("#bulk-run");
+  const table = page.locator("#bulk-table");
+  const label = table.getByRole("combobox", { name: "Label for row 1" });
+  await rows.fill(row(true));
+  await run.click();
+  await expect(table.getByText("Right", { exact: true })).toBeVisible();
+  return { rows, run, table, label, paid: calls.length };
+}
+
+test("Bulk keeps a correction in the editor after canceling the spend prompt", async ({ page }) => {
+  const { rows, run, table, label, paid } = await firstRun(page);
+  await label.selectOption("no");
+  await expect(table.getByText("Wrong", { exact: true })).toBeVisible();
+  await page.route("**/api/workbench/estimate", (route) =>
+    route.fulfill({ json: { calls: 1, usd: 1, remaining_usd: 0, fits: false } }),
+  );
+  await Promise.all([page.waitForEvent("dialog").then((dialog) => dialog.dismiss()), run.click()]);
+  await expect(run).toBeEnabled();
+  await rows.press("Control+End");
+  await rows.press("Enter");
+  await expect(rows).toHaveValue(`${row(false)}\n`);
+  expect(calls).toHaveLength(paid);
+});
+
+// Delay the explicit preview or paid reply while a correction is made in the previous results.
+async function correctDuringRerun(page, endpoint, changedRows = false) {
+  const batch = await firstRun(page);
+  const { rows, run, table, label } = batch;
+  if (changedRows) await rows.fill("Where is my shipment?");
+  const pending = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route(`**/api/workbench/${endpoint}`, async (route) => {
+    if (!route.request().postDataJSON().model) return route.continue(); // automatic preview
+    const response = await route.fetch();
+    const json = await response.json();
+    if (endpoint === "bulk") json.results[0].answers.__row.noul = 0.8; // distinguish the new answer
+    pending.resolve();
+    await release.promise;
+    await route.fulfill({ response, json });
+  });
+  await run.click();
+  await pending.promise;
+  try {
+    await label.selectOption("no");
+    await expect(table.getByText("Wrong", { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  await expect(run).toBeEnabled();
+  return batch;
+}
+
+test("Bulk stops before spending when a label changes during the preview", async ({ page }) => {
+  const { label, paid } = await correctDuringRerun(page, "estimate");
+  await expect(label).toHaveValue("no");
+  expect(calls).toHaveLength(paid);
+});
+
+test("Bulk scores a fresh answer against the correction made during the run", async ({ page }) => {
+  const { rows, table, label } = await correctDuringRerun(page, "bulk");
+  await expect(table.getByText("80%", { exact: true })).toBeVisible();
+  await expect(label).toHaveValue("no");
+  await expect(table.getByText("Wrong", { exact: true })).toBeVisible();
+  await table.getByRole("button", { name: "Keep labels in rows" }).click();
+  await expect(rows).toHaveValue(row(false));
+});
+
+test("Bulk keeps a pending correction with its original row when rerunning different rows", async ({ page }) => {
+  const { rows, table, label } = await correctDuringRerun(page, "bulk", true);
+  await expect(page.getByRole("alert")).toContainText("Bulk finished for an earlier request");
+  await expect(table).toContainText(answered);
+  await expect(label).toHaveValue("no");
+  await expect(rows).toHaveValue("Where is my shipment?");
 });
 
 test("direct links reveal advanced tabs", async ({ page }) => {

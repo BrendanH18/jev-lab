@@ -528,7 +528,7 @@ console.log(JSON.stringify(["choice", "score"].flatMap(type =>
         )
         result = subprocess.run(
             [sys.executable, "gate.py"],
-            input=json.dumps(row) + "\n",
+            input="\ufeff" + json.dumps(row) + "\n",
             capture_output=True,
             text=True,
             env=env,
@@ -614,7 +614,7 @@ assert.equal(unsure.route, "review");
         row = {"note": "A torn bag", "_image": "torn-bag", "_expect": {"damaged": True}, "_test": True}
         result = subprocess.run(
             ["node", "gate.mjs"],
-            input=json.dumps(row) + "\n",
+            input="\ufeff" + json.dumps(row) + "\n",
             capture_output=True,
             text=True,
             check=True,
@@ -635,7 +635,10 @@ assert.equal(unsure.route, "review");
         (self.tmp / "typesafe_sdk.py").write_text(FAKE_SDK)
         (self.tmp / "gate.py").write_text(gate.export(QUESTIONS, GATES, "confidence", "jev-1.14.0")["python"])
         (self.tmp / "answers.json").write_text(json.dumps(CASES[:3]))
-        rows = 'Order A-1041 arrived damaged.\n\n{"text": "Refund please", "channel": "email", "_expect": {"is_urgent": true}}\n42\n'
+        rows = (
+            '\ufeff{"text": "Refund please", "channel": "email", "_expect": {"is_urgent": true}, "_test": true}\n'
+            "\nOrder A-1041 arrived damaged.\n42\n"
+        )
         env = dict(
             os.environ,
             FAKE_ANSWERS=str(self.tmp / "answers.json"),
@@ -655,7 +658,7 @@ assert.equal(unsure.route, "review");
         sent = [json.loads(line) for line in (self.tmp / "states.jsonl").read_text().splitlines()]
         self.assertEqual(
             sent,
-            [{"text": "Order A-1041 arrived damaged."}, {"text": "Refund please", "channel": "email"}, {"text": "42"}],
+            [{"text": "Refund please", "channel": "email"}, {"text": "Order A-1041 arrived damaged."}, {"text": "42"}],
             "labels never reach the model",
         )
         self.assertEqual(

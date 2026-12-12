@@ -84,9 +84,12 @@ def choose(dataset: dict, share: Any = DEFAULT_SHARE, seed: Optional[int] = None
 
 
 @workbench.dataset_update()
-def lock(dataset_id: str, share: Any = DEFAULT_SHARE, seed: Optional[int] = None) -> dict:
+def lock(
+    dataset_id: str, share: Any = DEFAULT_SHARE, seed: Optional[int] = None, *, expected_revision: Optional[str] = None
+) -> dict:
     """Hold out whole input groups nearest `share` of labeled rows. seed: tests; None draws at random."""
     dataset = workbench.load_dataset(dataset_id)
+    workbench.verify_dataset_revision(dataset, expected_revision)
     _labeled_rows, chosen = choose(dataset, share, seed)
     for positions in chosen:
         for i in positions:
@@ -103,9 +106,10 @@ def lock(dataset_id: str, share: Any = DEFAULT_SHARE, seed: Optional[int] = None
 
 
 @workbench.dataset_update()
-def remove(dataset_id: str) -> bool:
+def remove(dataset_id: str, *, expected_revision: Optional[str] = None) -> bool:
     """Put the test rows back among the rest, and forget the looks. False when the dataset has none."""
     dataset = workbench.load_dataset(dataset_id)
+    workbench.verify_dataset_revision(dataset, expected_revision)
     where = test_indexes(dataset)
     if not where and "test" not in dataset:
         return False
@@ -118,13 +122,21 @@ def remove(dataset_id: str) -> bool:
 
 @workbench.dataset_update()
 def score(
-    dataset_id: str, rows: Any, gates: Any, signal: str = "confidence", rules: Any = None, model: Optional[str] = None
+    dataset_id: str,
+    rows: Any,
+    gates: Any,
+    signal: str = "confidence",
+    rules: Any = None,
+    model: Optional[str] = None,
+    *,
+    expected_revision: Optional[str] = None,
 ) -> dict:
     """Policy's report for `gates` over the test rows' answers, and the look recorded.
 
     rows: Policy's rows ({"index", "answers", "labels"}) for the test rows of a Bulk run of this dataset, as the
     browser holds them. There must be one per test row: a gate is measured on every test row or not at all."""
     dataset = workbench.load_dataset(dataset_id)
+    workbench.verify_dataset_revision(dataset, expected_revision)
     expected = len(test_indexes(dataset))
     if not expected:
         raise WorkbenchError("The dataset %r has no test rows. Lock a test split first." % dataset_id)
