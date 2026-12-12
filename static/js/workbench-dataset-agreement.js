@@ -730,7 +730,7 @@ async function saveSettled(id) {
       (d) => !Object.hasOwn(a.choices, settleKey(d.row_id, d.question)),
     );
     a.choices = {};
-    if (b.dataset.id === id) await refreshLabeledRows(id);
+    if (b.dataset.id === id) await refreshLabeledRows(out);
     b.datasets = (await api("/api/workbench/datasets")).datasets;
     toast(
       `Changed ${out.changed} label${out.changed === 1 ? "" : "s"} on ${out.rows} row${out.rows === 1 ? "" : "s"} of data/workbench/datasets/${id}.json. Run the dataset again to score against them.`,

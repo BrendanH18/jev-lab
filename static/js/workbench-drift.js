@@ -703,7 +703,7 @@ async function addDriftLabels(id) {
     d.saved = { added: (d.saved?.added || 0) + out.added, already: (d.saved?.already || 0) + out.already };
     b.datasets = b.datasets.map((x) => (x.id === id ? out.dataset : x));
     run.report = run.upgrade.report = null;
-    if (b.dataset.id === id) await refreshLabeledRows(id);
+    if (b.dataset.id === id) await refreshLabeledRows(out);
     toast(`Added ${out.added} labeled row${out.added === 1 ? "" : "s"}. Rerun the check when you want fresh answers.`);
   } catch (e) {
     handleError(e);

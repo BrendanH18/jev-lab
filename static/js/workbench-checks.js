@@ -726,9 +726,9 @@ function checkBlocker() {
   if (!d.id) return "Save these rows as a dataset, with their questions, to keep this gate as a check.";
   if (bulkUnsaved())
     return `Save the dataset first: a check reruns the rows saved in data/workbench/datasets/${d.id}.json, and these differ.`;
-  if (b.runText !== b.savedText) return "Run Bulk on the saved rows before saving a check.";
   if (!d.revision || d.revision !== b.datasets.find((x) => x.id === d.id)?.revision)
     return "The saved dataset or check changed. Select Load to review it before trying again.";
+  if (b.runText !== b.savedText) return "Run Bulk on the saved rows before saving a check.";
   if (!d.questions || JSON.stringify(b.ranQuestions) !== JSON.stringify(d.questions)) {
     return `This run asked other questions than the ones saved with “${d.name}”. Run its saved questions, or save the dataset with these.`;
   }

@@ -120,6 +120,7 @@ export async function loadDataset(id) {
     const { dataset, summary } = await api("/api/workbench/datasets/load", { id });
     const changed = b.datasets.find((x) => x.id === id)?.revision !== summary.revision;
     if (changed && !confirmReviewDiscard(id)) return;
+    const previous = b.dataset;
     if (!replaceRows(rowsText(dataset.rows), `“${dataset.name || id}”`)) return;
     if (changed) {
       delete b.checkRuns[id];
@@ -130,10 +131,9 @@ export async function loadDataset(id) {
     // slice targets, while untouched targets follow the newly loaded check.
     const sameRun =
       b.result && b.runText === b.savedText && JSON.stringify(b.ranQuestions) === JSON.stringify(dataset.questions);
-    const sameEditor = sameRun && b.dataset.id === id;
+    const sameEditor = sameRun && previous.id === id;
     const savedRules = dataset.rules || "";
-    const keepRules =
-      sameEditor && (b.dataset.savedRules === savedRules || b.rules.text.trim() !== b.dataset.savedRules);
+    const keepRules = sameEditor && (previous.savedRules === savedRules || b.rules.text.trim() !== previous.savedRules);
     const slices = b.checkSlices;
     const keepSlices =
       sameEditor && slices.datasetId === id && JSON.stringify(slices.targets) !== JSON.stringify(slices.saved);
@@ -169,8 +169,9 @@ export async function loadDataset(id) {
 
 // Review, agreement and traffic labels can update a loaded dataset. Reattach only the
 // snapshot that supplied the new rows, and leave edits made during the read alone.
-export async function refreshLabeledRows(id) {
+export async function refreshLabeledRows({ dataset: saved, previous_revision }) {
   const b = W.bulk;
+  const id = saved.id;
   const source = b.dataset;
   source.id = null;
   b.testScore = null;
@@ -180,7 +181,9 @@ export async function refreshLabeledRows(id) {
     if (!bulkUnsaved()) {
       b.rowsText = b.savedText = rowsText(dataset.rows);
       source.id = id;
-      source.revision = summary.revision;
+      // Another edit before the label write or during this read needs an explicit Load.
+      source.revision =
+        source.revision === previous_revision && saved.revision === summary.revision ? summary.revision : null;
       source.questions = dataset.questions || null;
       return;
     }

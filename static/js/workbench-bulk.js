@@ -116,6 +116,8 @@ export function replaceRows(text, what) {
   if (bulkUnsaved() && !confirm(`Replace the rows box with ${what}? Rows and labels you have not saved will be lost.`))
     return false;
   if (!confirmDatasetEditsDiscard()) return false;
+  // A pending label refresh belongs to the previous editor, even if the new rows are identical.
+  b.dataset = { ...b.dataset, id: null, revision: null };
   b.rowsText = b.savedText = text;
   b.labelsDirty = false;
   return true;
@@ -153,7 +155,6 @@ export async function loadSampleRows() {
   try {
     const s = await api("/api/workbench/bulk/sample");
     if (!replaceRows(rowsText(s.rows), "the sample rows")) return;
-    W.bulk.dataset.id = null;
     render();
   } catch (e) {
     handleError(e);
@@ -179,7 +180,6 @@ async function loadReviewRows() {
     )
       return;
     if (!replaceRows(rowsText(rows), "the labeled review rows")) return;
-    b.dataset.id = null;
     b.dataset.questions = null;
     b.dataset.withQuestions = true;
     b.checkSlices = { datasetId: null, targets: null };

@@ -890,7 +890,7 @@ async function addQueued(id) {
     q.sessionPreview = null;
     rep.room = Math.max(0, rep.room - out.added);
     q.audit_report = out.audit;
-    if (b.dataset.id === id) await refreshLabeledRows(id);
+    if (b.dataset.id === id) await refreshLabeledRows(out);
     b.datasets = (await api("/api/workbench/datasets")).datasets;
     toast(
       `Added ${out.added} row${out.added === 1 ? "" : "s"} to data/workbench/datasets/${id}.json${out.already ? ` (${out.already} already there)` : ""}. Run the check to see the gate on them.`,

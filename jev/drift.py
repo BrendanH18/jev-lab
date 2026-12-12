@@ -631,6 +631,7 @@ def append_labels(dataset_id: str, items: Any, questions: Any) -> dict:
             "The dataset has room for %d more rows; %d new labeled rows were supplied. "
             "Add fewer rows or save a new dataset." % (room, len(added))
         )
+    previous_revision = workbench.dataset_revision(dataset)
     if added:
         workbench.validate_rows(added)
         workbench._need_pictures(
@@ -642,6 +643,7 @@ def append_labels(dataset_id: str, items: Any, questions: Any) -> dict:
         workbench.write_dataset(dataset)
     return {
         "dataset": workbench.dataset_summary(dataset),
+        "previous_revision": previous_revision,
         "added": len(added),
         "already": already,
         "room": room - len(added),
