@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Workbench now keeps each **Open in Workbench** request with its own tab, even when tabs load
+  out of order. An older tab can no longer overwrite or delete a newer saved test, reopen it with
+  mismatched pictures or run a changed selection. If a save conflicts, your edits stay in Build.
 - An older Workbench tab can no longer overwrite or remove a newer check or delete an updated
   dataset. Your edits stay in the tab. Select **Load** to review the current dataset before retrying.
   For a model upgrade, compare again if the dataset or check changed after the comparison.

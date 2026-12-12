@@ -676,6 +676,87 @@ class HttpTests(unittest.TestCase):
                     self.assertEqual(status, 400)
                     self.assertIn("The selected model changed", json.loads(body)["error"])
 
+    def test_saved_test_updates_images_and_deletion_require_the_opened_revision(self) -> None:
+        url = "/api/workbench/items"
+        spec = {
+            "name": "Photo",
+            "state": {"photo": "photo-1"},
+            "questions": {"damaged": {"type": "noul", "instructions": "Is the bag damaged?"}},
+            "images": {"photo-1": {"sample": "intact-bag"}},
+        }
+
+        def post(path: str, data: dict, expected_status: int = 200) -> dict:
+            status, _, raw = self.request("POST", url + path, json.dumps(data), self.post_headers())
+            self.assertEqual(status, expected_status, raw)
+            return json.loads(raw)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)):
+            first = post("", spec)["item"]
+            opened = {"id": first["id"], "expected_revision": first["revision"]}
+            changed = {"photo-1": {"sample": "torn-bag"}}
+            second = post("", dict(spec, images=changed, **opened))["item"]
+            self.assertNotEqual(first["revision"], second["revision"])
+            self.assertEqual(json.loads(self.request("GET", url)[2])["items"], [second])
+            path = Path(folder) / "photo.json"
+            current = path.read_text()
+            self.assertNotIn("revision", json.loads(current))
+            self.assertNotIn("expected_revision", json.loads(current))
+
+            with patch.object(server.workbench, "_store_images") as store:
+                for revision in (first["revision"], None):
+                    stale = dict(opened, expected_revision=revision)
+                    for action in ("", "/images", "/delete"):
+                        with self.subTest(action=action, revision=revision):
+                            error = post(action, dict(spec, **stale), 400)
+                            self.assertEqual(error["reason"], "saved_test_changed")
+                            self.assertEqual(path.read_text(), current)
+                store.assert_not_called()
+
+            latest = dict(opened, expected_revision=second["revision"])
+            self.assertEqual(post("/images", latest)["images"], changed)
+            self.assertTrue(post("/delete", latest)["deleted"])
+            self.assertEqual(post("", dict(spec, **latest), 400)["reason"], "saved_test_changed")
+            self.assertFalse(path.exists())
+
+    def test_saved_test_selection_rejects_changed_or_missing_tests_before_spending(self) -> None:
+        questions = {"urgent": {"type": "noul", "instructions": "Is this urgent?"}}
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(server.client, "system_one", wraps=FakeClient().system_one) as call,
+        ):
+            for name in ("one", "two", "other"):
+                server.workbench.save_item({"name": name, "state": name, "questions": questions})
+            revisions = {item["id"]: item["revision"] for item in server.api_wb_items({})["items"]}
+            selection = {"kind": "items", "ids": ["one", "two"], "expected_revisions": revisions}
+            preview = server.api_wb_estimate(selection)
+            self.assertEqual(preview["calls"], 2)
+            run = dict(selection, preview_revision=preview["preview_revision"])
+            for invalid in (None, {}, {"one": revisions["one"], "two": None}):
+                with self.subTest(invalid=invalid), self.assertRaises(server.workbench.SavedTestChanged):
+                    server.api_wb_run_items(dict(run, expected_revisions=invalid))
+            with self.assertRaises(server.workbench.WorkbenchError):
+                server.api_wb_run_items(dict(run, ids=[]))
+            call.assert_not_called()
+
+            server.workbench.delete_item("other")
+            self.assertEqual([row["id"] for row in server.api_wb_run_items(run)["runs"]], ["one", "two"])
+            self.assertEqual(call.call_count, 2)
+            call.reset_mock()
+            server.workbench.save_item({"id": "two", "state": "changed", "questions": questions})
+            fresh = {item["id"]: item["revision"] for item in server.api_wb_items({})["items"]}
+            with self.assertRaisesRegex(server.BadRequest, "changed after the spend preview"):
+                server.api_wb_run_items(dict(run, expected_revisions=fresh))
+            for change in ("edited", "deleted"):
+                if change == "deleted":
+                    server.workbench.delete_item("two")
+                with self.subTest(change=change):
+                    with self.assertRaises(server.workbench.SavedTestChanged):
+                        server.api_wb_estimate(selection)
+                    with self.assertRaises(server.workbench.SavedTestChanged):
+                        server.api_wb_run_items(run)
+            call.assert_not_called()
+
     def test_saved_test_with_invalid_expectations_can_be_repaired_without_spend(self):
         items_url = "/api/workbench/items"
         spec = {
@@ -701,6 +782,7 @@ class HttpTests(unittest.TestCase):
             status, _, raw = self.request("GET", items_url)
             self.assertEqual(status, 200)
             (listed,) = json.loads(raw, parse_constant=self.fail)["items"]
+            self.assertEqual(listed["revision"], server.workbench.items_revision([spec]))
             repair = listed["expectation_repair"]
             self.assertIn("finite number", repair["error"])
             self.assertIn("NaN", repair["text"])
@@ -721,7 +803,7 @@ class HttpTests(unittest.TestCase):
             self.assertIn("supported noul check", invalid["error"])
             self.assertEqual(path.read_text(), original)
             fixed = {"urgent": {"min": 0.5}}
-            status, saved = post(items_url, dict(spec, expect=fixed))
+            status, saved = post(items_url, dict(spec, expect=fixed, expected_revision=listed["revision"]))
             self.assertEqual(status, 200)
             self.assertEqual(saved["item"]["expect"], fixed)
             status, stale = post(items_url + "/run", previewed_run)

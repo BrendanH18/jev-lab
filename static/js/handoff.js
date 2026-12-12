@@ -4,7 +4,8 @@
 // answers: the Workbench asks the model again when you press Run. Nothing goes through the server.
 // No DOM here, so tests/js/handoff.test.mjs can run it under Node.
 
-export const HANDOFF_KEY = "jev:workbench-handoff";
+const HANDOFF_KEY = "jev:workbench-handoff";
+export const HANDOFF_HASH = "#handoff/";
 // Long enough for a slow new tab to load, short enough that a handoff nobody opened is not picked up later.
 export const HANDOFF_TTL_MS = 2 * 60 * 1000;
 const VERSION = 1;
@@ -58,9 +59,23 @@ export async function handoffFromTrace(trace, source, uploads = [], now = Date.n
   };
 }
 
+// Abandoned tabs may leave pictures behind. Reclaim that space before another write and on
+// ordinary Workbench visits. The old unaddressed slot can expire too, but no tab should load it.
+function pruneHandoffs(storage, now) {
+  for (let i = storage.length - 1; i >= 0; i--) {
+    const key = storage.key(i);
+    if (key !== HANDOFF_KEY && !key?.startsWith(`${HANDOFF_KEY}:`)) continue;
+    if (!parseHandoff(storage.getItem(key), now)) storage.removeItem(key);
+  }
+}
+
+// Each click gets a separate slot. Only its random ID goes in the new tab's URL fragment.
 export function writeHandoff(storage, handoff) {
+  const id = crypto.randomUUID();
   try {
-    storage.setItem(HANDOFF_KEY, JSON.stringify(handoff));
+    pruneHandoffs(storage, handoff.at);
+    storage.setItem(`${HANDOFF_KEY}:${id}`, JSON.stringify(handoff));
+    return id;
   } catch {
     throw new Error(
       "The browser would not hold this request, probably because its picture is too large. Open the Workbench and add the picture there.",
@@ -68,15 +83,23 @@ export function writeHandoff(storage, handoff) {
   }
 }
 
-// The waiting handoff, or null. It is removed as it is read, so a reload or a second tab does not load it again.
-export function readHandoff(storage, now = Date.now()) {
-  let text;
+// Remove only this tab's request as it is read. A reload cannot load it again.
+export function readHandoff(storage, id, now = Date.now()) {
   try {
-    text = storage.getItem(HANDOFF_KEY);
-    storage.removeItem(HANDOFF_KEY);
+    if (!id) {
+      pruneHandoffs(storage, now);
+      return null;
+    }
+    const key = `${HANDOFF_KEY}:${id}`;
+    const text = storage.getItem(key);
+    storage.removeItem(key);
+    return parseHandoff(text, now);
   } catch {
     return null;
   }
+}
+
+function parseHandoff(text, now) {
   if (!text) return null;
   let h;
   try {

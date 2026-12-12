@@ -1,5 +1,5 @@
 // View state, saved test visibility, and actions available from the saved test list.
-import { $, api, handleError, toast } from "./common.js";
+import { $, api, toast } from "./common.js";
 import {
   firstVisibleSuiteIds,
   pruneTestResults,
@@ -12,6 +12,7 @@ import {
 } from "./test-selection.js";
 import { W } from "./workbench-state.js";
 import { loadInto } from "./workbench-build.js";
+import { handleTestError } from "./workbench.js";
 
 // Filters only change presentation. Selections and session answers survive filters and partial runs.
 const testFilterDefaults = () => ({
@@ -151,7 +152,9 @@ export async function openItem(it) {
     while (W.openingTest === request) {
       const item = findItem();
       if (!item) return missing();
-      const images = item.images ? (await api("/api/workbench/items/images", { id: item.id })).images : {};
+      const images = item.images
+        ? (await api("/api/workbench/items/images", { id: item.id, expected_revision: item.revision ?? null })).images
+        : {};
       if (W.openingTest !== request) return;
       const latest = findItem();
       if (!latest) return missing();
@@ -162,6 +165,7 @@ export async function openItem(it) {
         name: latest.name,
         notes: latest.notes,
         id: latest.id,
+        revision: latest.revision,
         images,
       });
       if (opened && location.hash !== "#build") history.pushState(null, "", "#build");
@@ -169,7 +173,7 @@ export async function openItem(it) {
     }
   } catch (e) {
     if (W.openingTest === request) {
-      if (findItem()) handleError(e);
+      if (findItem()) await handleTestError(e, "open");
       else missing();
     }
   } finally {

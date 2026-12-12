@@ -22,13 +22,20 @@ import { workbenchSource as source } from "./workbench-source.mjs";
 const items = [
   {
     id: "billing",
+    revision: "invoice-v1",
     name: "Billing",
     notes: "Vendor invoice",
     state: "bill",
     questions: { route: { type: "choice" }, urgent: { type: "noul" } },
   },
   { id: "quality", name: "Quality", state: "bag", questions: { quality: { type: "score" } } },
-  { id: "damage", name: "Damage", state: "parcel", questions: { damage: { type: "box" }, urgent: { type: "noul" } } },
+  {
+    id: "damage",
+    revision: "parcel-v2",
+    name: "Damage",
+    state: "parcel",
+    questions: { damage: { type: "box" }, urgent: { type: "noul" } },
+  },
   { id: "unrun", name: "New ticket", state: "support", questions: { route: { type: "choice" } } },
 ];
 const passed = { id: "billing", ok: true, results: {} };
@@ -65,8 +72,14 @@ test("Select visible adds to hidden selection and empty selection can never prod
   assert.deepEqual(selected, ["billing", "damage"]);
   assert.deepEqual(selectVisibleTests(items, selected, []), selected);
   assert.deepEqual(selectedTestIds(items, ["gone", "damage", "damage"]), ["damage"]);
-  assert.deepEqual(testRunBody(items, selected), { ids: ["billing", "damage"] });
-  assert.deepEqual(testRunBody(items), { ids: ids(items) });
+  assert.deepEqual(testRunBody(items, selected), {
+    ids: ["billing", "damage"],
+    expected_revisions: { billing: "invoice-v1", damage: "parcel-v2" },
+  });
+  assert.deepEqual(testRunBody(items), {
+    ids: ids(items),
+    expected_revisions: { billing: "invoice-v1", quality: null, damage: "parcel-v2", unrun: null },
+  });
   assert.equal(testRunBody(items, []), null);
   assert.equal(testRunBody(items, ["gone"]), null);
   assert.equal(testRunBody([]), null);
@@ -157,7 +170,7 @@ function runHarness(overrides = {}) {
     confirmSavedSpend,
     api,
     toast: (...args) => messages.push(args),
-    handleError: (e) => errors.push(e),
+    handleTestError: (e) => errors.push(e),
     render: () => {},
     ...overrides,
   };
@@ -193,7 +206,7 @@ test("run busy state spans preview and paid request; the same explicit IDs reach
   assert.equal(h.calls.length, 1);
   h.approve();
   await tick();
-  assert.deepEqual(h.calls[0][2], { ids: ["billing", "damage"] });
+  assert.deepEqual(h.calls[0][2], testRunBody(items, ["billing", "damage"]));
   assert.deepEqual(h.calls[1], [
     "/api/workbench/items/run",
     { ...h.calls[0][2], preview_revision: "saved-tests-revision" },
@@ -267,7 +280,7 @@ test("delete cleans selection and answers even if refreshing the saved list fail
   });
   h.testView.selected = ["billing", "quality"];
   h.W.runResults = mergeTestResults(null, result, items);
-  await h.deleteTest("billing");
+  await h.deleteTest(items[0]);
   assert.deepEqual(h.testView.selected, ["quality"]);
   assert.deepEqual(ids(h.W.runResults.runs), ["quality", "damage"]);
   assert.equal(h.W.runResults.cost_usd, 0.02);

@@ -185,15 +185,21 @@ reloading that page. The demo's answers do not come along: **Run** asks the mode
 bar again. Autopilot's request prefixes Shield's and Dispatch's question IDs with `shield.` and
 `dispatch.`, and Play's drawer opens only once the game is over, since its request holds the secret word.
 
-The request moves between tabs through your browser's local storage and never reaches the server.
-The Workbench reads it once and removes it; one not opened within two minutes is ignored. A request
-too large to store, usually because of a large photo, shows an error; add the photo in the Workbench.
+Each click sends a separate request through your browser's local storage. Only the tab opened by
+that click picks it up, even if another tab loads first. The request stays out of the URL and off
+the server. Workbench removes it after reading it once and ignores it after two minutes. If a photo
+is too large to transfer, add it in Workbench.
 
 ### Save expectations
 
 Save a run as a test, name it, and edit its expectations, keyed by question ID, to the behavior you
 intend. Defaults reflect the observed answer, not ground truth. A name whose ID is taken needs another
-name; to update a test, open it from **Tests**.
+name. To update a test, open it from **Tests**.
+
+If another tab changes or deletes the test, Workbench blocks the update and refreshes **Tests**.
+Your edits stay in Build. Reopening a test asks before discarding changes. Copy any name, notes or
+expectations you want to keep first, since the Build draft contains only the request.
+The same protection applies when loading pictures or deleting a test.
 
 ```json
 {
@@ -218,8 +224,9 @@ Saving rejects invalid expectations and unknown IDs, and the editor drops expect
 questions. A saved test with invalid expectations reports an error before any model call: open it
 from **Tests**, choose **Repair expectations**, and save the corrected JSON. Every run makes new
 paid calls, and a missing answer fails it. Pin `TYPESAFE_DEFAULT_MODEL` to a version to compare
-wording changes on the same model. If a test changes between the spend preview and the run, preview
-again.
+wording changes on the same model. If a selected test changes or disappears before the preview or
+between preview and run, the entire batch stops before any paid call. Review the refreshed selection
+in **Tests** before starting another run.
 
 In **Tests**, search, filter by status and question type, and sort. Status is the latest result for
 the unchanged test in this page session: passed, failed expectations, error, or not run. **Select

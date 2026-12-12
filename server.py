@@ -706,19 +706,26 @@ def api_wb_items(_body):
 
 
 def api_wb_save(body):
-    return {"item": workbench.save_item(body)}
+    item = workbench.save_item(body, expected_revision=_expected_revision(body))
+    return {"item": dict(item, revision=workbench.items_revision([item]))}
 
 
 def api_wb_item_images(body):
-    return {"images": workbench.item_images_for_browser(workbench.load_item(str(body.get("id", ""))))}
+    item = workbench.load_item(str(body.get("id", "")), expected_revision=_expected_revision(body))
+    return {"images": workbench.item_images_for_browser(item)}
 
 
 def api_wb_delete(body):
-    return {"deleted": workbench.delete_item(str(body.get("id", "")))}
+    deleted = workbench.delete_item(str(body.get("id", "")), expected_revision=_expected_revision(body))
+    return {"deleted": deleted}
 
 
 def selected_items(body):
     ids = body.get("ids")
+    if "expected_revisions" in body:
+        if body.get("item"):
+            raise BadRequest("Choose saved tests or an unsaved request.")
+        return workbench.load_selected_items(ids, body["expected_revisions"])
     items = workbench.list_items()
     if ids:
         items = [it for it in items if it["id"] in set(ids)]
@@ -1413,6 +1420,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": str(err), "reason": "inbox_reset"})
             except GameNotFound as err:
                 self._send(404, {"error": str(err), "reason": "game_missing"})
+            except workbench.SavedTestChanged as err:
+                self._send(400, {"error": str(err), "reason": "saved_test_changed"})
             except (
                 BadRequest,
                 AutopilotError,

@@ -50,7 +50,7 @@ import {
   visibleBuildQuestions,
 } from "./workbench-build-question-tools.js";
 import { downloadText } from "./palette.js";
-import { W } from "./workbench-state.js";
+import { testFormSnapshot, W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 
 export const TYPES = ["noul", "choice", "score", "box"];
@@ -89,7 +89,10 @@ export const questionEditorError = (rows = W.questions) => editorQuestionError(r
 
 export const buildContext = () =>
   buildEditorContext(W.stateText, [W.questions, buildRawText, W.loadedScalarState], imagesPayload());
-export const buildUnsaved = () => buildContextChanged(buildContext(), buildBaseline);
+
+export const buildUnsaved = () =>
+  buildContextChanged(buildContext(), buildBaseline) ||
+  (W.testFormBaseline !== null && W.testFormBaseline !== testFormSnapshot(W));
 export const buildResultStale = () => !!W.result && buildContextChanged(buildContext(), buildRunContext);
 
 export function markBuildEdited() {
@@ -305,13 +308,18 @@ export function loadInto(
     name = "",
     notes = "",
     id = null,
+    revision = null,
     example = null,
     images = {},
     handoff = null,
   } = {},
 ) {
-  if (buildUnsaved() && !window.confirm("Replace the unsaved Build request? Download a Build draft first to keep it."))
-    return false;
+  if (buildUnsaved()) {
+    const message = W.editingId
+      ? "Discard unsaved changes to this test? A Build draft saves the request only. Copy any name, notes or expectations you want to keep."
+      : "Replace the unsaved Build request? Download a Build draft first to keep it.";
+    if (!window.confirm(message)) return false;
+  }
   invalidateBuildRun();
   W.buildDocument++;
   W.stateText = typeof state === "string" ? state : JSON.stringify(state, null, 2);
@@ -323,6 +331,8 @@ export function loadInto(
   W.saveName = name;
   W.saveNotes = notes;
   W.editingId = id;
+  W.editingRevision = revision;
+  W.testFormBaseline = id ? testFormSnapshot(W) : null;
   W.loadedExample = example;
   W.handoff = handoff;
   W.result = null;

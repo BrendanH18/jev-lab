@@ -264,6 +264,11 @@ def default_expectation(answer: dict) -> dict:
 _ITEM_LOCK = threading.Lock()
 
 
+class SavedTestChanged(WorkbenchError):
+    def __init__(self) -> None:
+        super().__init__("A saved test changed or was deleted. Review the current list in Tests before trying again.")
+
+
 def slugify(name: str) -> str:
     slug = SLUG.sub("-", name.lower()).strip("-")[:60]
     if not slug:
@@ -343,7 +348,7 @@ def item_images_for_browser(item: dict) -> Dict[str, dict]:
     return out
 
 
-def save_item(spec: dict) -> dict:
+def save_item(spec: dict, *, expected_revision: Optional[str] = None) -> dict:
     name = (spec.get("name") or "").strip()
     state, questions = validate_state(spec.get("state")), validate_questions(spec.get("questions"))
     item_id = spec.get("id")
@@ -363,6 +368,8 @@ def save_item(spec: dict) -> dict:
     with _ITEM_LOCK:
         if not item_id and (path.exists() or path.is_symlink()):
             raise WorkbenchError("A saved test already uses %r. Choose a different test name." % item["id"])
+        if expected_revision is not None:
+            load_item(item["id"], expected_revision=expected_revision)
         stored = _store_images(state, questions, spec.get("images"))
         if stored:
             item["images"] = stored
@@ -377,7 +384,7 @@ def list_items() -> List[dict]:
         for path in sorted(WORKBENCH_DIR.glob("*.json")):
             try:
                 items.append(json.loads(path.read_text()))
-            except ValueError:
+            except (FileNotFoundError, ValueError):
                 continue
     return items
 
@@ -388,6 +395,8 @@ def items_revision(items: List[dict]) -> str:
 
 
 def item_for_browser(item: dict) -> dict:
+    # Hash the saved file's contents before normalizing legacy expectations for display.
+    item = dict(item, revision=items_revision([item]))
     errors = item_expectation_errors(item)
     if errors:
         draft = json.dumps(item["expect"], indent=2, ensure_ascii=False)
@@ -403,16 +412,41 @@ def item_for_browser(item: dict) -> dict:
     return item
 
 
-def load_item(item_id: str) -> dict:
+def load_item(item_id: str, *, expected_revision: Optional[str] = None) -> dict:
+    path = _path(item_id)
     try:
-        return json.loads(_path(item_id).read_text())
-    except FileNotFoundError:
-        raise WorkbenchError("No saved item %r" % item_id)
+        item = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError) as err:
+        if expected_revision is not None:
+            raise SavedTestChanged() from err
+        if isinstance(err, ValueError):
+            raise WorkbenchError("Saved item %r is not valid JSON" % item_id) from err
+        raise WorkbenchError("No saved item %r" % item_id) from err
+    if expected_revision is not None and expected_revision != items_revision([item]):
+        raise SavedTestChanged()
+    return item
 
 
-def delete_item(item_id: str) -> bool:
+def load_selected_items(ids: Any, expected_revisions: Any) -> List[dict]:
+    """Take one snapshot for the exact selection, then release the lock before any model calls."""
+    if (
+        not isinstance(ids, list)
+        or not ids
+        or not all(isinstance(item_id, str) for item_id in ids)
+        or len(set(ids)) != len(ids)
+    ):
+        raise WorkbenchError("Select one or more distinct saved tests.")
+    if not isinstance(expected_revisions, dict) or any(not isinstance(expected_revisions.get(key), str) for key in ids):
+        raise SavedTestChanged()
+    with _ITEM_LOCK:
+        return [load_item(key, expected_revision=expected_revisions[key]) for key in ids]
+
+
+def delete_item(item_id: str, *, expected_revision: Optional[str] = None) -> bool:
     path = _path(item_id)
     with _ITEM_LOCK:
+        if expected_revision is not None:
+            load_item(item_id, expected_revision=expected_revision)
         if path.exists():
             path.unlink()
             return True

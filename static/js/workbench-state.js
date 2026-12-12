@@ -24,6 +24,8 @@ export const W = {
   saveName: "",
   saveNotes: "",
   editingId: null,
+  editingRevision: null, // The version opened or saved in Build, independent of Tests catalog refreshes.
+  testFormBaseline: null, // Saved-test fields stay separate from the request and its model results.
   bulk: {
     rowsText: "",
     result: null,
@@ -167,3 +169,13 @@ export const canon = (v) =>
     : Array.isArray(v)
       ? `[${v.map(canon).join(",")}]`
       : JSON.stringify(v);
+
+// Bound order does not change a check. Clearing the last bound leaves an unchecked question.
+// Keep repair text verbatim, including unfinished JSON.
+export function testFormSnapshot(form, expect = form.expectRepair?.text ?? form.expect) {
+  const checks =
+    typeof expect === "string"
+      ? expect
+      : Object.fromEntries(Object.entries(expect ?? {}).filter(([, check]) => Object.keys(check ?? {}).length));
+  return canon([form.saveName, form.saveNotes, checks]);
+}

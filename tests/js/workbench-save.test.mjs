@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { testFormSnapshot } from "../../static/js/workbench-state.js";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const setBuildBaseline = workbenchSource.match(/function setBuildBaseline\(context\) \{[\s\S]*?\n\}/)[0];
+const handler = workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
+
+test("restoring bounds or clearing an optional check leaves only real edits to discard", () => {
+  const form = { saveName: "Refund", saveNotes: "", expect: { refund: { min: 0.2, max: 0.8 } } };
+  const saved = testFormSnapshot(form);
+  form.expect = { refund: { max: 0.8, min: 0.2 }, urgent: {} };
+  assert.equal(testFormSnapshot(form), saved);
+  form.expect.refund.min = 0.3;
+  assert.notEqual(testFormSnapshot(form), saved);
+  const repair = (text) => testFormSnapshot({ ...form, expectRepair: { text } });
+  assert.notEqual(repair("{"), repair("{ "));
+});
 
 test("a name collision retains the editor and a renamed retry saves the current expectations", async () => {
   // Exercise the page's real submit handler without booting the DOM or making model calls.
-  const source = workbenchSource;
-  const handler = source.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
   const questions = { urgent: { type: "noul", instructions: "Urgent?" } };
   const state = {
     expect: { urgent: { max: 0.5 }, removed: { min: 0.9 } },
@@ -31,6 +42,7 @@ test("a name collision retains the editor and a renamed retry saves the current 
     return { item: { id: "revised-name" } };
   };
   const saveTest = new Function(
+    "testFormSnapshot",
     "W",
     "api",
     "toQuestions",
@@ -38,12 +50,13 @@ test("a name collision retains the editor and a renamed retry saves the current 
     "imagesPayload",
     "toast",
     "render",
-    "handleError",
+    "handleTestError",
     "questionEditorError",
     "buildContext",
     "buildResultStale",
     `let buildRawText = null, buildBaseline = null; ${setBuildBaseline}; ${handler}; return saveTest;`,
   )(
+    testFormSnapshot,
     state,
     api,
     () => questions,
@@ -72,11 +85,11 @@ test("a name collision retains the editor and a renamed retry saves the current 
 });
 
 test("correcting legacy expectations explicitly updates the same test without Build answers", async () => {
-  const handler = workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
   const W = {
     stateText: "Synthetic draft",
     saveName: "Legacy",
     editingId: "legacy",
+    editingRevision: "original",
     saveOpen: true,
     testCatalogRevision: 0,
     expect: {},
@@ -84,6 +97,7 @@ test("correcting legacy expectations explicitly updates the same test without Bu
   };
   const requests = [];
   const saveTest = new Function(
+    "testFormSnapshot",
     "W",
     "api",
     `let buildRawText = null;
@@ -95,18 +109,20 @@ test("correcting legacy expectations explicitly updates the same test without Bu
     const toast = () => {};
     const render = () => {};
     const setBuildBaseline = () => {};
-    const handleError = (error) => { throw error; };
+    const handleTestError = (error) => { throw error; };
     ${handler}; return saveTest;`,
-  )(W, async (path, body) => {
+  )(testFormSnapshot, W, async (path, body) => {
     assert.equal(path, "/api/workbench/items");
     if (!body) return { items: [] };
     requests.push(body);
-    return { item: { id: W.editingId } };
+    return { item: { id: W.editingId, revision: "repaired" } };
   });
 
   await saveTest();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].id, "legacy");
+  assert.equal(requests[0].expected_revision, "original");
+  assert.equal(W.editingRevision, "repaired");
   assert.deepEqual(requests[0].expect, { urgent: { min: 0.6 } });
   assert.equal(W.expectRepair, null);
   assert.deepEqual(W.expect, requests[0].expect);
@@ -140,7 +156,6 @@ test("a Choice question can replace out-of-range bounds authored for a Score que
 });
 
 async function pendingSave({ switched = false } = {}) {
-  const handler = workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
   const W = { stateText: "submitted", expect: {}, questions: [], saveName: "Coffee", buildDocument: 0, saveOpen: true };
   if (switched) {
     W.editingId = "first";
@@ -154,6 +169,7 @@ async function pendingSave({ switched = false } = {}) {
         })
       : Promise.resolve({ items: [] });
   const harness = new Function(
+    "testFormSnapshot",
     "W",
     "api",
     "toQuestions",
@@ -161,13 +177,14 @@ async function pendingSave({ switched = false } = {}) {
     "imagesPayload",
     "toast",
     "render",
-    "handleError",
+    "handleTestError",
     "questionEditorError",
     "buildContext",
     "buildResultStale",
     `let buildRawText = null, buildBaseline = null; ${setBuildBaseline}; ${handler};
     return { saveTest, baseline: () => buildBaseline };`,
   )(
+    testFormSnapshot,
     W,
     api,
     () => ({ q: { type: "noul", instructions: "Urgent?" } }),

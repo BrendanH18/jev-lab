@@ -257,8 +257,13 @@ export function invertVisibleTests(items, selected, visible) {
 
 export function testRunBody(items, ids = null) {
   // An empty ids array means "all" on the server: never send one.
-  const selected = ids === null ? items.map((item) => item.id) : selectedTestIds(items, ids);
-  return selected.length ? { ids: selected } : null;
+  const wanted = ids === null ? null : new Set(ids);
+  const selected = wanted ? items.filter((item) => wanted.has(item.id)) : items;
+  if (!selected.length) return null;
+  return {
+    ids: selected.map((item) => item.id),
+    expected_revisions: Object.fromEntries(selected.map((item) => [item.id, item.revision ?? null])),
+  };
 }
 
 export function testRunSnapshot(items, body) {
