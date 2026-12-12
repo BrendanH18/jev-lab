@@ -790,6 +790,13 @@ function checkSliceTargets() {
   return b.checkSlices.targets;
 }
 
+const MAX_SLICE_TARGETS = 20;
+
+function sliceLimitWarning(count) {
+  if (count <= MAX_SLICE_TARGETS) return "";
+  return `${count} slice targets selected. Remove ${count - MAX_SLICE_TARGETS} to meet the limit of ${MAX_SLICE_TARGETS} before saving.`;
+}
+
 // Apply only edits made since the last load. A canceled conflict leaves the original draft intact.
 export function reloadCheckSlices(draft, saved) {
   const index = (list) => new Map(list.map((t) => [JSON.stringify([t.field, t.value]), { ...t }]));
@@ -815,19 +822,23 @@ export function reloadCheckSlices(draft, saved) {
     else if (!latest) merged.set(key, edit);
     else for (const k of changed) latest[k] = edit[k];
   }
+  const warning = sliceLimitWarning(merged.size);
+  if (warning) conflicts.unshift(warning);
   if (
     conflicts.length &&
     !confirm(
-      `Your slice edits conflict with the saved check. Keep your edits in the form?\n\n${conflicts.join("\n\n")}\n\nLoading does not save a check. Cancel leaves this tab unchanged.`,
+      `Load the saved check and keep your slice edits in the form?\n\n${conflicts.join("\n\n")}\n\nLoading does not save a check. Cancel leaves this tab unchanged.`,
     )
   )
     return null;
   return { datasetId: draft.datasetId, saved, targets: [...merged.values()] };
 }
 
-function checkSliceForm() {
+function checkSliceForm(save) {
   const targets = checkSliceTargets();
-  const redraw = () => mount("#check-slice-form", checkSliceForm());
+  const warning = sliceLimitWarning(targets.length);
+  save.disabled = !!warning;
+  const redraw = () => mount("#check-slice-form", checkSliceForm(save));
   const options = availableCheckSlices(W.bulk.result.results)
     .map((option) => ({
       ...option,
@@ -851,7 +862,7 @@ function checkSliceForm() {
     return h("label", {}, label, " ", input, "%");
   };
   let add = null;
-  if (options.length && targets.length < 20) {
+  if (options.length && targets.length < MAX_SLICE_TARGETS) {
     const field = h(
       "select",
       { class: "input sm", "aria-label": "Required slice field" },
@@ -882,15 +893,24 @@ function checkSliceForm() {
         "Add slice target",
       ),
     );
+  } else if (!warning) {
+    add = h(
+      "p",
+      { class: "faint", style: { margin: 0 } },
+      targets.length === MAX_SLICE_TARGETS
+        ? `${targets.length} slice targets selected.`
+        : "No unused text-valued slices in these tuning rows.",
+    );
   }
   return h(
     "div",
     { class: "grid", style: { gap: "8px", fontSize: "12.5px" } },
     h("h4", { style: { margin: 0 } }, "Required slices"),
+    warning && h("p", { role: "alert", style: { color: "var(--critical-text)", margin: 0 } }, warning),
     h(
       "p",
       { class: "faint", style: { margin: 0 } },
-      "Add targets for text-valued fields in the current tuning rows, up to 20. Each uses the same gates, rules, and accuracy basis as the overall check. A missing or unevaluable slice prevents a pass. Held-out rows are excluded. Saved targets stay until you remove them.",
+      `Add targets for text-valued fields in the current tuning rows, up to ${MAX_SLICE_TARGETS}. Each uses the same gates, rules, and accuracy basis as the overall check. A missing or unevaluable slice prevents a pass. Held-out rows are excluded. Saved targets stay until you remove them.`,
     ),
     targets.map((target, i) =>
       h(
@@ -913,12 +933,7 @@ function checkSliceForm() {
         ),
       ),
     ),
-    add ||
-      h(
-        "p",
-        { class: "faint", style: { margin: 0 } },
-        targets.length >= 20 ? "20 slice targets selected." : "No unused text-valued slices in these tuning rows.",
-      ),
+    add,
   );
 }
 
@@ -961,6 +976,12 @@ export function checkSaveBody(rep) {
   };
   const existing = b.datasets.find((x) => x.id === b.dataset.id)?.check;
   const model = gateModel() || "the current model";
+  const save = h(
+    "button",
+    { class: "btn sm", onclick: saveCheck },
+    icon("check"),
+    existing ? "Replace the saved check" : `Save check to ${b.dataset.id}`,
+  );
   return [
     title,
     h(
@@ -979,15 +1000,10 @@ export function checkSaveBody(rep) {
         50,
       ),
       field("coverage", "automated, at least", 0),
-      h(
-        "button",
-        { class: "btn sm", onclick: saveCheck },
-        icon("check"),
-        existing ? "Replace the saved check" : `Save check to ${b.dataset.id}`,
-      ),
+      save,
     ),
     verdict,
-    h("div", { id: "check-slice-form" }, checkSliceForm()),
+    h("div", { id: "check-slice-form" }, checkSliceForm(save)),
   ];
 }
 
