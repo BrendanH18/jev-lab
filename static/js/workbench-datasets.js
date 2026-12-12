@@ -23,7 +23,7 @@ import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { rowsText, bulkUnsaved, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { replaceRows, settleLabels } from "./workbench-bulk.js";
-import { checkItem } from "./workbench-checks.js";
+import { checkItem, reloadCheckSlices } from "./workbench-checks.js";
 import { repolicy } from "./workbench-policy.js";
 import { agreeButton, agreePanel } from "./workbench-dataset-agreement.js";
 import { bundleImportForm, exportBundle } from "./workbench-dataset-bundles.js";
@@ -121,22 +121,22 @@ export async function loadDataset(id) {
     const changed = b.datasets.find((x) => x.id === id)?.revision !== summary.revision;
     if (changed && !confirmReviewDiscard(id)) return;
     const previous = b.dataset;
-    if (!replaceRows(rowsText(dataset.rows), `“${dataset.name || id}”`)) return;
+    const text = rowsText(dataset.rows);
+    const sameRun =
+      b.result && b.runText === text && JSON.stringify(b.ranQuestions) === JSON.stringify(dataset.questions);
+    const sameEditor = sameRun && previous.id === id;
+    const slices =
+      sameEditor && b.checkSlices.datasetId === id
+        ? reloadCheckSlices(b.checkSlices, dataset.check?.slice_targets || [])
+        : { datasetId: null, targets: null };
+    if (!slices || !replaceRows(text, `“${dataset.name || id}”`)) return;
     if (changed) {
       delete b.checkRuns[id];
       delete b.agreeRuns[id];
     }
     b.datasets = b.datasets.map((x) => (x.id === id ? summary : x));
-    // A check-only conflict can reuse this run. Keep its applied rules and any edited
-    // slice targets, while untouched targets follow the newly loaded check.
-    const sameRun =
-      b.result && b.runText === b.savedText && JSON.stringify(b.ranQuestions) === JSON.stringify(dataset.questions);
-    const sameEditor = sameRun && previous.id === id;
     const savedRules = dataset.rules || "";
     const keepRules = sameEditor && (previous.savedRules === savedRules || b.rules.text.trim() !== previous.savedRules);
-    const slices = b.checkSlices;
-    const keepSlices =
-      sameEditor && slices.datasetId === id && JSON.stringify(slices.targets) !== JSON.stringify(slices.saved);
     b.dataset = {
       id,
       revision: summary.revision,
@@ -146,8 +146,7 @@ export async function loadDataset(id) {
       withQuestions: !!dataset.questions,
       questions: dataset.questions || null,
     };
-    if (keepSlices) slices.saved = dataset.check?.slice_targets || [];
-    else b.checkSlices = { datasetId: null, targets: null };
+    b.checkSlices = slices;
     if (dataset.questions) b.source = "dataset";
     else if (b.source === "dataset") b.source = "current";
     if (!keepRules) {

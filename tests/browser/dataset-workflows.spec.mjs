@@ -170,7 +170,7 @@ async function saveRefundDataset(page, request, base, withCheck = true) {
   await expect(
     await post("/api/workbench/datasets", {
       name: "Refund checks",
-      rows: [{ text: "Please refund the charge", channel: "email", _expect: { refund: true } }],
+      rows: [{ text: "Please refund the charge", channel: "email", region: "west", _expect: { refund: true } }],
       questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
     }),
   ).toBeOK();
@@ -218,6 +218,8 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
     await page.getByLabel("Required slice field").selectOption("channel");
     await button(page, "Add slice target").click();
     await page.getByLabel("channel = email: accurate, at least").fill("93");
+    await other.getByLabel("Required slice field").selectOption("region");
+    await button(other, "Add slice target").click();
     await write(other, save, 200);
     await write(page, save, 400);
     await expect(page.getByRole("alert").filter({ hasText: "Select Load" })).toBeVisible();
@@ -226,6 +228,7 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
     await expect(button(page, replace)).toBeVisible();
 
     await other.locator("#check-accuracy").fill("97");
+    await other.getByLabel("region = west: accurate, at least").fill("98");
     await write(other, replace, 200);
     await write(page, replace, 400);
     await write(page, "Remove check", 400, "checks/delete");
@@ -235,10 +238,13 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
     await button(page, "Load").click();
     await expect(page.getByText(/97\.0% accurate/)).toBeVisible();
     const retried = await write(page, replace, 200);
-    expect(retried.dataset.check).toMatchObject({
-      rules,
-      slice_targets: [{ field: "channel", value: "email", min_accuracy: 0.93 }],
-    });
+    expect(retried.dataset.check.rules).toBe(rules);
+    expect(retried.dataset.check.slice_targets).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: "channel", value: "email", min_accuracy: 0.93 }),
+        expect.objectContaining({ field: "region", value: "west", min_accuracy: 0.98 }),
+      ]),
+    );
     await write(page, "Remove check", 200, "checks/delete");
     await write(page, save, 200);
     await expect(page.getByText(/86\.0% accurate/)).toBeVisible();

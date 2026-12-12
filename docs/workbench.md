@@ -548,7 +548,9 @@ import under a new name.
 If another tab changes the dataset or its check, Workbench blocks a stale check save, replacement,
 removal or dataset deletion. Your edits stay in the tab. Select **Load** beside the dataset to review
 the new version. When the rows and questions still match your run, you can retry with your applied
-rules and edited slice targets. If the rows or questions changed, run Bulk again before saving a check.
+rules and edited slice targets. **Load** combines independent slice edits. If both tabs changed the
+same setting, you can review both values and keep your edit or cancel the load. If the rows or
+questions changed, run Bulk again before saving a check.
 
 The catalog has text search, filters for checks, labeling, saved questions, held-out splits, and
 guidelines, and sorting. **Filter by counts** adds row and per-question count bounds; a blank bound is

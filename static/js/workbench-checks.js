@@ -317,7 +317,8 @@ export async function runCheck(id) {
 function refreshCheck(revision, saved) {
   const b = W.bulk;
   advanceDatasetRevision(revision, saved.revision);
-  if (saved.check && b.checkSlices.datasetId === saved.id) b.checkSlices.saved = saved.check.slice_targets || [];
+  if (saved.check && b.dataset.revision === saved.revision && b.checkSlices.datasetId === saved.id)
+    b.checkSlices.saved = saved.check.slice_targets || [];
   delete b.checkRuns[saved.id];
   b.datasets = b.datasets.map((x) => (x.id === saved.id ? saved : x));
   render();
@@ -787,6 +788,41 @@ function checkSliceTargets() {
     b.checkSlices = { datasetId: b.dataset.id, saved, targets: saved.map((t) => ({ ...t })) };
   }
   return b.checkSlices.targets;
+}
+
+// Apply only edits made since the last load. A canceled conflict leaves the original draft intact.
+export function reloadCheckSlices(draft, saved) {
+  const index = (list) => new Map(list.map((t) => [JSON.stringify([t.field, t.value]), { ...t }]));
+  const before = index(draft.saved);
+  const local = index(draft.targets);
+  const merged = index(saved);
+  const percent = (p) =>
+    Number.isFinite(p) ? p.toLocaleString("en", { style: "percent", maximumFractionDigits: 14 }) : "unset";
+  const describe = (t) =>
+    t ? `requires ${percent(t.min_accuracy)} accuracy and ${percent(t.min_coverage)} automation` : "removes the target";
+  const conflicts = [];
+  for (const key of new Set([...before.keys(), ...local.keys()])) {
+    const old = before.get(key);
+    const edit = local.get(key);
+    const latest = merged.get(key);
+    const changed = ["min_accuracy", "min_coverage"].filter((k) => edit?.[k] !== old?.[k]);
+    if (!changed.length) continue;
+    if (changed.some((k) => latest?.[k] !== old?.[k] && latest?.[k] !== edit?.[k])) {
+      const { field, value } = edit || old;
+      conflicts.push(`${field} = ${value}\nThe saved check ${describe(latest)}.\nYour draft ${describe(edit)}.`);
+    }
+    if (!edit) merged.delete(key);
+    else if (!latest) merged.set(key, edit);
+    else for (const k of changed) latest[k] = edit[k];
+  }
+  if (
+    conflicts.length &&
+    !confirm(
+      `Your slice edits conflict with the saved check. Keep your edits in the form?\n\n${conflicts.join("\n\n")}\n\nLoading does not save a check. Cancel leaves this tab unchanged.`,
+    )
+  )
+    return null;
+  return { datasetId: draft.datasetId, saved, targets: [...merged.values()] };
 }
 
 function checkSliceForm() {
