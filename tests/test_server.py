@@ -123,7 +123,14 @@ class HttpTests(unittest.TestCase):
             old = pool.submit(self.autopilot_request, "process", payload)
             try:
                 self.assertTrue(old_entered.wait(5))
-                self.assertEqual(self.autopilot_request("reset", {}), (200, initial))
+                status, reset = self.autopilot_request("reset", {})
+                self.assertEqual(status, 200)
+                self.assertNotEqual(reset["generation"], initial["generation"])
+                self.assertEqual(reset, {**initial, "generation": reset["generation"]})
+                status, error = self.autopilot_request("process", {**payload, "generation": initial["generation"]})
+                self.assertEqual(status, 400, error)
+                self.assertEqual(error["reason"], "inbox_reset")
+                self.assertEqual(len(client.calls), 1)
                 new = pool.submit(self.autopilot_request, "process", payload)
                 self.assertTrue(new_entered.wait(5))
 
@@ -131,7 +138,7 @@ class HttpTests(unittest.TestCase):
                 status, error = old.result(timeout=5)
                 self.assertEqual(status, 400, error)
                 self.assertIn("inbox was reset", error["error"])
-                self.assertEqual(self.autopilot_request("state"), (200, initial))
+                self.assertEqual(self.autopilot_request("state"), (200, reset))
 
                 status, error = self.autopilot_request("process", payload)
                 self.assertEqual(status, 400, error)
@@ -142,7 +149,7 @@ class HttpTests(unittest.TestCase):
                 new_release.set()
             status, result = new.result(timeout=5)
             self.assertEqual(status, 200, result)
-            expected = {**result["worlds"], "records": [result["record"]]}
+            expected = {**reset, **result["worlds"], "records": [result["record"]]}
             self.assertEqual(self.autopilot_request("state"), (200, expected))
             for world in result["worlds"].values():
                 self.assertEqual(len(world["outbox"]), 1)
@@ -158,7 +165,9 @@ class HttpTests(unittest.TestCase):
 
         client = FakeClient(picker)
         payload = {"id": "priya-shipping"}
-        with patch.object(server, "autopilot", Autopilot(client)), ThreadPoolExecutor(max_workers=1) as pool:
+        pilot = Autopilot(client)
+        initial = pilot.snapshot()
+        with patch.object(server, "autopilot", pilot), ThreadPoolExecutor(max_workers=1) as pool:
             first = pool.submit(self.autopilot_request, "process", payload)
             try:
                 self.assertTrue(entered.wait(5))
@@ -175,7 +184,7 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(status, 400, error)
             self.assertIn("already processed", error["error"])
             self.assertEqual(len(client.calls), 1)
-            expected = {**result["worlds"], "records": [result["record"]]}
+            expected = {**initial, **result["worlds"], "records": [result["record"]]}
             self.assertEqual(self.autopilot_request("state"), (200, expected))
             for world in result["worlds"].values():
                 self.assertEqual(len(world["outbox"]), 1)

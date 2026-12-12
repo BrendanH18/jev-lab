@@ -25,6 +25,14 @@ class GameNotFound(LookupError):
     """The requested game is no longer in memory."""
 
 
+class TurnConflict(ValueError):
+    """The player needs the current public game before asking again."""
+
+    def __init__(self, message: str, game: dict) -> None:
+        super().__init__(message)
+        self.game = game
+
+
 def load_words() -> List[dict]:
     words = []
     for line in (SAMPLES_DIR / "words.txt").read_text().splitlines():
@@ -140,9 +148,9 @@ class Games:
                 if expected_turn <= len(game["turns"]) and game["turns"][expected_turn - 1]["text"] == text:
                     return self.public(game)
                 if expected_turn != len(game["turns"]) + 1:
-                    raise ValueError("This turn is out of date.")
+                    raise TurnConflict("This turn is out of date.", self.public(game))
             if game["over"]:
-                raise ValueError("This game is over. Start a new one.")
+                raise TurnConflict("This game is over. Start a new one.", self.public(game))
             return self._take_turn(game, text)
 
     def _take_turn(self, game: dict, text: str) -> dict:

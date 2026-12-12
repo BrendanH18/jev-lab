@@ -142,3 +142,55 @@ test("connecting a key retries after the old key fails", async ({ page }) => {
   await expect(page.locator(".toast.error")).toHaveCount(0);
   expect(searches).toBe(2);
 });
+
+test("connecting a key leaves unsubmitted Find questions and document edits private", async ({ page }) => {
+  const searches = [];
+  await page.route("**/api/find", async (route) => {
+    searches.push(route.request().postDataJSON());
+    if (searches.length === 1) await route.fulfill({ status: 401, json: { error: "Key required" } });
+    else await route.continue();
+  });
+  await page.goto(`${app.base}/find`);
+  const search = page.getByRole("button", { name: "Search", exact: true });
+  await expect.poll(() => searches.length).toBe(1);
+  await expect(search).toBeEnabled();
+  const query = page.getByRole("textbox", { name: "Question 1", exact: true });
+  await query.fill("What are our opening hours?");
+  await page.evaluate(() => window.dispatchEvent(new Event("jev:key")));
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Document text" });
+  await editor.fill("Draft hours for Monday.");
+  await page.evaluate(() => window.dispatchEvent(new Event("jev:key")));
+  await expect(editor).toHaveValue("Draft hours for Monday.");
+  await editor.fill("Our store opens at eight.");
+  await search.click();
+  await expect(page.locator("#results .q").first()).toContainText("What are our opening hours?");
+  expect(searches).toHaveLength(2);
+  expect(searches[1].text).toBe("Our store opens at eight.");
+});
+
+test("connecting a key only retries an unchanged Find search that failed with 401", async ({ page }) => {
+  const pending = Promise.withResolvers();
+  const searches = [];
+  await page.route("**/api/find", async (route) => {
+    searches.push(route.request().postDataJSON());
+    if (searches.length === 1) return route.fulfill({ status: 401, json: { error: "Key required" } });
+    if (searches.length === 2) await pending.promise;
+    await route.continue();
+  });
+  await page.goto(`${app.base}/find`);
+  await expect.poll(() => searches.length).toBe(1);
+  await expect(page.locator("#search")).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("jev:key")));
+  await expect.poll(() => searches.length).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event("jev:key")));
+  pending.resolve();
+  await expect(page.locator("#results .q").first()).toBeVisible();
+  const restarted = await page.locator("#search").evaluate((button) => {
+    window.dispatchEvent(new Event("jev:key"));
+    return button.disabled;
+  });
+  expect(restarted).toBe(false);
+  expect(searches).toHaveLength(2);
+  expect(searches[1]).toEqual(searches[0]);
+});

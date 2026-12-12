@@ -45,8 +45,8 @@ async function boot() {
   });
   $("#search").addEventListener("click", search);
   window.addEventListener("jev:key", () => {
-    invalidateResults();
-    search();
+    keyRevision++;
+    if (unauthorizedRevision === S.revision) search();
   });
   search();
 }
@@ -171,6 +171,8 @@ function renderQueries(focusIndex) {
 
 let activeRevision = null;
 let queuedRevision = null;
+let unauthorizedRevision = null;
+let keyRevision = 0;
 
 async function search() {
   const btn = $("#search");
@@ -183,6 +185,8 @@ async function search() {
     return;
   }
   activeRevision = revision;
+  unauthorizedRevision = null;
+  const submittedKey = keyRevision;
   btn.disabled = true;
   mount(btn, h("span", { class: "spin" }), " Searching…");
   try {
@@ -193,7 +197,13 @@ async function search() {
     renderResults();
     renderDoc();
   } catch (e) {
-    if (revision === S.revision) handleError(e);
+    if (revision !== S.revision) return;
+    if (e.status === 401) {
+      // A key can connect either before or after the failed search returns.
+      if (submittedKey !== keyRevision) queuedRevision = revision;
+      else unauthorizedRevision = revision;
+    }
+    handleError(e);
   } finally {
     activeRevision = null;
     btn.disabled = false;
