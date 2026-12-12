@@ -197,7 +197,8 @@ intend. Defaults reflect the observed answer, not ground truth. A name whose ID 
 name. To update a test, open it from **Tests**.
 
 If another tab changes or deletes the test, Workbench blocks the update and refreshes **Tests**.
-Your edits stay in Build. Copy any edits you want to keep before reopening the current test.
+Your edits stay in Build. Reopening a test asks before discarding changes. Copy any name, notes or
+expectations you want to keep first, since the Build draft contains only the request.
 The same protection applies when loading pictures or deleting a test.
 
 ```json

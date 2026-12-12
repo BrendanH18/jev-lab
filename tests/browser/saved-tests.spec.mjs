@@ -104,7 +104,7 @@ for (const [title, leaveTests] of [
   });
 }
 
-test("reopening a test discards unsaved expectation edits and uses its saved expectation", async ({ page }) => {
+test("confirming replacement discards expectation edits and uses the saved expectation", async ({ page }) => {
   const open = page.getByRole("button", { name: "Open Beta in Build" });
   const run = page.getByRole("button", { name: "Run", exact: true });
   const save = page.getByRole("button", { name: "Save as test", exact: true });
@@ -114,6 +114,7 @@ test("reopening a test discards unsaved expectation edits and uses its saved exp
   await save.click();
   await minimum.fill("0.11");
   await page.getByRole("tab", { name: /^Tests/ }).click();
+  page.once("dialog", (dialog) => dialog.accept());
   await open.click();
   await run.click();
   await save.click();
@@ -165,6 +166,14 @@ test("a stale Tests tab keeps draft expectations until the newer test is reopene
   await save(page).click();
   expect((await retry).status()).toBe(400);
   await page.getByRole("tab", { name: /^Tests/ }).click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await button(page, "Open Updated in Build").click();
+  await expect(page).toHaveURL(`${app.base}/workbench#tests`);
+  await page.getByRole("tab", { name: "Build", exact: true }).click();
+  await expect(minimum(page)).toHaveValue("0.11");
+  await minimum(page).fill("0.12");
+  await page.getByRole("tab", { name: /^Tests/ }).click();
+  page.once("dialog", (dialog) => dialog.accept());
   await editTest(page, "Updated");
   await expect(minimum(page)).toHaveValue("0.93");
 });

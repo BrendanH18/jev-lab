@@ -9,6 +9,7 @@ import {
   parseState,
   questionEditorError,
   setBuildBaseline,
+  testFormSnapshot,
   toQuestions,
 } from "./workbench-build.js";
 import { W } from "./workbench-state.js";
@@ -416,6 +417,8 @@ async function saveTest() {
             ([qid, checks]) => Object.hasOwn(questions, qid) && Object.keys(checks).length,
           ),
         );
+    // Capture before awaiting the save. Edits made while it is in flight are still unsaved.
+    const submittedForm = testFormSnapshot(repair ? expect : W.expect);
     W.testSave = api("/api/workbench/items", {
       id: W.editingId || undefined,
       expected_revision: W.editingId ? (W.editingRevision ?? null) : undefined,
@@ -430,6 +433,7 @@ async function saveTest() {
       if (W.buildDocument === submittedDocument) {
         W.editingId = item.id;
         W.editingRevision = item.revision;
+        W.testFormBaseline = submittedForm;
         if (!repair || (W.expectRepair === repair && repair.text === repairText)) {
           W.saveOpen = false;
           if (repair) {

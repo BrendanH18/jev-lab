@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const setBuildBaseline = workbenchSource.match(/function setBuildBaseline\(context\) \{[\s\S]*?\n\}/)[0];
+const testFormSnapshot = workbenchSource.match(/function testFormSnapshot\([\s\S]*?\n\}/)[0];
+const handler = `${testFormSnapshot}\n${workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0]}`;
 
 test("a name collision retains the editor and a renamed retry saves the current expectations", async () => {
   // Exercise the page's real submit handler without booting the DOM or making model calls.
-  const source = workbenchSource;
-  const handler = source.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
   const questions = { urgent: { type: "noul", instructions: "Urgent?" } };
   const state = {
     expect: { urgent: { max: 0.5 }, removed: { min: 0.9 } },
@@ -72,7 +72,6 @@ test("a name collision retains the editor and a renamed retry saves the current 
 });
 
 test("correcting legacy expectations explicitly updates the same test without Build answers", async () => {
-  const handler = workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
   const W = {
     stateText: "Synthetic draft",
     saveName: "Legacy",
@@ -143,7 +142,6 @@ test("a Choice question can replace out-of-range bounds authored for a Score que
 });
 
 async function pendingSave({ switched = false } = {}) {
-  const handler = workbenchSource.match(/async function saveTest\(\) \{[\s\S]*?\n\}/)[0];
   const W = { stateText: "submitted", expect: {}, questions: [], saveName: "Coffee", buildDocument: 0, saveOpen: true };
   if (switched) {
     W.editingId = "first";

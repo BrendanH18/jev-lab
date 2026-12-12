@@ -320,6 +320,8 @@ Bind Build updates, picture loads, deletions, spend previews and runs to the sav
 user saw. Hash each item before adapting legacy expectations for display. Compare and write under
 the saved-test lock. A catalog refresh must never advance the open editor's version. Reject an
 entire batch if any selected test changed or disappeared. Keep revisions out of saved files.
+Confirm before replacing edits to a saved test's name, notes or expectations. These fields
+stay outside the Build draft and do not invalidate the model answers.
 
 Saved-test selections and results are session-only. Filters never change selection or the scope
 of Run all. Every paid run and its spend preview use the same explicit nonempty IDs. An empty list

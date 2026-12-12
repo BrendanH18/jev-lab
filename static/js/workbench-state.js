@@ -25,6 +25,7 @@ export const W = {
   saveNotes: "",
   editingId: null,
   editingRevision: null, // The version opened or saved in Build, independent of Tests catalog refreshes.
+  testFormBaseline: null, // Saved-test fields stay separate from the request and its model results.
   bulk: {
     rowsText: "",
     result: null,
