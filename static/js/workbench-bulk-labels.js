@@ -1,5 +1,5 @@
 // Bulk and Review share the label picker and rescore the same results when a label changes.
-import { h } from "./common.js";
+import { h, toast } from "./common.js";
 import { W } from "./workbench-state.js";
 import { answerClasses, labelText, labelValue, recalibrate } from "./workbench-calibrate.js";
 import { repolicy } from "./workbench-policy.js";
@@ -8,6 +8,7 @@ import { render } from "./workbench.js";
 // A label picker for one row and question. Changing it rescores everything that reads labels.
 export function labelSelect(r, qid) {
   const b = W.bulk;
+  const result = b.result;
   const answer = r.answers?.[qid];
   if (!answer) return null;
   if (answer.type === "box") {
@@ -41,11 +42,13 @@ export function labelSelect(r, qid) {
     extra,
   );
   sel.addEventListener("change", async () => {
+    // A new run may be scoring its answers while the previous table is still on screen.
+    if (b.result !== result) return toast("The results changed. Check the row and edit its label again.", "error");
     const value = labelValue(sel.value, answer.type);
     const labels = { ...(b.labels[r.index] || {}) };
     if (value === null) delete labels[qid];
     else labels[qid] = value;
-    b.labels[r.index] = labels;
+    b.labels = { ...b.labels, [r.index]: labels };
     b.review.kept.delete(`${r.index}:${qid}`); // a changed label is checked afresh
     b.labelsDirty = true;
     await Promise.all([recalibrate(), repolicy()]);

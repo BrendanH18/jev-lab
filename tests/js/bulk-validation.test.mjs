@@ -21,8 +21,15 @@ test("Bulk Run reports a current Build duplicate-key error before requesting any
 const bulkRowHelpers = new Function(
   ["rowsPayload", "rowLineFor", "rowsText", "countRows", "jsonMembers", "patchRowLabels", "rowsWithBulkLabels"]
     .map((name) => workbenchSource.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0])
-    .join("\n") + "; return { rowsText, countRows, rowsWithBulkLabels };",
+    .join("\n") + "; return { rowsText, countRows, rowsPayload, rowsWithBulkLabels };",
 )();
+
+test("a leading BOM keeps a pasted JSON array structured for counting and submission", () => {
+  const rows = [{ text: "Refund", _expect: { urgent: false }, _test: true }, { text: "Ship\ufefftoday" }];
+  const pasted = "\ufeff " + JSON.stringify(rows);
+  assert.equal(bulkRowHelpers.countRows(pasted), 2);
+  assert.deepEqual(bulkRowHelpers.rowsPayload(pasted), rows);
+});
 
 test("keeping a label changes only its line and retains data past the paid run cap", () => {
   const rows = Array.from({ length: 205 }, (_, i) => ({ text: `Ticket ${i}`, source: i }));

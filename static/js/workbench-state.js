@@ -156,8 +156,11 @@ export const W = {
 // A check, guideline or score changes the saved file without changing the rows being edited.
 // Never advance the editor past an intervening edit just because the catalog was refreshed.
 export function advanceDatasetRevision(previous, next) {
-  const d = W.bulk.dataset;
-  if (d.id && d.revision === previous) d.revision = next;
+  const { dataset, testScore } = W.bulk;
+  if (!dataset.id || dataset.revision !== previous) return;
+  dataset.revision = next;
+  // Keep an existing score visible across these writes without changing the report's original revision.
+  if (testScore && testScore.revision === previous) testScore.revision = next;
 }
 
 export const canon = (v) =>

@@ -260,6 +260,17 @@ class InputTests(unittest.TestCase):
 
 
 class BulkLabelTests(unittest.TestCase):
+    def test_leading_bom_does_not_send_labels_or_expose_test_rows_to_compare(self):
+        rows = workbench.parse_rows('\ufeff {"text":"refund","_expect":{"refund":true},"_test":true}\r\nhi')
+        questions = {"refund": {"type": "noul", "instructions": "Refund?"}}
+        client = FakeClient()
+        report = workbench.run_bulk(client, rows, questions)
+        self.assertCountEqual([state for state, _ in client.calls], [{"text": "refund"}, {"text": "hi"}])
+        self.assertEqual(report["results"][0]["expect"], {"refund": True})
+        client.calls.clear()
+        workbench.run_compare(client, rows, [{"questions": questions}, {"questions": questions}])
+        self.assertEqual([state for state, _ in client.calls], [{"text": "hi"}] * 2)
+
     def test_labels_are_removed_before_the_call_and_returned(self):
         client = FakeClient(lambda s, q: {"wants_refund": 0.9})
         report = workbench.run_bulk(

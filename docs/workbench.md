@@ -601,8 +601,9 @@ synthetic dataset as a fixture, review its rows and add it with `git add -f`.
 | `POST /api/workbench/datasets/load` | `id` | `dataset`: the saved file, and `summary` from the same revision |
 | `POST /api/workbench/datasets/delete` | `id`, optional `expected_revision` from the catalog | `deleted`: whether a file was removed |
 
-Workbench sends the summary's `revision` as `expected_revision` when deleting a dataset or changing
-its check. A mismatch returns HTTP 400 without writing. API clients that omit this field skip the guard.
+Workbench sends the summary's `revision` as `expected_revision` when deleting a dataset, changing
+its check or creating, scoring or removing a test split. A mismatch returns HTTP 400 without writing.
+API clients that omit this field skip the guard.
 
 #### Undo a dataset change: history
 
@@ -988,7 +989,8 @@ rows' answers from this run: accuracy when automated with a 95% interval, the sh
 each gated question's accuracy, beside the same numbers on the tuning rows. A gate usually does a
 little worse on test rows; much worse means it fits the tuning rows more than the task. The report
 never says which test rows were wrong. Load the dataset and run its saved rows unchanged first,
-since every test row needs an answer.
+since every test row needs an answer. If another tab changes the dataset, select **Load** to review
+the current split. A rejected score does not count as a look.
 
 Each score is a *look*, and the dataset file records it under `"test"`: the time, gates, signal, and
 model, never answers or results. The page shows the count and asks before a second look. A gate or
@@ -1001,9 +1003,9 @@ is a handful, so the interval is wide; the split pays off as the dataset grows.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `POST /api/workbench/datasets/test/lock` | `id`, `share` (0.1 to 0.5, default 0.25) | `dataset`: the summary, with `test` (`rows`, `looks`, `locked_at`) |
-| `POST /api/workbench/datasets/test/score` | `id`, `rows` (Policy's rows for every test row), `gates`, optional `signal`, `rules`, and `model` | Policy's counts and accuracy over the test rows, per-question `accuracy` with intervals, `look` (this look's number), `earlier` looks, `previous_revision` and updated `revision` |
-| `POST /api/workbench/datasets/test/remove` | `id` | `removed`: whether the dataset had test rows |
+| `POST /api/workbench/datasets/test/lock` | `id`, `share` (0.1 to 0.5, default 0.25), optional `expected_revision` from the catalog | `dataset`: the summary, with `test` (`rows`, `looks`, `locked_at`) |
+| `POST /api/workbench/datasets/test/score` | `id`, `rows` (Policy's rows for every test row), `gates`, optional `signal`, `rules`, `model` and `expected_revision` from loading or saving the dataset | Policy's counts and accuracy over the test rows, per-question `accuracy` with intervals, `look` (this look's number), `earlier` looks, `previous_revision` and updated `revision` |
+| `POST /api/workbench/datasets/test/remove` | `id`, optional `expected_revision` from the catalog | `removed`: whether the dataset had test rows |
 
 ### Keep a gate as a check
 

@@ -583,8 +583,12 @@ async function runBulk() {
     const questions = bulkQuestions();
     if (!Object.keys(questions).length) return toast("No questions. Build some first or pick the sample.", "error");
     if (!settleLabels("Run the rows box")) return;
+    const b = W.bulk;
+    const before = b.result;
+    const labels = b.labels;
     const request = bulkRequestSnapshot();
     const snapshot = bulkRetryContext(request);
+    const current = () => b.result === before && snapshot === bulkRetryContext(bulkRequestSnapshot());
     try {
       const checked = await checkBulkPreflight(false);
       if (
@@ -600,8 +604,8 @@ async function runBulk() {
         !(await confirmSpend(api, "bulk", { rows: request.rows, questions: request.questions, model: request.model }))
       )
         return;
-      if (snapshot !== bulkRetryContext(bulkRequestSnapshot()))
-        return toast("Rows, questions, or model changed. Run again with the current inputs.", "error");
+      if (b.labels !== labels || !current())
+        return toast("Rows, labels, questions, or model changed. Run again with the current inputs.", "error");
     } catch (e) {
       handleError(e);
       render();
@@ -614,14 +618,16 @@ async function runBulk() {
     }
     updateBulkRetry();
     try {
-      const b = W.bulk;
-      const before = b.result;
       const result = await api("/api/workbench/bulk", {
         rows: request.rows,
         questions: request.questions,
         model: request.model,
       });
-      if (b.result !== before || snapshot !== bulkRetryContext(bulkRequestSnapshot())) {
+      // An edit made after spending started belongs to the rows and questions in the previous table.
+      const edited = b.labelsDirty && b.labels !== labels;
+      const sameRowsAndQuestions =
+        b.runText === request.rowsText && JSON.stringify(b.ranQuestions) === JSON.stringify(request.questions);
+      if (!current() || (edited && !sameRowsAndQuestions)) {
         return toast(
           "Bulk finished for an earlier request. The current editor and results were kept; run the current inputs again.",
           "error",
@@ -635,10 +641,12 @@ async function runBulk() {
       b.pin = true;
       b.checkForm = { accuracy: null, coverage: null };
       b.testScore = null;
-      b.labelsDirty = false;
       b.sortKey = null;
-      b.labels = {};
-      for (const r of b.result.results) if (r.expect) b.labels[r.index] = { ...r.expect };
+      if (!edited) {
+        b.labelsDirty = false;
+        b.labels = {};
+        for (const r of b.result.results) if (r.expect) b.labels[r.index] = { ...r.expect };
+      }
       b.review = { report: null, kept: new Set(), all: { suspects: false, next: false } };
       // Keep priced mistakes that still name a question and two of its answers; the new run may ask other questions.
       const asked = bulkQuestionsForResult(b.result);
@@ -976,9 +984,7 @@ function keepLabels(quiet = false) {
   b.sets.context = setFitContext();
   if (fit !== null) b.sets.fitted = b.sets.context;
   b.labelsDirty = false;
-  if (!quiet) {
-    render();
-    toast("Kept labels in the rows editor.");
-  }
+  render(); // Keep the editor in sync even if the next spend or save is canceled.
+  if (!quiet) toast("Kept labels in the rows editor.");
   return true;
 }

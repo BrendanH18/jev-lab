@@ -60,9 +60,13 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
 
     await page.locator("#bulk-run").click();
     await page.getByRole("button", { name: "Score this gate on 2 test rows · look 1" }).click();
-    await expect(page.getByRole("columnheader", { name: "accuracy on every test row" })).toBeVisible();
+    const report = page.getByRole("columnheader", { name: "accuracy on every test row" });
+    await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save check to support-labels-copy" })).toBeVisible();
+    await page.getByRole("button", { name: "Save check to support-labels-copy" }).click();
+    await expect(copy.getByRole("button", { name: "Remove check" })).toBeVisible();
+    await expect(report).toBeVisible();
+    await expect(copy.getByText(/· 1 look$/)).toBeVisible();
     expect(calls.map((state) => state.text).sort()).toEqual(inputs.sort());
     expect(calls.every((state) => Object.keys(state).length === 1)).toBe(true);
     expect(errors).toEqual([]);
@@ -162,6 +166,140 @@ function refundApp(calls) {
     ];
   });
 }
+
+async function splitWriter(page, base) {
+  await page.goto(`${base}/workbench#bulk`);
+  const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+  return async (name, held, notes = "") => {
+    const rows = ["order", "bag", "mug", "beans"].map((item, i) => ({
+      text: `Refund my ${item}`,
+      _expect: { refund: true },
+      ...(held.includes(i) ? { _test: true } : {}),
+    }));
+    const questions = { refund: { type: "noul", instructions: "Does the customer want a refund?" } };
+    await expect(
+      await page.request.post(`${base}/api/workbench/datasets`, {
+        data: { name, notes, rows, questions },
+        headers: { "X-Jev-Token": token },
+      }),
+    ).toBeOK();
+  };
+}
+
+test("a stale tab cannot lock, score or remove a changed test split", async ({ page }) => {
+  const calls = [];
+  const app = await refundApp(calls);
+  try {
+    const save = await splitWriter(page, app.base);
+    await save("Refunds", []);
+    await page.reload();
+    page.on("dialog", (dialog) => dialog.accept());
+    const stale = async (action, submit) => {
+      const pending = page.waitForResponse(`**/api/workbench/datasets/test/${action}`);
+      await submit();
+      const response = await pending;
+      expect(response.status()).toBe(400);
+      expect((await response.json()).error).toContain("The saved dataset or check changed");
+    };
+    const split = page.getByLabel("Hold out test rows from refunds");
+    await expect(split).toBeVisible();
+    await save("Refunds", [], "Updated elsewhere");
+    await stale("lock", () => split.selectOption("0.25"));
+    await expect(page.getByRole("alert").filter({ hasText: "Select Load" })).toBeVisible();
+
+    const load = page.getByRole("button", { name: "Load", exact: true });
+    await save("Refunds", [0, 1]);
+    await load.click();
+    const rows = page.locator("#bulk-rows").getByRole("textbox");
+    await expect(rows).toHaveValue(/"_test":true/);
+    const original = await rows.inputValue();
+    await page.locator("#bulk-run").click();
+    const score = page.getByRole("button", { name: "Score this gate on 2 test rows · look 1" });
+    await expect(score).toBeVisible();
+    // A row count alone cannot tell these two splits apart.
+    await save("Refunds", [2, 3]);
+    await stale("score", () => score.click());
+    const remove = page.getByRole("button", { name: "Remove test split" });
+    await stale("remove", () => remove.click());
+    await expect(rows).toHaveValue(original);
+
+    await load.click();
+    await expect(rows).not.toHaveValue(original);
+    await expect(page.getByText(/· 0 looks$/)).toBeVisible();
+    await remove.click();
+    await expect(split).toBeVisible();
+    expect(calls).toHaveLength(4);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Load discards unsaved table labels before reusing answers for a test score", async ({ page }) => {
+  const calls = [];
+  const app = await refundApp(calls);
+  try {
+    const save = await splitWriter(page, app.base);
+    await save("Refunds", [0, 1]);
+    await page.reload();
+    const load = page.getByRole("button", { name: "Load", exact: true });
+    await load.click();
+    await expect(page.getByText("loaded", { exact: true })).toBeVisible();
+    await page.locator("#bulk-run").click();
+    const label = page.locator("#bulk-table").getByRole("combobox", { name: "Label for row 1" });
+    await label.selectOption("no");
+    await expect(page.getByText("Unsaved rows or labels", { exact: true })).toBeVisible();
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await load.click();
+    await expect(label).toHaveValue("yes");
+    const [score] = await Promise.all([
+      page.waitForResponse("**/api/workbench/datasets/test/score"),
+      page.getByRole("button", { name: "Score this gate on 2 test rows · look 1" }).click(),
+    ]);
+    expect(await score.json()).toMatchObject({ labeled: 2, correct: 2, accuracy: 1 });
+    expect(calls).toHaveLength(4);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a late score stays with its dataset even when the next one has identical rows and gates", async ({ page }) => {
+  const calls = [];
+  const app = await refundApp(calls);
+  try {
+    const save = await splitWriter(page, app.base);
+    await save("Original", [0, 1]);
+    await save("Copy", [0, 1]);
+    await page.reload();
+    const load = async (id) => {
+      const card = page.locator(`[data-dataset-id="${id}"]`);
+      await card.getByRole("button", { name: "Load", exact: true }).click();
+      await expect(card.getByText("loaded", { exact: true })).toBeVisible();
+    };
+    await load("original");
+    await page.locator("#bulk-run").click();
+    const score = page.getByRole("button", { name: "Score this gate on 2 test rows · look 1" });
+    const path = "**/api/workbench/datasets/test/score";
+    const release = Promise.withResolvers();
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      await release.promise;
+      await route.fulfill({ response });
+    });
+    try {
+      await Promise.all([page.waitForRequest(path), score.click()]);
+      await load("copy");
+    } finally {
+      release.resolve();
+    }
+    await expect(page.locator('[data-dataset-id="original"]').getByText(/· 1 look$/)).toBeVisible();
+    await expect(score).toBeEnabled();
+    await expect(page.getByRole("columnheader", { name: "accuracy on every test row" })).toHaveCount(0);
+    expect(calls).toHaveLength(4);
+  } finally {
+    await app.close();
+  }
+});
 
 async function saveRefundDataset(page, request, base, withCheck = true) {
   await page.goto(`${base}/workbench#bulk`);

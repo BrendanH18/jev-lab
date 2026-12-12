@@ -23,6 +23,7 @@ import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { rowsText, bulkUnsaved, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { replaceRows, settleLabels } from "./workbench-bulk.js";
+import { recalibrate } from "./workbench-calibrate.js";
 import { checkItem, reloadCheckSlices } from "./workbench-checks.js";
 import { repolicy } from "./workbench-policy.js";
 import { agreeButton, agreePanel } from "./workbench-dataset-agreement.js";
@@ -114,22 +115,30 @@ async function saveDataset() {
   }
 }
 
-export async function loadDataset(id) {
+export async function loadDataset(id, { afterSplit } = {}) {
   const b = W.bulk;
   try {
     const { dataset, summary } = await api("/api/workbench/datasets/load", { id });
+    // A split reload must leave a new editor and any intervening label corrections alone.
+    if (afterSplit && (b.dataset !== afterSplit || b.dataset.id !== id)) return;
+    if (afterSplit && bulkUnsaved())
+      return toast("The test split changed. Your edits are still here. Select Load to review the saved rows.", "error");
     const changed = b.datasets.find((x) => x.id === id)?.revision !== summary.revision;
     if (changed && !confirmReviewDiscard(id)) return;
     const previous = b.dataset;
     const text = rowsText(dataset.rows);
-    const sameRun =
-      b.result && b.runText === text && JSON.stringify(b.ranQuestions) === JSON.stringify(dataset.questions);
+    const sameRows = !afterSplit && b.result && b.runText === text;
+    const sameRun = sameRows && JSON.stringify(b.ranQuestions) === JSON.stringify(dataset.questions);
     const sameEditor = sameRun && previous.id === id;
     const slices =
       sameEditor && b.checkSlices.datasetId === id
         ? reloadCheckSlices(b.checkSlices, dataset.check?.slice_targets || [])
         : { datasetId: null, targets: null };
     if (!slices || !replaceRows(text, `“${dataset.name || id}”`)) return;
+    if (afterSplit) {
+      b.result = null;
+      b.testScore = null;
+    }
     if (changed) {
       delete b.checkRuns[id];
       delete b.agreeRuns[id];
@@ -149,14 +158,22 @@ export async function loadDataset(id) {
     b.checkSlices = slices;
     if (dataset.questions) b.source = "dataset";
     else if (b.source === "dataset") b.source = "current";
-    if (!keepRules) {
-      const rescore = sameRun && (savedRules || b.rules.applied);
-      b.rules = { ...b.rules, text: savedRules, applied: "", checked: "", report: null, error: null };
-      if (rescore) {
-        b.policy.report = null; // No check can be saved from the old report while the new rules are checked.
-        render();
-        await repolicy();
+    const rulesChanged = !keepRules && sameRun && (savedRules || b.rules.applied);
+    if (!keepRules) b.rules = { ...b.rules, text: savedRules, applied: "", checked: "", report: null, error: null };
+    // Reusing answers after Load must not carry discarded table edits into a test score.
+    let labelsChanged = false;
+    if (sameRows) {
+      const labels = {};
+      for (const [i, row] of dataset.rows.entries()) {
+        if (row?._expect) labels[i] = row._expect;
       }
+      labelsChanged = JSON.stringify(labels) !== JSON.stringify(b.labels);
+      if (labelsChanged) b.labels = labels;
+    }
+    if (rulesChanged || labelsChanged) {
+      b.policy.report = null; // Never offer to save or score the previous policy while it is being updated.
+      render();
+      await Promise.all([repolicy(), labelsChanged && recalibrate()]);
     }
     const count = dataset.rows.length;
     toast(`Loaded ${count} row${count === 1 ? "" : "s"}.${sameRun ? "" : " Run Bulk to get answers."}`);
