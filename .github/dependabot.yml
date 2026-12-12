@@ -1,14 +1,22 @@
+# Each ecosystem waits a week after a release before proposing it (cooldown),
+# so a version pulled in its first days never reaches a pull request. One that
+# stays published can still be proposed after the week. Security updates still
+# arrive at once.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       python-dependencies:
@@ -18,6 +26,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       npm-dependencies:
