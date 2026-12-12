@@ -1229,13 +1229,16 @@ class HttpTests(unittest.TestCase):
                 "POST", "/api/workbench/datasets", json.dumps({"name": "Tickets", "rows": rows}), self.post_headers()
             )
             self.assertEqual(status, 200, body)
+            saved = json.loads(body)["dataset"]
+            self.assertRegex(saved["revision"], r"^[0-9a-f]{64}$")
             self.assertEqual(
-                json.loads(body)["dataset"],
+                saved,
                 {
                     "id": "tickets",
+                    "revision": saved["revision"],
                     "name": "Tickets",
                     "notes": "",
-                    "saved_at": json.loads(body)["dataset"]["saved_at"],
+                    "saved_at": saved["saved_at"],
                     "rows": 2,
                     "labeled": 1,
                     "labels": {"dept": 1},
@@ -1247,10 +1250,12 @@ class HttpTests(unittest.TestCase):
                 },
             )
             status, _, body = self.request("GET", "/api/workbench/datasets")
-            self.assertEqual([d["id"] for d in json.loads(body)["datasets"]], ["tickets"])
+            self.assertEqual(json.loads(body)["datasets"], [saved])
             status, _, body = self.request(
                 "POST", "/api/workbench/datasets/load", json.dumps({"id": "tickets"}), self.post_headers()
             )
+            self.assertEqual(json.loads(body)["summary"], saved)
+            self.assertNotIn("revision", json.loads(body)["dataset"])
             self.assertEqual(json.loads(body)["dataset"]["rows"][1], "plain row")
             bad, _, err = self.request(
                 "POST", "/api/workbench/datasets/load", json.dumps({"id": "../.env"}), self.post_headers()

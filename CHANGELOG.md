@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Workbench now rejects a model upgrade if the dataset or saved check changed after the comparison.
-  This keeps an older tab from overwriting newer edits. Compare again to move the check.
+- An older Workbench tab can no longer overwrite or remove a newer check or delete an updated
+  dataset. Your edits stay in the tab. Select **Load** to review the current dataset before retrying.
+  For a model upgrade, compare again if the dataset or check changed after the comparison.
 - Browser specs now follow the guide through **Rules**, Bulk picture rows and pictures in exported
   gates, **Check Bulk inputs**, **Repair dataset labels** and **Preview duplicate cleanup**, the spend
   preview above the budget left and Compare's cascade in both directions. They found three bugs, now

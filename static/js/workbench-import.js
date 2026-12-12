@@ -202,7 +202,6 @@ function renderImportResult() {
       return toast("The import is still being checked. Try again in a moment.", "error");
     if (!n) return toast("No rows to put in the rows box.", "error");
     if (!replaceRows(rowsText(r.rows), `${plural(n, "row")} from ${c.file || "the CSV"}`)) return;
-    b.dataset.id = null;
     c.open = false;
     toast(`${plural(n, "row")} in the rows box${r.labeled ? `, ${r.labeled} labeled` : ""}. Run them to get answers.`);
     render();

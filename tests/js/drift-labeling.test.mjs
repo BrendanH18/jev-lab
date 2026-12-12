@@ -189,7 +189,7 @@ function setup({ items = [fresh(1)], room = 5, dirty = false, api: apiOverride }
     drift: { running: false, busy: false, labelsOpen: true, saved: null, report: { labeling: rep } },
   };
   const bulk = {
-    dataset: { id: "tickets" },
+    dataset: { id: "tickets", revision: "original" },
     datasets: [{ id: "tickets", rows: 1 }],
     checkRuns: { tickets: run },
     rowsText: dirty ? "Unsaved edit" : "Original",
@@ -200,15 +200,24 @@ function setup({ items = [fresh(1)], room = 5, dirty = false, api: apiOverride }
   const calls = [],
     errors = [],
     notices = [];
-  const added = { added: 1, already: 0, room: room - 1, dataset: { id: "tickets", rows: 2 } };
+  const added = {
+    added: 1,
+    already: 0,
+    room: room - 1,
+    previous_revision: "original",
+    dataset: { id: "tickets", rows: 2, revision: "new" },
+  };
   const api = async (path, payload) => {
     calls.push({ path, payload });
     if (apiOverride) return apiOverride(path, payload, added);
     return path.endsWith("/add")
       ? added
-      : { dataset: { rows: ["Original", { ...items[0].row, _expect: items[0].labels }] } };
+      : {
+          dataset: { rows: ["Original", { ...items[0].row, _expect: items[0].labels }] },
+          summary: { revision: "new" },
+        };
   };
-  const funcs = ["queueReady", "rowLineFor", "rowsText", "addDriftLabels"].map(body).join("\n");
+  const funcs = ["queueReady", "rowLineFor", "rowsText", "refreshLabeledRows", "addDriftLabels"].map(body).join("\n");
   const add = new Function(
     "W",
     "api",
@@ -244,6 +253,7 @@ test("saving sends only human labels and inputs, refreshes clean rows, and never
   assert.deepEqual(s.rep.items, [pending]);
   assert.equal(s.rep.session_context, null, "dataset changes invalidate recovery of the original snapshot");
   assert.equal(s.bulk.dataset.id, "tickets");
+  assert.equal(s.bulk.dataset.revision, "new");
   assert.match(s.bulk.rowsText, /Traffic 1/);
   assert.equal(s.bulk.rowsText, s.bulk.savedText);
   assert.equal(s.run.report, null);
@@ -271,6 +281,18 @@ test("saving preserves dirty Bulk input and unlinks the old dataset snapshot", a
   assert.equal(s.bulk.rowsText, "Unsaved edit");
   assert.equal(s.bulk.dataset.id, null);
   assert.equal(s.calls.length, 1);
+});
+
+test("refreshing labels cannot approve another tab's check before the write or during the refresh", async () => {
+  for (const when of ["before", "during"]) {
+    const s = setup();
+    if (when === "before") s.added.previous_revision = "another";
+    else s.added.dataset.revision = "before-refresh";
+    await s.add();
+    assert.match(s.bulk.savedText, /Traffic 1/);
+    assert.equal(s.bulk.dataset.id, "tickets");
+    assert.equal(s.bulk.dataset.revision, null);
+  }
 });
 
 test("a failed or stale-question save keeps all chosen labels", async () => {

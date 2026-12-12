@@ -71,16 +71,23 @@ const find = (node, tag) =>
     : [];
 const text = (node) => (node && typeof node === "object" ? node.children.map(text).join(" ") : String(node));
 
-test("slice form adds selected values, edits percentages, and removes targets", () => {
-  const targets = [{ ...target }];
+const limit = `${source.match(/const\s+MAX_SLICE_TARGETS\s*=\s*\d+\s*;/)[0]}\n${body("sliceLimitWarning")}`;
+
+function sliceForm(targets, save) {
   const W = { bulk: { result: { results: [{ row: { channel: "email" } }, { row: { channel: "chat" } }] } } };
   const funcs = ["availableCheckSlices", "checkSliceForm"].map(body).join("\n");
-  const form = new Function("W", "h", "mount", "checkSliceTargets", `${funcs}; return checkSliceForm;`)(
+  const form = new Function("W", "h", "mount", "checkSliceTargets", `${limit}\n${funcs}; return checkSliceForm;`)(
     W,
     h,
     mount,
     () => targets,
   );
+  return form(save);
+}
+
+test("slice form adds selected values, edits percentages, and removes targets", () => {
+  const targets = [{ ...target }];
+  const form = () => sliceForm(targets, {});
   const first = form();
   assert.deepEqual(
     find(first, "option").map((option) => option.attrs.value),
@@ -102,10 +109,39 @@ test("slice form adds selected values, edits percentages, and removes targets", 
   );
 });
 
+test("Load keeps both additions to a 19-target check and waits for a removal before saving", () => {
+  const initial = Array.from({ length: 19 }, (_, i) => ({ ...target, value: String(i) }));
+  const draft = { datasetId: "coffee", saved: initial, targets: [...initial, target] };
+  const saved = [...initial, { ...target, value: "chat" }];
+  let accept = false;
+  const confirm = (message) => {
+    assert.match(message, /21 slice targets selected\. Remove 1/);
+    return accept;
+  };
+  const reload = new Function("confirm", `${limit}\n${body("reloadCheckSlices")}; return reloadCheckSlices;`)(confirm);
+  assert.equal(reload(draft, saved), null);
+  assert.deepEqual(draft.targets, [...initial, target]);
+  accept = true;
+  const { targets } = reload(draft, saved);
+  assert.deepEqual(targets, [...saved, target]);
+  const save = {};
+  const form = sliceForm(targets, save);
+  assert.equal(save.disabled, true);
+  assert.match(text(form), /21 slice targets selected\. Remove 1/);
+  find(form, "button")[0].attrs.onclick();
+  assert.equal(save.disabled, false);
+  assert.equal(targets.length, 20);
+});
+
 test("save handler sends the current slice configuration with the check", async () => {
   let saved;
   const W = {
-    bulk: { policy: { signal: "confidence", bound: "lower" }, dataset: { id: "coffee" }, datasets: [], checkRuns: {} },
+    bulk: {
+      policy: { signal: "confidence", bound: "lower" },
+      dataset: { id: "coffee", revision: "original" },
+      datasets: [],
+      checkRuns: {},
+    },
   };
   const handler = new Function(
     "W",
@@ -122,7 +158,7 @@ test("save handler sends the current slice configuration with the check", async 
     "render",
     "handleError",
     "confirmReviewDiscard",
-    `${body("saveCheck")}; return saveCheck;`,
+    `${body("advanceDatasetRevision")}; ${body("refreshCheck")}; ${body("saveCheck")}; return saveCheck;`,
   )(
     W,
     (selector) => ({ value: selector.includes("accuracy") ? "95" : "50" }),
@@ -133,9 +169,9 @@ test("save handler sends the current slice configuration with the check", async 
     () => "",
     () => undefined,
     () => [target],
-    async (path, payload) => {
-      if (payload) saved = payload.check;
-      return { datasets: [] };
+    async (_path, payload) => {
+      saved = payload;
+      return { dataset: { id: "coffee", revision: "saved" } };
     },
     () => {},
     () => {},
@@ -145,8 +181,10 @@ test("save handler sends the current slice configuration with the check", async 
     () => true,
   );
   await handler();
-  assert.deepEqual(saved.slice_targets, [target]);
-  assert.equal(saved.bound, "lower");
+  assert.deepEqual(saved.check.slice_targets, [target]);
+  assert.equal(saved.check.bound, "lower");
+  assert.equal(saved.expected_revision, "original");
+  assert.equal(W.bulk.dataset.revision, "saved");
 });
 
 test("saving a Bulk gate only pins one version reported by every answer", () => {

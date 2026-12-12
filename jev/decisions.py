@@ -487,7 +487,8 @@ def audit_report(items: List[dict], questions: Dict[str, dict], check: dict, exp
 def append(dataset_id: str, items: Any) -> dict:
     """Add labeled rows to the dataset, rows and labels only, and score the audit rows among them.
 
-    Returns {"dataset": summary, "added", "already", "audit"}. A row the dataset already has is not added twice."""
+    Return the previous revision, updated summary, counts of new and existing rows and the audit report.
+    A row the dataset already has is not added twice."""
     dataset = workbench.load_dataset(dataset_id)
     questions, check = _check(dataset)
     if not isinstance(items, list) or not items:
@@ -520,10 +521,12 @@ def append(dataset_id: str, items: Any) -> dict:
             )
         )
     rows = dataset["rows"] + [dict(i["row"], **{workbench.LABEL_KEY: i["labels"]}) for i in new]
+    previous_revision = workbench.dataset_revision(dataset)
     dataset["rows"] = workbench.validate_rows(rows)
     workbench.write_dataset(dataset)
     return {
         "dataset": workbench.dataset_summary(dataset),
+        "previous_revision": previous_revision,
         "added": len(new),
         "already": already,
         "audit": audit_report(checked, questions, check, expected),

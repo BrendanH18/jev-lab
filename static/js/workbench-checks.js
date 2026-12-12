@@ -4,7 +4,7 @@ import { $, api, copyText, h, handleError, icon, mount, pct, stat, toast, usd } 
 import { downloadText } from "./palette.js";
 import { loadModels } from "./workbench-models.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
-import { W, canon } from "./workbench-state.js";
+import { W, advanceDatasetRevision } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";
 import { driftForm, pval, driftReport } from "./workbench-drift.js";
@@ -159,7 +159,11 @@ export function checkItem(x) {
       ),
       h(
         "button",
-        { class: "btn sm ghost", disabled: run.running || run.drift.busy, onclick: () => removeCheck(x.id) },
+        {
+          class: "btn sm ghost",
+          disabled: run.running || run.drift.busy,
+          onclick: () => removeCheck(x.id, x.revision),
+        },
         "Remove check",
       ),
     ),
@@ -310,14 +314,22 @@ export async function runCheck(id) {
   render();
 }
 
-async function removeCheck(id) {
+function refreshCheck(revision, saved) {
+  const b = W.bulk;
+  advanceDatasetRevision(revision, saved.revision);
+  if (saved.check && b.dataset.revision === saved.revision && b.checkSlices.datasetId === saved.id)
+    b.checkSlices.saved = saved.check.slice_targets || [];
+  delete b.checkRuns[saved.id];
+  b.datasets = b.datasets.map((x) => (x.id === saved.id ? saved : x));
+  render();
+}
+
+async function removeCheck(id, revision) {
   if (!confirmReviewDiscard(id)) return;
   if (!confirm(`Remove the check from “${id}”? The rows, labels, and questions stay.`)) return;
   try {
-    await api("/api/workbench/checks/delete", { id });
-    delete W.bulk.checkRuns[id];
-    W.bulk.datasets = (await api("/api/workbench/datasets")).datasets;
-    render();
+    const { dataset } = await api("/api/workbench/checks/delete", { id, expected_revision: revision ?? null });
+    refreshCheck(revision, dataset);
   } catch (e) {
     handleError(e);
   }
@@ -412,11 +424,9 @@ async function moveCheck(id, check, what, revision) {
   )
     return;
   try {
-    await api("/api/workbench/checks", { id, check, upgrade_revision: revision });
-    W.bulk.datasets = (await api("/api/workbench/datasets")).datasets;
-    delete W.bulk.checkRuns[id];
+    const { dataset } = await api("/api/workbench/checks", { id, check, upgrade_revision: revision });
+    refreshCheck(revision, dataset);
     toast(`Moved the check to ${check.model}`);
-    render();
   } catch (e) {
     handleError(e);
   }
@@ -715,9 +725,12 @@ function checkBlocker() {
   const b = W.bulk;
   const d = b.dataset;
   if (!d.id) return "Save these rows as a dataset, with their questions, to keep this gate as a check.";
-  if (bulkUnsaved() || b.runText !== b.savedText)
+  if (bulkUnsaved())
     return `Save the dataset first: a check reruns the rows saved in data/workbench/datasets/${d.id}.json, and these differ.`;
-  if (!d.questions || canon(b.ranQuestions) !== canon(d.questions)) {
+  if (!d.revision || d.revision !== b.datasets.find((x) => x.id === d.id)?.revision)
+    return "The saved dataset or check changed. Select Load to review it before trying again.";
+  if (b.runText !== b.savedText) return "Run Bulk on the saved rows before saving a check.";
+  if (!d.questions || JSON.stringify(b.ranQuestions) !== JSON.stringify(d.questions)) {
     return `This run asked other questions than the ones saved with “${d.name}”. Run its saved questions, or save the dataset with these.`;
   }
   return null;
@@ -772,14 +785,60 @@ function checkSliceTargets() {
   const b = W.bulk;
   if (b.checkSlices.datasetId !== b.dataset.id || b.checkSlices.targets === null) {
     const saved = b.datasets.find((d) => d.id === b.dataset.id)?.check?.slice_targets || [];
-    b.checkSlices = { datasetId: b.dataset.id, targets: saved.map((t) => ({ ...t })) };
+    b.checkSlices = { datasetId: b.dataset.id, saved, targets: saved.map((t) => ({ ...t })) };
   }
   return b.checkSlices.targets;
 }
 
-function checkSliceForm() {
+const MAX_SLICE_TARGETS = 20;
+
+function sliceLimitWarning(count) {
+  if (count <= MAX_SLICE_TARGETS) return "";
+  return `${count} slice targets selected. Remove ${count - MAX_SLICE_TARGETS} to meet the limit of ${MAX_SLICE_TARGETS} before saving.`;
+}
+
+// Apply only edits made since the last load. A canceled conflict leaves the original draft intact.
+export function reloadCheckSlices(draft, saved) {
+  const index = (list) => new Map(list.map((t) => [JSON.stringify([t.field, t.value]), { ...t }]));
+  const before = index(draft.saved);
+  const local = index(draft.targets);
+  const merged = index(saved);
+  const percent = (p) =>
+    Number.isFinite(p) ? p.toLocaleString("en", { style: "percent", maximumFractionDigits: 14 }) : "unset";
+  const describe = (t) =>
+    t ? `requires ${percent(t.min_accuracy)} accuracy and ${percent(t.min_coverage)} automation` : "removes the target";
+  const conflicts = [];
+  for (const key of new Set([...before.keys(), ...local.keys()])) {
+    const old = before.get(key);
+    const edit = local.get(key);
+    const latest = merged.get(key);
+    const changed = ["min_accuracy", "min_coverage"].filter((k) => edit?.[k] !== old?.[k]);
+    if (!changed.length) continue;
+    if (changed.some((k) => latest?.[k] !== old?.[k] && latest?.[k] !== edit?.[k])) {
+      const { field, value } = edit || old;
+      conflicts.push(`${field} = ${value}\nThe saved check ${describe(latest)}.\nYour draft ${describe(edit)}.`);
+    }
+    if (!edit) merged.delete(key);
+    else if (!latest) merged.set(key, edit);
+    else for (const k of changed) latest[k] = edit[k];
+  }
+  const warning = sliceLimitWarning(merged.size);
+  if (warning) conflicts.unshift(warning);
+  if (
+    conflicts.length &&
+    !confirm(
+      `Load the saved check and keep your slice edits in the form?\n\n${conflicts.join("\n\n")}\n\nLoading does not save a check. Cancel leaves this tab unchanged.`,
+    )
+  )
+    return null;
+  return { datasetId: draft.datasetId, saved, targets: [...merged.values()] };
+}
+
+function checkSliceForm(save) {
   const targets = checkSliceTargets();
-  const redraw = () => mount("#check-slice-form", checkSliceForm());
+  const warning = sliceLimitWarning(targets.length);
+  save.disabled = !!warning;
+  const redraw = () => mount("#check-slice-form", checkSliceForm(save));
   const options = availableCheckSlices(W.bulk.result.results)
     .map((option) => ({
       ...option,
@@ -803,7 +862,7 @@ function checkSliceForm() {
     return h("label", {}, label, " ", input, "%");
   };
   let add = null;
-  if (options.length && targets.length < 20) {
+  if (options.length && targets.length < MAX_SLICE_TARGETS) {
     const field = h(
       "select",
       { class: "input sm", "aria-label": "Required slice field" },
@@ -834,15 +893,24 @@ function checkSliceForm() {
         "Add slice target",
       ),
     );
+  } else if (!warning) {
+    add = h(
+      "p",
+      { class: "faint", style: { margin: 0 } },
+      targets.length === MAX_SLICE_TARGETS
+        ? `${targets.length} slice targets selected.`
+        : "No unused text-valued slices in these tuning rows.",
+    );
   }
   return h(
     "div",
     { class: "grid", style: { gap: "8px", fontSize: "12.5px" } },
     h("h4", { style: { margin: 0 } }, "Required slices"),
+    warning && h("p", { role: "alert", style: { color: "var(--critical-text)", margin: 0 } }, warning),
     h(
       "p",
       { class: "faint", style: { margin: 0 } },
-      "Add targets for text-valued fields in the current tuning rows, up to 20. Each uses the same gates, rules, and accuracy basis as the overall check. A missing or unevaluable slice prevents a pass. Held-out rows are excluded. Saved targets stay until you remove them.",
+      `Add targets for text-valued fields in the current tuning rows, up to ${MAX_SLICE_TARGETS}. Each uses the same gates, rules, and accuracy basis as the overall check. A missing or unevaluable slice prevents a pass. Held-out rows are excluded. Saved targets stay until you remove them.`,
     ),
     targets.map((target, i) =>
       h(
@@ -865,12 +933,7 @@ function checkSliceForm() {
         ),
       ),
     ),
-    add ||
-      h(
-        "p",
-        { class: "faint", style: { margin: 0 } },
-        targets.length >= 20 ? "20 slice targets selected." : "No unused text-valued slices in these tuning rows.",
-      ),
+    add,
   );
 }
 
@@ -913,6 +976,12 @@ export function checkSaveBody(rep) {
   };
   const existing = b.datasets.find((x) => x.id === b.dataset.id)?.check;
   const model = gateModel() || "the current model";
+  const save = h(
+    "button",
+    { class: "btn sm", onclick: saveCheck },
+    icon("check"),
+    existing ? "Replace the saved check" : `Save check to ${b.dataset.id}`,
+  );
   return [
     title,
     h(
@@ -931,22 +1000,17 @@ export function checkSaveBody(rep) {
         50,
       ),
       field("coverage", "automated, at least", 0),
-      h(
-        "button",
-        { class: "btn sm", onclick: saveCheck },
-        icon("check"),
-        existing ? "Replace the saved check" : `Save check to ${b.dataset.id}`,
-      ),
+      save,
     ),
     verdict,
-    h("div", { id: "check-slice-form" }, checkSliceForm()),
+    h("div", { id: "check-slice-form" }, checkSliceForm(save)),
   ];
 }
 
 async function saveCheck() {
   const b = W.bulk;
   const p = b.policy;
-  const id = b.dataset.id;
+  const { id, revision } = b.dataset;
   const blocker = checkBlocker(); // the rows box or labels may have changed since the panel was drawn
   if (blocker) return toast(blocker, "error");
   if (!confirmReviewDiscard(id)) return;
@@ -964,11 +1028,9 @@ async function saveCheck() {
       min_accuracy: Number($("#check-accuracy").value) / 100,
       min_coverage: Number($("#check-coverage").value) / 100,
     };
-    await api("/api/workbench/checks", { id, check });
-    b.datasets = (await api("/api/workbench/datasets")).datasets;
-    delete b.checkRuns[id];
+    const { dataset } = await api("/api/workbench/checks", { id, check, expected_revision: revision });
+    refreshCheck(revision, dataset);
     toast(`Saved the check to data/workbench/datasets/${id}.json`);
-    render();
   } catch (e) {
     handleError(e);
   }

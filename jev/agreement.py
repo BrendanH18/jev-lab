@@ -339,8 +339,8 @@ def compare(dataset_id: str, items: Any = None, text: Any = None, *, all_disagre
 def settle(dataset_id: str, items: Any) -> dict:
     """Write settled labels to the dataset: items [{"row_id", "labels": {qid: label, or None to remove it}}].
 
-    Every row with that content gets the label. Returns {"dataset": summary, "changed", "rows"}; a label equal to the
-    saved one is not counted as a change."""
+    Every row with that content gets the label. Return the previous revision, updated summary and counts
+    of changed labels and rows. A label equal to the saved one does not count as a change."""
     dataset = workbench.load_dataset(dataset_id)
     questions = _questions(dataset)
     if not isinstance(items, list) or not items:
@@ -381,7 +381,13 @@ def settle(dataset_id: str, items: Any) -> dict:
                 rows[index] = row
                 changed += 1
                 touched.add(index)
+    previous_revision = workbench.dataset_revision(dataset)
     if changed:
         dataset["rows"] = workbench.validate_rows(rows)
         workbench.write_dataset(dataset)
-    return {"dataset": workbench.dataset_summary(dataset), "changed": changed, "rows": len(touched)}
+    return {
+        "dataset": workbench.dataset_summary(dataset),
+        "previous_revision": previous_revision,
+        "changed": changed,
+        "rows": len(touched),
+    }

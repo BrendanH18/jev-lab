@@ -937,18 +937,24 @@ def api_wb_datasets(_body):
     return {"datasets": workbench.list_datasets()}
 
 
+def _saved_dataset(dataset: dict) -> dict:
+    # Return warnings separately so the revision describes only the data that was written.
+    notes = {key: dataset.pop(key) for key in history.NOTES if key in dataset}
+    return {"dataset": workbench.dataset_summary(dataset), **notes}
+
+
+def _expected_revision(body: dict) -> str | None:
+    # Older API clients can omit the guard. An explicit null must fail the comparison.
+    return str(body["expected_revision"]) if "expected_revision" in body else None
+
+
 def api_wb_dataset_save(body):
     dataset = (
         dataset_changes.save(body, body["preview_revision"])
         if "preview_revision" in body
         else workbench.save_dataset(body)
     )
-    out = {"dataset": workbench.dataset_summary(dataset)}
-    if dataset.get("check_dropped"):
-        out["check_dropped"] = dataset["check_dropped"]
-    if dataset.get("guidelines_dropped"):
-        out["guidelines_dropped"] = dataset["guidelines_dropped"]
-    return out
+    return _saved_dataset(dataset)
 
 
 def api_wb_dataset_preview(body):
@@ -956,7 +962,8 @@ def api_wb_dataset_preview(body):
 
 
 def api_wb_dataset_load(body):
-    return {"dataset": workbench.load_dataset(str(body.get("id", "")))}
+    dataset = workbench.load_dataset(str(body.get("id", "")))
+    return {"dataset": dataset, "summary": workbench.dataset_summary(dataset)}
 
 
 def api_wb_guidelines(body):
@@ -968,7 +975,8 @@ def api_wb_guidelines_save(body):
 
 
 def api_wb_dataset_delete(body):
-    return {"deleted": workbench.delete_dataset(str(body.get("id", "")))}
+    deleted = workbench.delete_dataset(str(body.get("id", "")), expected_revision=_expected_revision(body))
+    return {"deleted": deleted}
 
 
 def api_wb_dataset_history(body):
@@ -985,11 +993,7 @@ def api_wb_dataset_history_preview(body):
 
 def api_wb_dataset_history_restore(body):
     dataset = history.restore(str(body.get("id", "")), body.get("revision"), body.get("preview_revision"))
-    out = {"dataset": workbench.dataset_summary(dataset)}
-    for note in history.NOTES:
-        if dataset.get(note):
-            out[note] = dataset[note]
-    return out
+    return _saved_dataset(dataset)
 
 
 def api_wb_bundle_export(body):
@@ -1014,7 +1018,9 @@ def api_wb_check_save(body):
     if isinstance(spec, dict):
         check_model(str(spec.get("model")).strip())
     revision = str(body["upgrade_revision"]) if "upgrade_revision" in body else None
-    dataset = checks.save_check(str(body.get("id", "")), spec, upgrade_revision=revision)
+    dataset = checks.save_check(
+        str(body.get("id", "")), spec, expected_revision=_expected_revision(body), upgrade_revision=revision
+    )
     return {"dataset": workbench.dataset_summary(dataset)}
 
 
@@ -1057,7 +1063,8 @@ def api_wb_estimate(body):
 
 
 def api_wb_check_delete(body):
-    return {"removed": checks.remove_check(str(body.get("id", "")))}
+    dataset = checks.remove_check(str(body.get("id", "")), expected_revision=_expected_revision(body))
+    return {"removed": dataset is not None, "dataset": workbench.dataset_summary(dataset) if dataset else None}
 
 
 def api_wb_check_run(body):

@@ -37,7 +37,7 @@ export const W = {
     // Saved datasets (data/workbench/datasets/): rows and labels only, never answers. savedText is the rows box as
     // last saved or loaded; runText is the box as last run, so typed labels merge back only into the rows they belong to.
     datasets: [],
-    dataset: { id: null, name: "", notes: "", withQuestions: true, questions: null },
+    dataset: { id: null, revision: null, name: "", notes: "", withQuestions: true, questions: null },
     health: { busy: false, report: null, context: null, field: null },
     prelabel: {
       busy: false,
@@ -150,6 +150,14 @@ export const W = {
   // A demo's request opened with Open in Workbench (static/js/handoff.js): the page's name and the model it asked.
   handoff: null,
 };
+
+// A check, guideline or score changes the saved file without changing the rows being edited.
+// Never advance the editor past an intervening edit just because the catalog was refreshed.
+export function advanceDatasetRevision(previous, next) {
+  const d = W.bulk.dataset;
+  if (d.id && d.revision === previous) d.revision = next;
+}
+
 export const canon = (v) =>
   v && typeof v === "object" && !Array.isArray(v)
     ? `{${Object.keys(v)

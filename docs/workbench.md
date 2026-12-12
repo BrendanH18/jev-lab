@@ -545,6 +545,14 @@ without a write or model call; **Save rows and labels** creates the copy. Checks
 with the original. To copy held-out rows with their evaluation history, use **Download ZIP** and
 import under a new name.
 
+If another tab changes the dataset or its check, Workbench blocks a stale check save, replacement,
+removal or dataset deletion. Your edits stay in the tab. Select **Load** beside the dataset to review
+the new version. When the rows and questions still match your run, you can retry with your applied
+rules and edited slice targets. **Load** combines independent slice edits. If both tabs changed the
+same setting, you can review both values and keep your edit or cancel the load. If the combined
+list exceeds 20 targets, you can cancel or load them all and choose which to remove before saving.
+If the rows or questions changed, run Bulk again before saving a check.
+
 The catalog has text search, filters for checks, labeling, saved questions, held-out splits, and
 guidelines, and sorting. **Filter by counts** adds row and per-question count bounds; a blank bound is
 off and zero is a bound. **Clear dataset filters** restores the full list. The summary totals rows,
@@ -581,10 +589,13 @@ synthetic dataset as a fixture, review its rows and add it with `git add -f`.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `GET /api/workbench/datasets` | | `datasets`: `id`, `name`, `notes`, `saved_at`, counts of `rows`, `labeled` rows, `labels` per question, and `questions`, and the saved [`check`](#keep-a-gate-as-a-check) or `null` |
+| `GET /api/workbench/datasets` | | `datasets`: `id`, `revision`, `name`, `notes`, `saved_at`, counts of `rows`, `labeled` rows, `labels` per question, and `questions`, and the saved [`check`](#keep-a-gate-as-a-check) or `null` |
 | `POST /api/workbench/datasets` | `name`, `rows` (text or a list), optional `notes`, `questions`, and [`guidelines`](#write-labeling-guidelines) (left out: the saved ones are kept) | `dataset`: the same summary; `check_dropped` says why a saved check was removed; `guidelines_dropped` lists guidelines that no longer fit |
-| `POST /api/workbench/datasets/load` | `id` | `dataset`: the saved file |
-| `POST /api/workbench/datasets/delete` | `id` | `deleted`: whether a file was removed |
+| `POST /api/workbench/datasets/load` | `id` | `dataset`: the saved file, and `summary` from the same revision |
+| `POST /api/workbench/datasets/delete` | `id`, optional `expected_revision` from the catalog | `deleted`: whether a file was removed |
+
+Workbench sends the summary's `revision` as `expected_revision` when deleting a dataset or changing
+its check. A mismatch returns HTTP 400 without writing. API clients that omit this field skip the guard.
 
 #### Undo a dataset change: history
 
@@ -680,7 +691,7 @@ Guidelines travel in [dataset bundles](#share-a-dataset-with-its-pictures) and s
 | Endpoint | Body | Returns |
 | --- | --- | --- |
 | `POST /api/workbench/datasets/guidelines` | `id` | `questions`, `guidelines`, `warnings` for any dropped, `saved_at` |
-| `POST /api/workbench/datasets/guidelines/save` | `id`, `guidelines` (`{}` removes them) | `guidelines` as saved, `dataset`: summary |
+| `POST /api/workbench/datasets/guidelines/save` | `id`, `guidelines` (`{}` removes them) | `guidelines` as saved, `previous_revision`, updated `dataset` summary |
 
 ### Review labels
 
@@ -750,7 +761,7 @@ session cannot recover it, so keep that file.
 | --- | --- | --- |
 | `POST /api/workbench/datasets/agreement/sample` | `id`, optional `rows` (1 to 200, default 30) and `seed` | `items`, each with its `row_id`, 1-based `number`, `row` without labels, and the `questions` compared; the dataset's labelable `questions`; how many rows were `eligible`; and the `csv` to download |
 | `POST /api/workbench/datasets/agreement` | `id`, and `items` (each a `row_id` and `labels`) or `text` (the CSV filled in) | `questions`: per question `rows`, `agree`, `agreement` with `low` and `high`, `kappa`, and `mixups`; `overall`; `disagreements` (up to 500) with `disagreements_total`; `counts` (`rows`, `matched`, `not_found`, `repeated`, `unlabeled`, `compared`, `all_agree`, `only_second`); and `problems` |
-| `POST /api/workbench/datasets/agreement/settle` | `id`, `items`, each a `row_id` and `labels` (`null` removes a label) | `dataset`: the summary; `changed`, the labels written; and `rows` changed |
+| `POST /api/workbench/datasets/agreement/settle` | `id`, `items`, each a `row_id` and `labels` (`null` removes a label) | `previous_revision`, updated `dataset` summary, `changed` labels and `rows` changed |
 | `POST /api/workbench/datasets/agreement/session/export` | `id`, `context`, sampled `rows`, `seed`, human `items`, `settlements` | Portable human-edit session |
 | `POST /api/workbench/datasets/agreement/session/import` | `id`, `session` | Blind sample, validated human edits and preview counts |
 
@@ -984,7 +995,7 @@ is a handful, so the interval is wide; the split pays off as the dataset grows.
 | Endpoint | Body | Returns |
 | --- | --- | --- |
 | `POST /api/workbench/datasets/test/lock` | `id`, `share` (0.1 to 0.5, default 0.25) | `dataset`: the summary, with `test` (`rows`, `looks`, `locked_at`) |
-| `POST /api/workbench/datasets/test/score` | `id`, `rows` (Policy's rows for every test row), `gates`, optional `signal`, `rules`, and `model` | Policy's counts and accuracy over the test rows, per-question `accuracy` with intervals, `look` (this look's number), and `earlier` looks |
+| `POST /api/workbench/datasets/test/score` | `id`, `rows` (Policy's rows for every test row), `gates`, optional `signal`, `rules`, and `model` | Policy's counts and accuracy over the test rows, per-question `accuracy` with intervals, `look` (this look's number), `earlier` looks, `previous_revision` and updated `revision` |
 | `POST /api/workbench/datasets/test/remove` | `id` | `removed`: whether the dataset had test rows |
 
 ### Keep a gate as a check
@@ -1090,8 +1101,8 @@ tests with stubbed responses; maintainers run live checks on Boat with synthetic
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `POST /api/workbench/checks` | `id`, `check`, optional `upgrade_revision` (use the comparison's `preview_revision` to reject a move if the dataset changed). The `check` holds `gates`, `min_accuracy` (0.5–1), optional `min_coverage` (default 0), `signal`, `bound`, `model` (defaults to the current model), optional `slice_targets` (field/value and minimum accuracy/coverage), and optional `tuned_on` (the versioned id that answered the tuning run) | `dataset` summary with `check` and `check_notes` |
-| `POST /api/workbench/checks/delete` | `id` | `removed`: whether the dataset held a check |
+| `POST /api/workbench/checks` | `id`, `check`, optional `expected_revision` from loading or saving the dataset. For a model move, use `upgrade_revision` from the comparison's `preview_revision`. The `check` holds `gates`, `min_accuracy` (0.5–1), optional `min_coverage` (default 0), `signal`, `bound`, `model` (defaults to the current model), optional `slice_targets` (field/value and minimum accuracy/coverage), and optional `tuned_on` (the versioned id that answered the tuning run) | `dataset` summary with `check` and `check_notes` |
+| `POST /api/workbench/checks/delete` | `id`, optional `expected_revision` from the catalog | `removed` and the updated `dataset` summary, or `null` if there was no check |
 | `POST /api/workbench/checks/run` | `id`, optional `model` | `status` (`pass`, `fail`, or `error`), `reasons`, `targets` (`accuracy` and `coverage`, each with `ok`, `value`, and `target`), Policy's counts and accuracy, optional `slice_targets` (each slice's status, reasons, targets, counts, and accuracy), `mistakes` (up to 20), `errors`, `cost_usd`, `input_tokens`, `latency_ms_median`, `model`, `answered_by`, and `notes` |
 
 #### Run a saved check in your CI
@@ -1326,7 +1337,7 @@ and the report names the requested and reported models and counts rows without a
 | Endpoint | Body | Returns |
 | --- | --- | --- |
 | `POST /api/workbench/checks/drift` | `id`, `rows` (text, one row per line, or a list), optional `model` | `status` (`steady`, `shift`, or `error`), `reasons`, `reference` and `new` (rows, routed, automated, share with interval; `reference` also has the accuracy), `automation` (`p`, `p_adjusted`, `shifted`), `questions` (`mix`, `distance`, `mix_p_adjusted`, `mix_shifted`, and `signal` medians and test), `estimate` (`accuracy`, `low`, `high`, and how many rows borrowed at each level), `targets`, `thin` (up to 20 rows worth labeling), `check_status`, `check_reasons`, `notes`, `cost_usd`, `calls`, `answered_by`, and `unreported_model_rows` |
-| `POST /api/workbench/checks/drift/add` | `id`, `items` (each with `row` and human `labels`), `questions` (the labeling queue's question snapshot) | `dataset` summary, `added`, `already`, `room`; no model calls or audit report |
+| `POST /api/workbench/checks/drift/add` | `id`, `items` (each with `row` and human `labels`), `questions` (the labeling queue's question snapshot) | `previous_revision`, updated `dataset` summary, `added`, `already`, `room`. No model calls or audit report |
 | `POST /api/workbench/checks/drift/session/export` | `id`, `context`, `members` (original `line` and `row`), `items` (`line` and human `labels`) | A human-only traffic labeling draft; no model calls or writes |
 | `POST /api/workbench/checks/drift/session/import` | `id`, `session` (the downloaded draft) | Reconstructed `labeling` queue and preview `counts`; no model calls or writes |
 
@@ -1479,7 +1490,7 @@ file, and the dataset keeps rows and labels only, so **Run check** asks the mode
 | `POST /api/workbench/checks/decisions` | `id`, `text` (the decision lines), optional `audit` (0 to 200, default 0) and `seed` | `items`, each with its `line`, `kind` (`review` or `audit`), `row`, `route`, `held`, `rules`, `answers`, `labels` to start from, and `open` questions; the dataset's `questions` and the check's `gates`; `counts` (`decisions`, `review`, `auto`, `in_dataset`, `repeated`, `queued`, `audit`, `dropped`, `unverified`); `problems` by line; and `room` |
 | `POST /api/workbench/checks/decisions/session/export` | `id`, original `text`, report's `seed`, `audit` (`audit_requested`), `context` (`session_context`), human-only `items` (`line`, `labels`) | Portable versioned session: dataset/source binding, seed, audit membership and human edits only |
 | `POST /api/workbench/checks/decisions/session/import` | `id`, original `text`, `session` | Validated `report`, human `edits`, count-only summary; no writes or model calls |
-| `POST /api/workbench/checks/decisions/add` | `id`, `items`, each with its `row`, `labels`, and, for the audit, `kind` and `answers` | `dataset`: the summary; `added`; `already`, rows the dataset had; and `audit`: `rows`, `correct`, `accuracy` with `accuracy_low` and `accuracy_high`, the `target` and whether it is met (`ok`), the `wrong` rows, and `by_slice` (each `field` and its `slices`, with `value`, counts, accuracy and interval), or `null` without audited rows |
+| `POST /api/workbench/checks/decisions/add` | `id`, `items`, each with its `row`, `labels`, and, for the audit, `kind` and `answers` | `previous_revision`, updated `dataset` summary, `added`, `already` (rows the dataset had), and `audit` or `null` without audited rows. An audit includes `rows`, `correct`, `accuracy` with `accuracy_low` and `accuracy_high`, the `target` and whether it is met (`ok`), the `wrong` rows, and `by_slice` (each `field` and its `slices` with `value`, counts, accuracy and interval) |
 
 ### Compare two variants
 

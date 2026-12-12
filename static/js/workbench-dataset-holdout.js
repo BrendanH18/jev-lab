@@ -2,7 +2,7 @@
 // no tuning panel or Compare reads those rows, and their answers stay hidden in the results table. Scoring Policy's gate
 // on them is a deliberate step the dataset file counts, since every look at a test result can steer the next choice.
 import { api, h, handleError, icon, pct, stat, toast } from "./common.js";
-import { W, canon } from "./workbench-state.js";
+import { W, advanceDatasetRevision, canon } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";
 import { isTest } from "./workbench-bulk.js";
@@ -184,6 +184,7 @@ async function scoreTest() {
       model: b.runModel || undefined,
     });
     b.testScore = { key, report };
+    advanceDatasetRevision(report.previous_revision, report.revision);
     b.datasets = (await api("/api/workbench/datasets")).datasets;
   } catch (e) {
     handleError(e);

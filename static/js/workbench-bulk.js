@@ -23,7 +23,7 @@ import { bulkRetryContext, bulkRetryRows, bulkRetryPlan, mergeBulkRetry, clearBu
 import { datasetEditsBody, confirmDatasetEditsDiscard, datasetEditsUnsaved } from "./dataset-edits.js";
 import { confirmSpend, estimateLine } from "./estimate.js";
 import { createGuidelines } from "./guidelines.js";
-import { W } from "./workbench-state.js";
+import { W, advanceDatasetRevision } from "./workbench-state.js";
 import { questionEditorError, toQuestions } from "./workbench-build.js";
 import {
   bulkQuestions,
@@ -61,7 +61,15 @@ import { renderRules, GATEABLE, resetPolicy, repolicy, renderPolicy, updatePolic
 
 export function bulkPanel() {
   // Human-only guidance for datasets and their label controls.
-  W.guides = createGuidelines({ h, api, handleError, toast, rerender: render, beforeSave: confirmReviewDiscard });
+  W.guides = createGuidelines({
+    h,
+    api,
+    handleError,
+    toast,
+    rerender: render,
+    beforeSave: confirmReviewDiscard,
+    afterSave: advanceDatasetRevision,
+  });
   const resize = () => {
     if (W.advanced) updateCal();
   };
@@ -108,6 +116,8 @@ export function replaceRows(text, what) {
   if (bulkUnsaved() && !confirm(`Replace the rows box with ${what}? Rows and labels you have not saved will be lost.`))
     return false;
   if (!confirmDatasetEditsDiscard()) return false;
+  // A pending label refresh belongs to the previous editor, even if the new rows are identical.
+  b.dataset = { ...b.dataset, id: null, revision: null };
   b.rowsText = b.savedText = text;
   b.labelsDirty = false;
   return true;
@@ -145,7 +155,6 @@ export async function loadSampleRows() {
   try {
     const s = await api("/api/workbench/bulk/sample");
     if (!replaceRows(rowsText(s.rows), "the sample rows")) return;
-    W.bulk.dataset.id = null;
     render();
   } catch (e) {
     handleError(e);
@@ -171,7 +180,6 @@ async function loadReviewRows() {
     )
       return;
     if (!replaceRows(rowsText(rows), "the labeled review rows")) return;
-    b.dataset.id = null;
     b.dataset.questions = null;
     b.dataset.withQuestions = true;
     b.checkSlices = { datasetId: null, targets: null };

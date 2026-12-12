@@ -18,7 +18,8 @@ import {
 } from "./agreement.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
-import { rowsText, bulkUnsaved, loadPictureUrls, rowText } from "./workbench-bulk-inputs.js";
+import { loadPictureUrls, rowText } from "./workbench-bulk-inputs.js";
+import { refreshLabeledRows } from "./workbench-datasets.js";
 import { queueClasses, shownAnswer } from "./workbench-review.js";
 import { withCI } from "./workbench-evaluation-ui.js";
 import { labelText, labelValue } from "./workbench-calibrate.js";
@@ -725,27 +726,12 @@ async function saveSettled(id) {
     const out = await api("/api/workbench/datasets/agreement/settle", { id, items });
     a.sample.session_context = null;
     a.sessionPreview = null;
-    // The rows box holds the labels as they were, and saving it replaces the file: unlink it until fresh rows are in,
-    // so a failed refresh below cannot leave a save that undoes the settled labels.
-    const loaded = b.dataset.id === id;
-    if (loaded) b.dataset.id = null;
     a.report.disagreements = a.report.disagreements.filter(
       (d) => !Object.hasOwn(a.choices, settleKey(d.row_id, d.question)),
     );
     a.choices = {};
+    if (b.dataset.id === id) await refreshLabeledRows(out);
     b.datasets = (await api("/api/workbench/datasets")).datasets;
-    if (loaded) {
-      // Refresh the box when it has no unsaved edits; otherwise it stays unlinked, so a save under this name asks first.
-      if (!bulkUnsaved()) {
-        b.rowsText = b.savedText = rowsText((await api("/api/workbench/datasets/load", { id })).dataset.rows);
-        b.dataset.id = id;
-      } else {
-        toast(
-          "The rows box has unsaved edits, so it still shows this dataset with its old labels. Saving it under the same name asks before it replaces the file.",
-          "error",
-        );
-      }
-    }
     toast(
       `Changed ${out.changed} label${out.changed === 1 ? "" : "s"} on ${out.rows} row${out.rows === 1 ? "" : "s"} of data/workbench/datasets/${id}.json. Run the dataset again to score against them.`,
     );
