@@ -40,6 +40,7 @@ export async function api(path, body) {
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.reason = data.reason;
+    err.data = data;
     if (res.status === 401 && data.jev_status === 401 && !status.configured)
       openSettings("Connect a key to make live calls.");
     else if (res.status === 403 && data.reason === "token") toast("Session changed. Reload the page.", "error");

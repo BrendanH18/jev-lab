@@ -40,28 +40,44 @@ function giveUp() {
   return updateGame("giveup", { id: S.game.id });
 }
 
+function announceGame(notice = "") {
+  const turn = S.game.turns.at(-1);
+  const status = S.game.over
+    ? `Game over. The secret was ${S.game.secret}.`
+    : turn
+      ? `Turn ${turn.n}. ${turn.reply} ${S.game.turns_left} questions left.`
+      : `New game. The category is ${S.game.category}.`;
+  $("#game-status").textContent = notice ? `${notice} ${status}` : status;
+}
+
 async function updateGame(action, payload) {
   if (S.pending) return;
   S.pending = action;
   render();
+  let notice = "";
   try {
     S.game = await api(`/api/play/${action}`, payload);
     S.unavailable = "";
     if (action !== "ask" || S.game.over || normalizedQuestion(S.draft) === payload.text) S.draft = "";
-    const turn = S.game.turns.at(-1);
-    $("#game-status").textContent = S.game.over
-      ? `Game over. The secret was ${S.game.secret}.`
-      : turn
-        ? `Turn ${turn.n}. ${turn.reply} ${S.game.turns_left} questions left.`
-        : `New game. The category is ${S.game.category}.`;
+    announceGame();
   } catch (e) {
-    if (e.status === 404 && e.reason === "game_missing") {
+    if (action === "ask" && e.reason === "turn_conflict" && e.data?.game?.id === payload.id) {
+      S.game = e.data.game;
+      notice = "Your new question wasn’t sent to Jev.";
+      if (!S.game.over) {
+        // A suggestion may have been clicked while the previous question was still in the input.
+        const draft = normalizedQuestion(S.draft);
+        if (!draft || draft === S.game.turns[payload.expected_turn - 1]?.text) S.draft = payload.text;
+        notice = `Previous turn restored. ${notice} Pressing Ask sends the text in the box.`;
+      }
+      announceGame(notice);
+    } else if (e.status === 404 && e.reason === "game_missing") {
       S.unavailable = e.message;
       $("#game-status").textContent = e.message;
     } else handleError(e);
   } finally {
     S.pending = "";
-    render();
+    render(notice);
     if (document.activeElement === document.body) $("#ask-input, #next-game")?.focus();
   }
 }
@@ -103,7 +119,7 @@ function renderTurns() {
   mount(box, turns.map(turnNode));
 }
 
-function render() {
+function render(notice = "") {
   const g = S.game;
   if (S.unavailable) {
     mount(
@@ -178,6 +194,7 @@ function render() {
       g.turns.length ? h("span", { class: "stat" }, "avg", h("b", {}, ms(avg))) : null,
       g.turns.length ? h("span", { class: "stat" }, "game cost", h("b", {}, usd(cost))) : null,
     ),
+    notice ? h("p", {}, notice) : null,
     g.over
       ? h(
           "div",

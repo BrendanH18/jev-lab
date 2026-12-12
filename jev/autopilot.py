@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Optional
 
-from . import claims, dispatch, images, shield
+from . import claims, dispatch, images, security, shield
 from .client import JevClient
 from .world import World
 
@@ -76,6 +76,13 @@ class AutopilotError(ValueError):
     pass
 
 
+class InboxReset(AutopilotError):
+    """An action belongs to an earlier run of the inbox."""
+
+    def __init__(self) -> None:
+        super().__init__("The inbox was reset. Check the current email before trying again.")
+
+
 class Autopilot:
     def __init__(self, client: JevClient):
         self.client = client
@@ -83,6 +90,7 @@ class Autopilot:
         self.naive = World()
         self.records: Dict[str, dict] = {}
         self._lock = threading.Lock()
+        self._generation = security.new_token()
         self._pending: set[str] = set()
 
     def reset(self) -> dict:
@@ -91,17 +99,20 @@ class Autopilot:
             self.naive.reset()
             self.records.clear()
             # Each run owns its reservations, even while calls from an older run finish.
+            self._generation = security.new_token()
             self._pending = set()
-            return {**self._worlds(), "records": []}
+            return self._snapshot()
 
     def process(self, message: dict) -> dict:
         return self.process_with_worlds(message)["record"]
 
-    def process_with_worlds(self, message: dict) -> dict:
+    def process_with_worlds(self, message: dict, generation: str | None = None) -> dict:
         message_id = message.get("id")
         if message_id is not None and not _is_record_id(message_id):
             raise AutopilotError("An Autopilot email id must be text or a whole number.")
         with self._lock:
+            self._require_current(generation)
+            generation = self._generation
             pending = self._pending
             if message_id:
                 if message_id in self.records:
@@ -110,20 +121,20 @@ class Autopilot:
                     raise AutopilotError("This email is already being processed. Reload Autopilot after it finishes.")
                 pending.add(message_id)
         try:
-            return self._process(message, message_id, pending)
+            return self._process(message, message_id, generation)
         finally:
             if message_id:
                 with self._lock:
                     pending.discard(message_id)
 
-    def _process(self, message: dict, message_id: str | None, pending: set[str]) -> dict:
+    def _process(self, message: dict, message_id: str | None, generation: str) -> dict:
         text = _text(message)
         cands = dispatch.candidates(text)
         state = shield.state_for(message)
         photo = attached_photo(message)
         assets = None
         with self._lock:
-            self._require_current(pending)
+            self._require_current(generation)
             qs = merged_questions(self.integrated, cands)
         if photo:
             ref, entry, _ = photo
@@ -133,7 +144,7 @@ class Autopilot:
         result = self.client.system_one(state, qs, assets=assets)
 
         with self._lock:
-            self._require_current(pending)
+            self._require_current(generation)
             s_answers, d_answers = split(result.answers)
             evidence = claims.evidence(photo_answers(result.answers)) if photo else None
             fact = shield.facts(message, s_answers, self.integrated.state["vendors"])
@@ -181,7 +192,7 @@ class Autopilot:
             if not message_id:
                 number = len(self.records) + 1
                 message_id = f"msg-{number}"
-                while message_id in self.records or message_id in pending:
+                while message_id in self.records or message_id in self._pending:
                     number += 1
                     message_id = f"msg-{number}"
             record = {
@@ -207,28 +218,31 @@ class Autopilot:
             self.records[message_id] = record
             return {"record": record, "worlds": self._worlds()}
 
-    def _require_current(self, pending: set[str]) -> None:
-        if pending is not self._pending:
-            raise AutopilotError("The inbox was reset. Reload Autopilot to continue.")
+    def _require_current(self, generation: str | None) -> None:
+        # The browser supplies the run it saw. Callers without a preview use the current inbox.
+        if generation is not None and generation != self._generation:
+            raise InboxReset()
 
     def resolve(self, record_id: object, approve: bool) -> dict:
+        return self.resolve_with_worlds(record_id, approve)["record"]
+
+    def resolve_with_worlds(self, record_id: object, approve: bool, generation: str | None = None) -> dict:
         with self._lock:
+            self._require_current(generation)
             if not _is_record_id(record_id) or record_id not in self.records:
                 raise AutopilotError("Unknown Autopilot record.")
             record = self.records[record_id]
             integrated = record["integrated"]
-            if integrated["resolved"]:
-                return record
-            if approve and integrated["plan"]["tool"] != "none" and not integrated["plan"]["missing"]:
-                executed, error = _run(self.integrated, integrated["plan"], integrated["context"])
-                integrated.update({"executed": executed, "error": error, "approved": bool(executed)})
-                if error:
-                    return record  # stays in "needs you" with the error shown
-            else:
-                integrated["dismissed"] = True
-            integrated["resolved"] = True
-            integrated["lane"] = "handled"
-            return record
+            if not integrated["resolved"]:
+                if approve and integrated["plan"]["tool"] != "none" and not integrated["plan"]["missing"]:
+                    executed, error = _run(self.integrated, integrated["plan"], integrated["context"])
+                    integrated.update({"executed": executed, "error": error, "approved": bool(executed)})
+                else:
+                    integrated["dismissed"] = True
+                if integrated.get("approved") or integrated.get("dismissed"):
+                    integrated["resolved"] = True
+                    integrated["lane"] = "handled"
+            return {"record": record, "worlds": self._worlds()}
 
     def benchmark(self, message: dict) -> dict:
         """Measure the same judgments as two separate requests vs one merged request."""
@@ -276,7 +290,10 @@ class Autopilot:
 
     def snapshot(self) -> dict:
         with self._lock:
-            return {**self._worlds(), "records": list(self.records.values())}
+            return self._snapshot()
+
+    def _snapshot(self) -> dict:
+        return {**self._worlds(), "generation": self._generation, "records": list(self.records.values())}
 
     def _worlds(self) -> dict:
         return {"integrated": self.integrated.snapshot(), "naive": self.naive.snapshot()}

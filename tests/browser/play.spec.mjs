@@ -16,6 +16,51 @@ test.afterAll(async () => {
   await app?.close();
 });
 
+async function loseResponse(route) {
+  const response = await route.fetch();
+  await expect(response).toBeOK();
+  await route.fulfill({ status: 503, json: { error: "Response lost" } });
+}
+
+test("Play restores a lost turn without sending the edited question", async ({ page }) => {
+  await page.route("**/api/play/ask", loseResponse, { times: 1 });
+  await page.goto(`${app.base}/play`);
+  const input = page.getByRole("textbox", { name: "Question or guess" });
+  const calls = modelCalls;
+  await input.fill("Is it alive?");
+  await input.press("Enter");
+  await expect(input).toBeEnabled();
+  await input.fill("Can it fly?");
+  await input.press("Enter");
+  await expect(page.locator("#turns .q")).toHaveText("Is it alive?");
+  await expect(page.locator("#board")).toContainText("Your new question wasn’t sent");
+  await expect(page.locator("#game-status")).toContainText("19 questions left");
+  await expect(input).toHaveValue("Can it fly?");
+  await expect(input).toBeFocused();
+  expect(modelCalls).toBe(calls + 1);
+
+  await input.press("Enter");
+  await expect(page.locator("#turns .q")).toHaveText(["Can it fly?", "Is it alive?"]);
+  await expect(page.locator("#board")).not.toContainText("Your new question wasn’t sent");
+  await expect(input).toHaveValue("");
+  expect(modelCalls).toBe(calls + 2);
+});
+
+test("Play restores a lost reveal when the player asks again", async ({ page }) => {
+  await page.route("**/api/play/giveup", loseResponse, { times: 1 });
+  await page.goto(`${app.base}/play`);
+  const calls = modelCalls;
+  await page.getByRole("button", { name: "Give up & reveal" }).click();
+  const input = page.getByRole("textbox", { name: "Question or guess" });
+  await input.fill("Can it fly?");
+  await input.press("Enter");
+  await expect(page.getByRole("button", { name: "Play again" })).toBeFocused();
+  await expect(page.locator("#game-status")).toContainText("Game over. The secret was");
+  await expect(page.locator("#board .secret")).toBeVisible();
+  await expect(input).toHaveCount(0);
+  expect(modelCalls).toBe(calls);
+});
+
 for (const width of [390, 1280]) {
   test(`Play recovers a missing game by keyboard at ${width}px`, async ({ page }) => {
     let newRequests = 0;

@@ -5,6 +5,12 @@
 - An older Workbench tab can no longer overwrite or remove a newer check or delete an updated
   dataset. Your edits stay in the tab. Select **Load** to review the current dataset before retrying.
   For a model upgrade, compare again if the dataset or check changed after the comparison.
+- Connecting an API key in Find leaves unsubmitted edits alone. Only an unchanged search that
+  failed authentication retries. A successful search runs once.
+- After an Autopilot reset, an older tab refreshes the inbox before you can process another email
+  or approve or dismiss a proposal from the new run.
+- If a Play reply gets lost, asking a different question restores the recorded turn and keeps
+  your new question ready to send. Recovery costs no extra Jev call.
 - Browser specs now follow the guide through **Rules**, Bulk picture rows and pictures in exported
   gates, **Check Bulk inputs**, **Repair dataset labels** and **Preview duplicate cleanup**, the spend
   preview above the budget left and Compare's cascade in both directions. They found three bugs, now

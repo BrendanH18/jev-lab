@@ -414,6 +414,37 @@ test("Autopilot keeps keyboard focus on an open email when a pending step comple
   await expect(page.locator("#rows .mail-text")).toBeHidden();
 });
 
+test("Autopilot rejects a stale dismissal after another tab resets and processes the same email", async ({
+  page,
+  context,
+}) => {
+  await context.route("**/api/scenarios", async (route) => {
+    const response = await route.fetch();
+    const { inbox } = await response.json();
+    await route.fulfill({ response, json: { inbox: [inbox[1]] } });
+  });
+  const calls = modelCalls;
+  for (const tab of [page, await context.newPage()]) {
+    await tab.goto(`${app.base}/autopilot`);
+    await tab.getByRole("button", { name: "Reset", exact: true }).click();
+    await tab.getByRole("button", { name: "Next email" }).click();
+    await expect(tab.getByRole("button", { name: "Dismiss" })).toBeEnabled();
+  }
+
+  await page.locator("#rows summary").click();
+  const dismiss = page.getByRole("button", { name: "Dismiss" });
+  const stale = page.waitForResponse("**/api/autopilot/resolve");
+  await dismiss.press("Enter");
+  expect((await stale).status()).toBe(400);
+  await expect(page.locator(".toast.error")).toContainText(/reset/i);
+  await expect(page.locator("#rows summary")).toBeFocused();
+  await expect(dismiss).toBeEnabled();
+  await expect(page.locator("#rows .mail-text")).toBeVisible();
+  await dismiss.click();
+  await expect(page.locator("#rows")).toContainText("Dismissed");
+  expect(modelCalls - calls).toBe(2);
+});
+
 test("Shield retries one screening under the latest key after the previous key fails", async ({ page }) => {
   const old = Promise.withResolvers();
   let calls = 0;

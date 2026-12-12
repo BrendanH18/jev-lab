@@ -20,7 +20,7 @@ import {
 } from "./common.js";
 import { installPalette } from "./palette.js";
 
-const S = { inbox: [], records: {}, worlds: null, running: false, activeId: null, bench: null };
+const S = { inbox: [], generation: null, records: {}, worlds: null, running: false, activeId: null, bench: null };
 
 const SIGNAL_SHORT = {
   ai_instructions: "AI injection",
@@ -42,14 +42,34 @@ async function boot() {
   mount("#reset", icon("reset"), "Reset");
   const [{ inbox }, state] = await Promise.all([api("/api/scenarios"), api("/api/autopilot/state")]);
   S.inbox = inbox;
-  for (const r of state.records) S.records[r.id] = r;
-  S.worlds = { integrated: state.integrated, naive: state.naive };
   $("#run").addEventListener("click", runAll);
   $("#step").addEventListener("click", step);
   $("#reset").addEventListener("click", reset);
   $("#bench-btn").addEventListener("click", benchmark);
   $("#bench-btn").disabled = false;
+  applyState(state);
+}
+
+function applyState(state) {
+  S.generation = state.generation;
+  S.records = Object.fromEntries(state.records.map((r) => [r.id, r]));
+  S.worlds = { integrated: state.integrated, naive: state.naive };
   render();
+}
+
+async function handleInboxError(e, reviewId) {
+  handleError(e);
+  if (e.reason !== "inbox_reset") return;
+  try {
+    applyState(await api("/api/autopilot/state"));
+    if (reviewId && document.activeElement === document.body) {
+      const summary = $(`#rows .mail-preview[data-id="${CSS.escape(reviewId)}"] summary`);
+      summary?.focus();
+      summary?.scrollIntoView({ block: "center" });
+    }
+  } catch (refreshError) {
+    handleError(refreshError);
+  }
 }
 
 const nextMessage = () => S.inbox.find((m) => !S.records[m.id]);
@@ -58,7 +78,7 @@ async function processOne(message) {
   S.activeId = message.id;
   render();
   try {
-    const { record, worlds } = await api("/api/autopilot/process", { id: message.id });
+    const { record, worlds } = await api("/api/autopilot/process", { id: message.id, generation: S.generation });
     S.records[record.id] = record;
     S.worlds = worlds;
   } finally {
@@ -75,7 +95,7 @@ async function step() {
   try {
     await processOne(m);
   } catch (e) {
-    handleError(e);
+    await handleInboxError(e);
   } finally {
     setBusy(false);
   }
@@ -97,7 +117,7 @@ async function runAll() {
         `Processed ${calls} emails with ${calls} Jev calls in ${ms(performance.now() - started)} (including animation pauses)`,
       );
   } catch (e) {
-    handleError(e);
+    await handleInboxError(e);
   } finally {
     setBusy(false);
   }
@@ -107,10 +127,7 @@ async function reset() {
   if (S.running) return;
   setBusy(true);
   try {
-    const state = await api("/api/autopilot/reset", {});
-    S.records = {};
-    S.worlds = { integrated: state.integrated, naive: state.naive };
-    render();
+    applyState(await api("/api/autopilot/reset", {}));
   } catch (e) {
     handleError(e);
   } finally {
@@ -122,7 +139,7 @@ async function resolve(id, approve) {
   if (S.running || S.records[id]?.integrated.resolved) return;
   setBusy(true);
   try {
-    const { record, worlds } = await api("/api/autopilot/resolve", { id, approve });
+    const { record, worlds } = await api("/api/autopilot/resolve", { id, approve, generation: S.generation });
     S.records[id] = record;
     S.worlds = worlds;
     render();
@@ -134,7 +151,7 @@ async function resolve(id, approve) {
         : "Dismissed",
     );
   } catch (e) {
-    handleError(e);
+    await handleInboxError(e, id);
   } finally {
     setBusy(false);
   }

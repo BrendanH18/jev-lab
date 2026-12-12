@@ -88,8 +88,11 @@ class PlayTests(unittest.TestCase):
         first = games.ask(game_id, "\x1eIs\x85it\u00a0red?\x1f", 1)
         self.assertEqual(first["turns"][0]["text"], "Is it red?")
         self.assertEqual(games.ask(game_id, "Is it red?", 1), first)
-        with self.assertRaisesRegex(ValueError, "out of date"):
+        with self.assertRaisesRegex(play.TurnConflict, "out of date") as conflict:
             games.ask(game_id, "Different?", 1)
+        self.assertEqual(conflict.exception.game, first)
+        self.assertNotIn("secret", conflict.exception.game)
+        self.assertNotIn("traces", conflict.exception.game)
         self.assertEqual(len(client.calls), 1)
         second = games.ask(game_id, "\ufeff" + "🌱" * 199, 2)
         self.assertEqual(len(second["turns"][1]["text"]), 200)
