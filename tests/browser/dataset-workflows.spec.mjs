@@ -170,7 +170,7 @@ async function saveRefundDataset(page, request, base, withCheck = true) {
   await expect(
     await post("/api/workbench/datasets", {
       name: "Refund checks",
-      rows: [{ text: "Please refund the charge", _expect: { refund: true } }],
+      rows: [{ text: "Please refund the charge", channel: "email", _expect: { refund: true } }],
       questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
     }),
   ).toBeOK();
@@ -193,10 +193,12 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
     const other = await page.context().newPage();
     await other.goto(page.url());
     const button = (tab, name) => tab.getByRole("button", { name, exact: true });
-    const write = async (tab, name, route = "checks") => {
-      const response = tab.waitForResponse(`**/api/workbench/${route}`);
+    const write = async (tab, name, status, route = "checks") => {
+      const pending = tab.waitForResponse(`**/api/workbench/${route}`);
       await button(tab, name).click();
-      return (await response).status();
+      const response = await pending;
+      expect(response.status()).toBe(status);
+      return response.json();
     };
     for (const tab of [page, other]) {
       tab.on("dialog", (dialog) => dialog.accept());
@@ -208,26 +210,39 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
 
     const save = "Save check to refund-checks";
     const replace = "Replace the saved check";
-    expect(await write(other, save)).toBe(200);
-    expect(await write(page, save)).toBe(400);
+    await button(page, "Advanced").click();
+    const rules = "if refund = yes then refund = no"; // deliberately hold the only row for review
+    await page.locator("#rules-text").fill(rules);
+    await button(page, "Check rules").click();
+    await expect(page.locator("#pol-out").getByText("held by a rule")).toBeVisible();
+    await page.getByLabel("Required slice field").selectOption("channel");
+    await button(page, "Add slice target").click();
+    await page.getByLabel("channel = email: accurate, at least").fill("93");
+    await write(other, save, 200);
+    await write(page, save, 400);
     await expect(page.getByRole("alert").filter({ hasText: "Select Load" })).toBeVisible();
     await button(page, "Load").click();
     await expect(page.getByText(/94\.0% accurate/)).toBeVisible();
     await expect(button(page, replace)).toBeVisible();
 
     await other.locator("#check-accuracy").fill("97");
-    expect(await write(other, replace)).toBe(200);
-    expect(await write(page, replace)).toBe(400);
-    expect(await write(page, "Remove check", "checks/delete")).toBe(400);
-    expect(await write(page, "Delete refund-checks", "datasets/delete")).toBe(400);
+    await write(other, replace, 200);
+    await write(page, replace, 400);
+    await write(page, "Remove check", 400, "checks/delete");
+    await write(page, "Delete refund-checks", 400, "datasets/delete");
     await expect(page.locator("#check-accuracy")).toHaveValue("86");
 
     await button(page, "Load").click();
     await expect(page.getByText(/97\.0% accurate/)).toBeVisible();
-    expect(await write(page, "Remove check", "checks/delete")).toBe(200);
-    expect(await write(page, save)).toBe(200);
+    const retried = await write(page, replace, 200);
+    expect(retried.dataset.check).toMatchObject({
+      rules,
+      slice_targets: [{ field: "channel", value: "email", min_accuracy: 0.93 }],
+    });
+    await write(page, "Remove check", 200, "checks/delete");
+    await write(page, save, 200);
     await expect(page.getByText(/86\.0% accurate/)).toBeVisible();
-    expect(await write(page, "Delete refund-checks", "datasets/delete")).toBe(200);
+    await write(page, "Delete refund-checks", 200, "datasets/delete");
     await expect(page.getByText(/No saved datasets yet/)).toBeVisible();
     expect(calls).toHaveLength(2);
   } finally {

@@ -317,6 +317,7 @@ export async function runCheck(id) {
 function refreshCheck(revision, saved) {
   const b = W.bulk;
   advanceDatasetRevision(revision, saved.revision);
+  if (saved.check && b.checkSlices.datasetId === saved.id) b.checkSlices.saved = saved.check.slice_targets || [];
   delete b.checkRuns[saved.id];
   b.datasets = b.datasets.map((x) => (x.id === saved.id ? saved : x));
   render();
@@ -783,7 +784,7 @@ function checkSliceTargets() {
   const b = W.bulk;
   if (b.checkSlices.datasetId !== b.dataset.id || b.checkSlices.targets === null) {
     const saved = b.datasets.find((d) => d.id === b.dataset.id)?.check?.slice_targets || [];
-    b.checkSlices = { datasetId: b.dataset.id, targets: saved.map((t) => ({ ...t })) };
+    b.checkSlices = { datasetId: b.dataset.id, saved, targets: saved.map((t) => ({ ...t })) };
   }
   return b.checkSlices.targets;
 }

@@ -24,6 +24,7 @@ import { render } from "./workbench.js";
 import { rowsText, bulkUnsaved, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { replaceRows, settleLabels } from "./workbench-bulk.js";
 import { checkItem } from "./workbench-checks.js";
+import { repolicy } from "./workbench-policy.js";
 import { agreeButton, agreePanel } from "./workbench-dataset-agreement.js";
 import { bundleImportForm, exportBundle } from "./workbench-dataset-bundles.js";
 import { testControl } from "./workbench-dataset-holdout.js";
@@ -96,6 +97,7 @@ async function saveDataset() {
       d.id = dataset.id;
       d.revision = dataset.revision;
       d.name = dataset.name;
+      d.savedRules = spec.rules || "";
       // Match the file: a dataset saved without questions offers none, as when it is loaded.
       d.questions = questions && Object.keys(questions).length ? questions : null;
       if (!d.questions && b.source === "dataset") b.source = "current";
@@ -124,19 +126,41 @@ export async function loadDataset(id) {
       delete b.agreeRuns[id];
     }
     b.datasets = b.datasets.map((x) => (x.id === id ? summary : x));
+    // A check-only conflict can reuse this run. Keep its applied rules and any edited
+    // slice targets, while untouched targets follow the newly loaded check.
+    const sameRun =
+      b.result && b.runText === b.savedText && JSON.stringify(b.ranQuestions) === JSON.stringify(dataset.questions);
+    const sameEditor = sameRun && b.dataset.id === id;
+    const savedRules = dataset.rules || "";
+    const keepRules =
+      sameEditor && (b.dataset.savedRules === savedRules || b.rules.text.trim() !== b.dataset.savedRules);
+    const slices = b.checkSlices;
+    const keepSlices =
+      sameEditor && slices.datasetId === id && JSON.stringify(slices.targets) !== JSON.stringify(slices.saved);
     b.dataset = {
       id,
       revision: summary.revision,
+      savedRules,
       name: dataset.name || id,
       notes: dataset.notes || "",
       withQuestions: !!dataset.questions,
       questions: dataset.questions || null,
     };
-    b.checkSlices = { datasetId: id, targets: (dataset.check?.slice_targets || []).map((t) => ({ ...t })) };
-    b.rules = { ...b.rules, text: dataset.rules || "", applied: "", checked: "", report: null, error: null };
+    if (keepSlices) slices.saved = dataset.check?.slice_targets || [];
+    else b.checkSlices = { datasetId: null, targets: null };
     if (dataset.questions) b.source = "dataset";
     else if (b.source === "dataset") b.source = "current";
-    toast(`Loaded ${dataset.rows.length} rows. Run them to get answers.`);
+    if (!keepRules) {
+      const rescore = sameRun && (savedRules || b.rules.applied);
+      b.rules = { ...b.rules, text: savedRules, applied: "", checked: "", report: null, error: null };
+      if (rescore) {
+        b.policy.report = null; // No check can be saved from the old report while the new rules are checked.
+        render();
+        await repolicy();
+      }
+    }
+    const count = dataset.rows.length;
+    toast(`Loaded ${count} row${count === 1 ? "" : "s"}.${sameRun ? "" : " Run Bulk to get answers."}`);
     render();
   } catch (e) {
     handleError(e);
