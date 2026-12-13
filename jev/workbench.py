@@ -609,10 +609,15 @@ def dataset_revision(dataset: dict) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class DatasetChanged(WorkbenchError):
+    def __init__(self) -> None:
+        super().__init__("The saved dataset or check changed. Select Load to review it before trying again.")
+
+
 def verify_dataset_revision(dataset: dict, expected_revision: Optional[str]) -> None:
     """Check the snapshot under the dataset update lock, before writing any history."""
     if expected_revision is not None and expected_revision != dataset_revision(dataset):
-        raise WorkbenchError("The saved dataset or check changed. Select Load to review it before trying again.")
+        raise DatasetChanged()
 
 
 def dataset_summary(dataset: dict) -> dict:

@@ -976,7 +976,7 @@ def api_wb_guidelines(body):
 
 
 def api_wb_guidelines_save(body):
-    return guidelines.save(str(body.get("id", "")), body.get("guidelines"))
+    return guidelines.save(str(body.get("id", "")), body.get("guidelines"), expected_revision=_expected_revision(body))
 
 
 def api_wb_dataset_delete(body):
@@ -1170,7 +1170,7 @@ def api_wb_agreement(body):
 
 
 def api_wb_agreement_settle(body):
-    return agreement.settle(str(body.get("id", "")), body.get("items"))
+    return agreement.settle(str(body.get("id", "")), body.get("items"), expected_revision=_expected_revision(body))
 
 
 def api_wb_gate_export(body):
@@ -1424,6 +1424,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, {"error": str(err), "reason": "game_missing"})
             except workbench.SavedTestChanged as err:
                 self._send(400, {"error": str(err), "reason": "saved_test_changed"})
+            except workbench.DatasetChanged as err:
+                self._send(400, {"error": str(err), "reason": "dataset_changed"})
             except (
                 BadRequest,
                 AutopilotError,

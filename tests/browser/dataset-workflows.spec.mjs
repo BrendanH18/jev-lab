@@ -394,6 +394,44 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
   }
 });
 
+test("a stale tab cannot overwrite another tab's labeling guidelines", async ({ page, request }) => {
+  const app = await refundApp([]);
+  try {
+    await saveRefundDataset(page, request, app.base, false);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    const note = (tab) => tab.getByRole("textbox", { name: "Labeling note for refund" });
+    const save = async (tab, text, status) => {
+      await note(tab).fill(text);
+      const pending = tab.waitForResponse("**/api/workbench/datasets/guidelines/save");
+      await tab.getByRole("button", { name: "Save guidelines" }).click();
+      expect((await pending).status()).toBe(status);
+    };
+    for (const tab of [page, other]) {
+      tab.on("dialog", (dialog) => dialog.accept());
+      await tab.getByRole("button", { name: "Guidelines", exact: true }).click();
+      await expect(note(tab)).toBeVisible();
+    }
+    await save(other, "Yes when the customer asks for money back", 200);
+    await save(page, "Draft from the stale tab", 400);
+    await expect(page.getByRole("alert").filter({ hasText: "Select Load guidelines" })).toBeVisible();
+    await expect(note(page)).toHaveValue("Draft from the stale tab");
+
+    await page.getByRole("button", { name: "Load guidelines" }).click();
+    await expect(note(page)).toHaveValue("Yes when the customer asks for money back");
+    await save(page, "Yes for money back, not a replacement", 200);
+    await save(page, "Second save from the same tab", 200);
+    const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
+    const saved = await request.post(`${app.base}/api/workbench/datasets/guidelines`, {
+      data: { id: "refund-checks" },
+      headers: { "X-Jev-Token": token },
+    });
+    expect((await saved.json()).guidelines).toEqual({ refund: { note: "Second save from the same tab" } });
+  } finally {
+    await app.close();
+  }
+});
+
 test("saved checks and version comparisons ignore repeat clicks and require a fresh spend preview after a model edit", async ({
   page,
   request,

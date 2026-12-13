@@ -71,6 +71,17 @@ class KappaTests(unittest.TestCase):
         # True and 1 are different labels, though Python counts them equal as dict keys.
         self.assertAlmostEqual(agreement.kappa([(True, True), (1, 1)]), 1.0)
 
+    def test_kappa_with_three_labels_and_unequal_mixes_by_hand(self):
+        # First labels down, second across:   a   b   c | first
+        #                                 a  40  10   0 |  50
+        #                                 b   0  20  10 |  30
+        #                                 c   0   0  20 |  20
+        # Cohen (1960): observed (40 + 20 + 20) / 100 = 0.8; chance (50 * 40 + 30 * 30 + 20 * 30) / 100^2 = 0.35, from
+        # the first labeler's mix times the second's (second: a 40, b 30, c 30); kappa (0.8 - 0.35) / 0.65 = 9 / 13.
+        pairs = [("a", "a")] * 40 + [("a", "b")] * 10 + [("b", "b")] * 20 + [("b", "c")] * 10 + [("c", "c")] * 20
+        self.assertAlmostEqual(agreement.kappa(pairs), 9 / 13)
+        self.assertAlmostEqual(agreement.kappa([(b, a) for a, b in pairs]), 9 / 13, msg="symmetric in the labelers")
+
 
 class SampleTests(Temp):
     def test_sample_hides_labels_and_draws_labeled_rows(self):
@@ -315,6 +326,36 @@ class SettleTests(Temp):
             with self.subTest(message), self.assertRaisesRegex(WorkbenchError, message):
                 agreement.settle("tickets", items)
         self.assertEqual(workbench.load_dataset("tickets")["rows"][0], ROWS[0])
+
+    def test_a_stale_comparison_cannot_replace_newer_labels(self):
+        self.save()
+        compared = server.api_wb_agreement(
+            {"id": "tickets", "items": self.second({"Where is my parcel?": {"department": "billing"}})}
+        )
+        self.assertEqual(compared["disagreements"][0]["first"], "shipping")
+        # Another tab corrects the same label after this comparison read it.
+        newer = [dict(ROWS[1], _expect={"department": "technical", "is_urgent": False})]
+        self.save([ROWS[0], *newer, *ROWS[2:]])
+        path = workbench.datasets_dir() / "tickets.json"
+        before = path.read_bytes()
+        items = [{"row_id": agreement.row_id(ROWS[1]), "labels": {"department": "billing"}}]
+        stale = {"id": "tickets", "items": items, "expected_revision": compared["dataset"]["revision"]}
+        with self.assertRaisesRegex(workbench.DatasetChanged, "Select Load"):
+            server.api_wb_agreement_settle(stale)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(workbench.load_dataset("tickets")["rows"][1], newer[0])
+
+        # A fresh comparison settles, and its next save starts from the returned revision.
+        agreed = self.second({"Where is my parcel?": {"department": "technical"}})
+        compared = server.api_wb_agreement({"id": "tickets", "items": agreed})
+        first = server.api_wb_agreement_settle(dict(stale, expected_revision=compared["dataset"]["revision"]))
+        self.assertEqual((first["changed"], first["previous_revision"]), (1, compared["dataset"]["revision"]))
+        urgent = [{"row_id": agreement.row_id(ROWS[1]), "labels": {"is_urgent": True}}]
+        second = agreement.settle("tickets", urgent, expected_revision=first["dataset"]["revision"])
+        self.assertEqual(second["changed"], 1)
+        self.assertEqual(
+            workbench.load_dataset("tickets")["rows"][1]["_expect"], {"department": "billing", "is_urgent": True}
+        )
 
 
 class ServerTests(Temp):

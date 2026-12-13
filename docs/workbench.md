@@ -602,8 +602,10 @@ synthetic dataset as a fixture, review its rows and add it with `git add -f`.
 | `POST /api/workbench/datasets/delete` | `id`, optional `expected_revision` from the catalog | `deleted`: whether a file was removed |
 
 Workbench sends the summary's `revision` as `expected_revision` when deleting a dataset, changing
-its check or creating, scoring or removing a test split. A mismatch returns HTTP 400 without writing.
-API clients that omit this field skip the guard.
+its check or creating, scoring or removing a test split. Saving guidelines sends the revision the
+editor loaded them from, and saving settled labels sends the revision **Compare** read. A mismatch
+returns HTTP 400 with `reason` `dataset_changed` without writing. API clients that omit this field
+skip the guard.
 
 #### Undo a dataset change: history
 
@@ -671,7 +673,10 @@ measure. **Guidelines**, beside a saved dataset, takes for each saved question:
 - up to 10 *examples* (Choice, Noul, and Score only): a short, made-up input, its label, and
   optionally why. A Box question takes a note only.
 
-**Save guidelines** changes only the guidelines. Each one then appears, collapsed as **How to label …**,
+**Save guidelines** changes only the guidelines. If the dataset changed after the editor loaded them,
+for example in another tab, the save is refused and your draft stays. **Load guidelines** then keeps
+the draft when the saved guidelines and questions are unchanged, and otherwise asks before replacing it
+with the saved ones. Each guideline then appears, collapsed as **How to label …**,
 beside that question's label controls in **Label before running** (for the loaded dataset), the
 **Review queue**, **Label agreement**, and **Label new traffic**. On a blind row (an audit row or any
 Label agreement row) an example whose input matches the row is hidden, so it cannot reveal the saved
@@ -698,8 +703,8 @@ Guidelines travel in [dataset bundles](#share-a-dataset-with-its-pictures) and s
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
-| `POST /api/workbench/datasets/guidelines` | `id` | `questions`, `guidelines`, `warnings` for any dropped, `saved_at` |
-| `POST /api/workbench/datasets/guidelines/save` | `id`, `guidelines` (`{}` removes them) | `guidelines` as saved, `previous_revision`, updated `dataset` summary |
+| `POST /api/workbench/datasets/guidelines` | `id` | `questions`, `guidelines`, `warnings` for any dropped, `saved_at`, and the dataset `revision` they were read from |
+| `POST /api/workbench/datasets/guidelines/save` | `id`, `guidelines` (`{}` removes them), optional `expected_revision` from loading the guidelines or the last save | `guidelines` as saved, `previous_revision`, updated `dataset` summary |
 
 ### Review labels
 
@@ -741,7 +746,9 @@ as on the model. **Label agreement**, beside a saved dataset with labels and que
    sample's list.
 3. **Compare** the labels given in the page, or **Compare a filled-in CSV**.
 4. Settle each difference: keep the saved label, take the second, choose another, or leave the row
-   unlabeled for that question. **Save settled labels** writes only the labels that change.
+   unlabeled for that question. **Save settled labels** writes only the labels that change. If the
+   dataset changed after **Compare**, for example in another tab, the save is refused and your
+   choices wait for the next **Compare**, which shows the current saved labels.
 
 The CSV has a `row_id` column to keep, the row's fields (or one `row` column), and an empty
 `label:<question>` column per question, with `-` where the saved labels have none. Values are read as
@@ -768,8 +775,8 @@ session cannot recover it, so keep that file.
 | Endpoint | Body | Returns |
 | --- | --- | --- |
 | `POST /api/workbench/datasets/agreement/sample` | `id`, optional `rows` (1 to 200, default 30) and `seed` | `items`, each with its `row_id`, 1-based `number`, `row` without labels, and the `questions` compared; the dataset's labelable `questions`; how many rows were `eligible`; and the `csv` to download |
-| `POST /api/workbench/datasets/agreement` | `id`, and `items` (each a `row_id` and `labels`) or `text` (the CSV filled in) | `questions`: per question `rows`, `agree`, `agreement` with `low` and `high`, `kappa`, and `mixups`; `overall`; `disagreements` (up to 500) with `disagreements_total`; `counts` (`rows`, `matched`, `not_found`, `repeated`, `unlabeled`, `compared`, `all_agree`, `only_second`); and `problems` |
-| `POST /api/workbench/datasets/agreement/settle` | `id`, `items`, each a `row_id` and `labels` (`null` removes a label) | `previous_revision`, updated `dataset` summary, `changed` labels and `rows` changed |
+| `POST /api/workbench/datasets/agreement` | `id`, and `items` (each a `row_id` and `labels`) or `text` (the CSV filled in) | the `dataset` summary it read, with its `revision`; `questions`: per question `rows`, `agree`, `agreement` with `low` and `high`, `kappa`, and `mixups`; `overall`; `disagreements` (up to 500) with `disagreements_total`; `counts` (`rows`, `matched`, `not_found`, `repeated`, `unlabeled`, `compared`, `all_agree`, `only_second`); and `problems` |
+| `POST /api/workbench/datasets/agreement/settle` | `id`, `items`, each a `row_id` and `labels` (`null` removes a label), optional `expected_revision` from the comparison's `dataset` summary or the last settlement | `previous_revision`, updated `dataset` summary, `changed` labels and `rows` changed |
 | `POST /api/workbench/datasets/agreement/session/export` | `id`, `context`, sampled `rows`, `seed`, human `items`, `settlements` | Portable human-edit session |
 | `POST /api/workbench/datasets/agreement/session/import` | `id`, `session` | Blind sample, validated human edits and preview counts |
 

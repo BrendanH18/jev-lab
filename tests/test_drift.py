@@ -2,7 +2,9 @@
 
 import io
 import json
+import math
 import shutil
+import statistics
 import sys
 import tempfile
 import unittest
@@ -95,6 +97,20 @@ class StatsTests(unittest.TestCase):
         self.assertIsNone(drift.mann_whitney([], [0.5]))
         self.assertGreater(drift.mann_whitney([0.1, 0.5, 0.9], [0.2, 0.5, 0.8]), 0.5)
 
+    def test_mann_whitney_normal_approximation_with_ties_by_hand(self):
+        # x: ten each of 1, 2, 3; y: ten each of 2, 3, 4. C(60, 30) splits is too many to enumerate. Midranks: 1s are
+        # 5.5, 2s 20.5, 3s 40.5, 4s 55.5, so x's rank sum is 10 * (5.5 + 20.5 + 40.5) = 665 and U = 665 - 30 * 31 / 2
+        # = 200 against a mean of 30 * 30 / 2 = 450. Ties: sum(t^3 - t) = 2 * 990 + 2 * 7980 = 17940, so the variance
+        # is 30 * 30 / 12 * (61 - 17940 / (60 * 59)) = 75 * (61 - 17940 / 3540) (Lehmann, Nonparametrics, 1975),
+        # and with the continuity correction z = (450 - 200 - 0.5) / sqrt(variance) = 3.852.
+        x = [1] * 10 + [2] * 10 + [3] * 10
+        y = [2] * 10 + [3] * 10 + [4] * 10
+        z = 249.5 / math.sqrt(75 * (61 - 17940 / 3540))
+        self.assertAlmostEqual(z, 3.852, places=3)
+        expected = 2 * (1 - statistics.NormalDist().cdf(z))
+        self.assertAlmostEqual(drift.mann_whitney(x, y), expected, delta=1e-12)
+        self.assertAlmostEqual(drift.mann_whitney(y, x), expected, delta=1e-12)
+
     def test_holm_skips_missing_tests(self):
         self.assertEqual(drift.holm([0.01, None, 0.04, 0.03]), [0.03, None, 0.06, 0.06])
         self.assertEqual(drift.holm([]), [])
@@ -102,7 +118,9 @@ class StatsTests(unittest.TestCase):
     def test_mix_test(self):
         p, method = drift.mix_test({"a": 30, "b": 10, "c": 20}, {"a": 10, "b": 30, "c": 20})
         self.assertEqual(method, "chi-square")
-        self.assertLess(p, 0.001)
+        # By hand: every expected count is 60 * 40 / 120 = 20, so the statistic is 4 * 10^2 / 20 + 0 = 20 on 2 degrees
+        # of freedom, whose upper tail is exp(-20 / 2) in closed form.
+        self.assertAlmostEqual(p, math.exp(-10), delta=1e-18)
         p, method = drift.mix_test({"a": 20, "b": 20, "c": 20}, {"a": 20, "b": 20, "c": 20})
         self.assertAlmostEqual(p, 1.0)
         # Rare answers are pooled; with too few rows for three groups, Fisher's test compares the top answer.

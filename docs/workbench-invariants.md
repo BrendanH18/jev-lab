@@ -165,7 +165,9 @@ Compare and request export), exported gates, decision provenance and labeling CS
 them collapsed beside label controls. On blind audit and agreement rows hide examples matching the
 row. Bundles carry them, check saves and upgrades preserve them, and a save without them keeps the
 saved ones. Drop guidelines for removed questions with a warning naming the question. Replacement
-previews and warnings report question IDs and counts only.
+previews and warnings report question IDs and counts only. Bind guideline saves to the dataset
+revision the editor loaded or last saved, and agreement settlements to the revision **Compare**
+read. Verify under the dataset update lock and keep the draft or settlement choices on conflicts.
 
 ## Policy, saved checks and model upgrades
 

@@ -295,6 +295,47 @@ class DatasetTests(Temp):
         self.assertIn(("POST", "/api/workbench/datasets/guidelines"), server.ROUTES)
         self.assertIn(("POST", "/api/workbench/datasets/guidelines/save"), server.ROUTES)
 
+    def test_a_stale_editor_cannot_replace_newer_guidelines(self):
+        self.save()
+        opened = server.api_wb_guidelines({"id": "tickets"})
+        self.assertEqual(opened["revision"], workbench.dataset_revision(workbench.load_dataset("tickets")))
+        newer = server.api_wb_guidelines_save(
+            {"id": "tickets", "guidelines": {"dept": {"note": "Newer note"}}, "expected_revision": opened["revision"]}
+        )
+        path = self.dir / "datasets" / "tickets.json"
+        before = path.read_bytes()
+        revisions = sorted((self.dir / "datasets" / ".history").rglob("*.json"))
+        for expected in (opened["revision"], None):  # an explicit null fails the comparison too
+            with self.subTest(expected=expected), self.assertRaisesRegex(workbench.DatasetChanged, "Select Load"):
+                server.api_wb_guidelines_save({"id": "tickets", "guidelines": GUIDES, "expected_revision": expected})
+        self.assertEqual(path.read_bytes(), before, "a stale save writes nothing")
+        self.assertEqual(sorted((self.dir / "datasets" / ".history").rglob("*.json")), revisions, "nor history")
+        self.assertEqual(workbench.load_dataset("tickets")["guidelines"], newer["guidelines"])
+
+    def test_a_stale_editor_cannot_save_for_questions_changed_since(self):
+        self.save()
+        revision = guidelines.load("tickets")["revision"]
+        fewer = {k: v for k, v in Q.items() if k != "tone"}
+        workbench.save_dataset({"name": "Tickets", "rows": rows(), "questions": fewer})
+        with self.assertRaises(workbench.DatasetChanged):
+            guidelines.save("tickets", GUIDES, expected_revision=revision)
+        self.assertEqual(set(workbench.load_dataset("tickets")["guidelines"]), {"dept", "refund"})
+
+    def test_saves_in_one_editor_chain_through_the_returned_revision(self):
+        self.save()
+        revision = guidelines.load("tickets")["revision"]
+        first = guidelines.save("tickets", {"dept": {"note": "First"}}, expected_revision=revision)
+        self.assertEqual(first["previous_revision"], revision)
+        after_first = first["dataset"]["revision"]
+        second = guidelines.save("tickets", {"dept": {"note": "Second"}}, expected_revision=after_first)
+        self.assertEqual(second["previous_revision"], after_first)
+        self.assertEqual(guidelines.load("tickets")["revision"], second["dataset"]["revision"])
+        self.assertEqual(workbench.load_dataset("tickets")["guidelines"], {"dept": {"note": "Second"}})
+        with self.assertRaises(workbench.DatasetChanged):
+            guidelines.save("tickets", {}, expected_revision=after_first)
+        # Older API clients that omit the field skip the guard.
+        self.assertEqual(server.api_wb_guidelines_save({"id": "tickets", "guidelines": {}})["guidelines"], {})
+
     def test_load_reports_a_hand_edited_guideline_for_a_missing_question(self):
         self.save()
         path = self.dir / "datasets" / "tickets.json"

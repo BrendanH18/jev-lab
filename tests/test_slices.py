@@ -76,6 +76,13 @@ class EvaluateTests(unittest.TestCase):
     def test_worse_p_is_a_one_sided_fisher_test(self):
         self.assertEqual(slices.worse_p(3, 3, 0, 3), 1.0)  # the slice is better: nothing to see
         self.assertAlmostEqual(slices.worse_p(0, 3, 3, 3), 1 / 20)  # all 3 wrong vs all 3 right: C(3,0)C(3,3)/C(6,3)
+        # Fisher's lady tasting tea (The Design of Experiments, 1935): 3 of 4 cups right has the one-sided p 17/70.
+        # Mirrored, a slice right on 1 of 4 against 3 of 4: (C(4,0)C(4,4) + C(4,1)C(4,3)) / C(8,4) = (1 + 16) / 70.
+        self.assertAlmostEqual(slices.worse_p(1, 4, 3, 4), 17 / 70)
+        # Men 1 of 12 studying against women 9 of 12 (Wikipedia, "Fisher's exact test", two-sided p 0.002759): the
+        # one-sided p = (C(10,1)C(14,11) + C(10,0)C(14,12)) / C(24,12) = (3640 + 91) / 2704156 = 0.0013797.
+        self.assertAlmostEqual(slices.worse_p(1, 12, 9, 12), 3731 / 2704156)
+        self.assertAlmostEqual(slices.worse_p(1, 12, 9, 12), 0.0013797, places=7)
         self.assertIsNone(slices.worse_p(0, 0, 3, 3))
         self.assertIsNone(slices.worse_p(1, 2, 0, 0))
 
