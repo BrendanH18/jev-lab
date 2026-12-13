@@ -81,7 +81,7 @@ then push and let CI run everything. When a CI job fails, they reproduce that jo
 fix it and push again:
 
 ```sh
-scripts/boat-check.sh -- 'uv run --locked python -m unittest tests.test_gate && npm run --silent lint'
+scripts/boat-check.sh -- 'PYTHONPATH=tests uv run --locked python -m unittest tests.test_gate && npm run --silent lint'
 scripts/boat-check.sh                    # full check, to reproduce CI failures; exits nonzero if any failed
 scripts/boat-check.sh --done             # delete the worktree's sandbox when the work ends
 scripts/boat-check.sh --save             # full check, then refresh the jev-lab-warm snapshot

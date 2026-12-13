@@ -31,8 +31,8 @@ Use these commands inside the sandbox. The offline tests need no key or external
 ```sh
 uv run --locked server.py                # http://127.0.0.1:8321
 uv run --locked python -m unittest discover tests
-uv run --locked python -m unittest tests.test_workbench -v
-uv run --locked python -m unittest tests.test_workbench.ItemTests.test_save_list_run_delete
+PYTHONPATH=tests uv run --locked python -m unittest tests.test_workbench -v
+PYTHONPATH=tests uv run --locked python -m unittest tests.test_workbench.ItemTests.test_save_list_run_delete
 uv run --locked node --test tests/js/*.test.mjs
 npx playwright test                      # headless Chromium, real app and loopback model stub
 uv run --locked ruff check && uv run --locked ruff format --check
@@ -54,7 +54,8 @@ Python 3.10–3.14.
 - While working, run targeted checks on Boat with `scripts/boat-check.sh -- CMD`: the tests that
   cover the code you changed and lint for the areas you touched. Join them into one command, since
   each call may resume the sandbox.
-- Python: `uv run --locked python -m unittest tests.test_<module>` for each affected module, plus
+- Python: `PYTHONPATH=tests uv run --locked python -m unittest tests.test_<module>` for each
+  affected module (most import `tests/helpers.py`), plus
   `uv run --locked ruff check && uv run --locked ruff format --check`.
 - JavaScript, CSS and JSON: `uv run --locked node --test tests/js/<area>.test.mjs` and
   `npm run --silent lint`. For changed browser modules, also run
