@@ -194,20 +194,25 @@ export function guidelineChangeText(report) {
   return `Labeling guidelines: ${report.before} → ${report.after} questions${parts.length ? `; ${parts.join("; ")}` : ", unchanged"}.${dropped}\n`;
 }
 
+export const GUIDELINES_CHANGED =
+  "The saved dataset changed after these guidelines were loaded. Your draft is still here. Select Load guidelines to review the saved ones before trying again.";
+
 // ---------- Workbench wiring ----------
-// deps: { h, api, handleError, toast, rerender }. Guidelines are fetched per saved dataset on first use and kept until
-// that dataset's saved_at changes or the editor saves new ones.
+// deps: { h, api, handleError, toast, rerender, confirm }. Guidelines are fetched per saved dataset on first use and
+// kept until that dataset's saved_at changes or the editor saves new ones. The editor saves against the dataset
+// revision it loaded, so a stale tab cannot replace guidelines or questions saved since.
 export function createGuidelines({
   h,
   api,
   handleError = () => {},
   toast = () => {},
   rerender = () => {},
+  confirm = (message) => globalThis.confirm(message),
   beforeSave = () => true,
   afterSave = () => {},
 }) {
   const cache = new Map(); // dataset id -> { status: "loading" | "ready" | "error", data }
-  const editors = new Map(); // dataset id -> { open, busy, draft, data }
+  const editors = new Map(); // dataset id -> { open, busy, draft, data, stale }
 
   function fetchGuides(id, then = null) {
     cache.set(id, { status: "loading" });
@@ -255,7 +260,8 @@ export function createGuidelines({
   }
 
   function editor(id) {
-    return editors.get(id) || (editors.set(id, { open: false, busy: false, draft: null, data: null }), editors.get(id));
+    if (!editors.has(id)) editors.set(id, { open: false, busy: false, draft: null, data: null, stale: false });
+    return editors.get(id);
   }
 
   // A button for a saved dataset's row in the Datasets panel; it also drops cached guidelines when the dataset was
@@ -279,6 +285,7 @@ export function createGuidelines({
             fetchGuides(x.id, (data) => {
               e.data = data;
               e.draft = editorDraft(data.guidelines, data.questions);
+              e.stale = false;
               e.busy = false;
             }).finally(() => {
               e.busy = false;
@@ -300,20 +307,71 @@ export function createGuidelines({
     e.busy = true;
     rerender();
     try {
-      const out = await api("/api/workbench/datasets/guidelines/save", { id: x.id, guidelines });
+      const out = await api("/api/workbench/datasets/guidelines/save", {
+        id: x.id,
+        guidelines,
+        expected_revision: e.data.revision ?? null,
+      });
       afterSave(out.previous_revision, out.dataset.revision);
       Object.assign(x, out.dataset);
-      e.data = { ...e.data, guidelines: out.guidelines, warnings: [], saved_at: out.dataset.saved_at };
+      e.data = {
+        ...e.data,
+        guidelines: out.guidelines,
+        warnings: [],
+        saved_at: out.dataset.saved_at,
+        revision: out.dataset.revision,
+      };
+      e.stale = false;
       cache.set(x.id, { status: "ready", data: e.data });
       e.draft = editorDraft(out.guidelines, e.data.questions);
       toast(
         `Saved labeling guidelines for ${Object.keys(out.guidelines).length} question${Object.keys(out.guidelines).length === 1 ? "" : "s"}`,
       );
     } catch (err) {
-      handleError(err);
+      // Keep the draft. Load guidelines shows what was saved since and decides whether the draft still applies.
+      if (err.reason === "dataset_changed") {
+        e.stale = true;
+        toast(GUIDELINES_CHANGED, "error");
+      } else handleError(err);
     }
     e.busy = false;
     rerender();
+  }
+
+  // Load guidelines after a conflict or a newer save. When the saved guidelines and questions are the ones the draft
+  // started from, only rows, labels, or the check changed, so the draft stays and saves against the new revision.
+  // Otherwise the saved guidelines replace the draft, after a confirmation when the draft has unsaved edits.
+  async function reload(x) {
+    const e = editor(x.id);
+    const based = e.data;
+    e.busy = true;
+    rerender();
+    try {
+      const data = await api("/api/workbench/datasets/guidelines", { id: x.id });
+      const same =
+        JSON.stringify([data.guidelines, data.questions]) === JSON.stringify([based.guidelines, based.questions]);
+      const edited = JSON.stringify(e.draft) !== JSON.stringify(editorDraft(based.guidelines, based.questions));
+      if (
+        !same &&
+        edited &&
+        !confirm("The saved guidelines or questions changed. Replace your unsaved guideline draft with the saved ones?")
+      )
+        return;
+      cache.set(x.id, { status: "ready", data });
+      e.data = data;
+      if (!same) e.draft = editorDraft(data.guidelines, data.questions);
+      e.stale = false;
+      toast(
+        same
+          ? "The saved guidelines and questions are unchanged. Your draft is still here and can be saved."
+          : "Loaded the saved guidelines.",
+      );
+    } catch (err) {
+      handleError(err);
+    } finally {
+      e.busy = false;
+      rerender();
+    }
   }
 
   function questionEditor(qid, question, entry) {
@@ -458,11 +516,18 @@ export function createGuidelines({
       { class: "check-item" },
       intro,
       (e.data.warnings || []).map((w) => h("p", { class: "faint", style: { fontSize: "12px", margin: 0 } }, w)),
-      x.saved_at !== e.data.saved_at
+      e.stale || x.saved_at !== e.data.saved_at
         ? h(
-            "p",
-            { class: "faint", style: { fontSize: "12px", margin: 0 } },
-            "The dataset was saved again since these guidelines were loaded. Close and reopen Guidelines to load its questions.",
+            "div",
+            { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+            h(
+              "span",
+              { class: "faint", style: { fontSize: "12px" } },
+              e.stale
+                ? GUIDELINES_CHANGED
+                : "The dataset was saved again since these guidelines were loaded. Select Load guidelines to load its questions.",
+            ),
+            h("button", { class: "btn sm", disabled: e.busy, onclick: () => reload(x) }, "Load guidelines"),
           )
         : null,
       questions.length

@@ -23,20 +23,21 @@ the freeze below.
 
 Measured on `main` at `131cf78` with `wc -l`, `ls` and `git grep`, and updated on 2026-12-07 for the
 startup measurement, the four new browser specs, the guide's docs-label test and the guide trim, and on
-2026-12-10 for four more browser specs.
+2026-12-10 for four more browser specs. The table was remeasured on 2026-12-12 at `82391d1`
+with the guideline and settlement revision checks and the reference-value audit in the working tree.
 
 | Item | Value |
 | --- | --- |
-| Largest `static/js` module | 1,124 lines (`workbench-review.js`); limit 1,200 |
+| Largest `static/js` module | 1,108 lines (`workbench-review.js`); limit 1,200 |
 | `static/js` files / `workbench*.js` modules | 81 / 38 |
 | Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07) |
-| `AGENTS.md` | 238 lines; target ≤250 |
-| Browser specs | 35 files in `tests/browser` (2026-12-10) |
-| Node test files | 69 in `tests/js` |
-| `docs/workbench.md` | 1,706 lines (2,058 on 2026-12-04) |
-| Python test modules / `def test_` | 56 / 907 |
-| Python modules in `jev/` | 59 |
-| Open issues and pull requests (`gh`) | none listed on 2026-12-04 |
+| `AGENTS.md` | 239 lines; target ≤250 |
+| Browser specs | 35 spec files in `tests/browser` (2026-12-12) |
+| Node test files | 70 in `tests/js` |
+| `docs/workbench.md` | 1,733 lines (2,058 on 2026-12-04) |
+| Python test modules / `def test_` | 56 / 925 |
+| Python modules in `jev/` | 60 |
+| Open issues and pull requests (`gh`) | none listed on 2026-12-12 |
 | Git tags | `v0.3.0` at `e04b26d` |
 
 The startup figure comes from `workbench-startup.spec.mjs`, run on Boat on 2026-12-07.

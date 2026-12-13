@@ -1360,6 +1360,16 @@ class HttpTests(unittest.TestCase):
                 {"Content-Type": "application/json"},
             )
             self.assertEqual(forged, 403, "saving needs the session token")
+            stale, _, err = self.request(
+                "POST",
+                "/api/workbench/datasets/delete",
+                json.dumps({"id": "tickets", "expected_revision": "0" * 64}),
+                self.post_headers(),
+            )
+            self.assertEqual(stale, 400)
+            self.assertEqual(json.loads(err)["reason"], "dataset_changed", "the browser keeps drafts on this reason")
+            self.assertIn("Select Load", json.loads(err)["error"])
+            self.assertTrue(Path(folder, "datasets", "tickets.json").exists())
             status, _, body = self.request(
                 "POST", "/api/workbench/datasets/delete", json.dumps({"id": "tickets"}), self.post_headers()
             )

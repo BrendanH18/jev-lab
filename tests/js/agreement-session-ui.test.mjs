@@ -170,3 +170,63 @@ test("mismatched CSV rows reach session validation and cannot be silently droppe
   assert.match(error.message, /unknown/);
   assert.equal(x.run.busy, false);
 });
+
+test("settling sends the compared revision, chains the next save, and keeps choices when another tab saved first", async () => {
+  const x = setup();
+  x.W.bulk.dataset = { id: null };
+  const sent = [],
+    toasts = [];
+  let conflict = true;
+  const save = make("saveSettled", {
+    ...x.deps,
+    settledItems,
+    settleKey,
+    sessionSettlements,
+    refreshLabeledRows: () => assert.fail("the rows box holds another dataset"),
+    toast: (message, kind) => toasts.push([message, kind]),
+    api: async (url, data) => {
+      if (url === "/api/workbench/datasets") return { datasets: [] };
+      sent.push(data);
+      if (conflict) throw Object.assign(new Error("changed"), { status: 400, reason: "dataset_changed" });
+      const dataset = { id: "coffee", revision: `${data.expected_revision}+` };
+      return { dataset, previous_revision: data.expected_revision, changed: 1, rows: 1 };
+    },
+  });
+  const urgent = settleKey("a", "urgent"),
+    score = settleKey("a", "score");
+  x.run.report = {
+    dataset: { revision: "r1" },
+    disagreements: [
+      { row_id: "a", question: "urgent", first: true, second: false },
+      { row_id: "a", question: "score", first: 2, second: 0 },
+    ],
+    disagreements_total: 2,
+  };
+  x.run.choices = { [urgent]: false, [score]: 0 };
+  await save("coffee");
+  assert.equal(sent[0].expected_revision, "r1");
+  assert.deepEqual(x.run.choices, {});
+  assert.deepEqual(x.run.pendingSettlements, [
+    { row_id: "a", question: "urgent", value: false },
+    { row_id: "a", question: "score", value: 0 },
+  ]);
+  assert.equal(x.run.sample.session_context, "snapshot", "a refused save keeps the session downloadable");
+  assert.equal(x.run.report.disagreements.length, 2);
+  assert.match(toasts.at(-1)[0], /Select Compare/);
+  assert.equal(toasts.at(-1)[1], "error");
+
+  // Compare again (stubbed): a fresh revision, and the choices restored.
+  conflict = false;
+  x.run.report.dataset = { revision: "r2" };
+  x.run.pendingSettlements = [];
+  x.run.choices = { [urgent]: false };
+  await save("coffee");
+  x.run.choices = { [score]: 0 };
+  await save("coffee");
+  assert.deepEqual(
+    sent.slice(1).map((data) => data.expected_revision),
+    ["r2", "r2+"],
+  );
+  assert.equal(x.run.report.dataset.revision, "r2++");
+  assert.deepEqual(x.run.report.disagreements, []);
+});

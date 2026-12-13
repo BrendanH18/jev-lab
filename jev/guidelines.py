@@ -14,7 +14,7 @@ yes or no, and a Score example is a level. Box questions take a note but no labe
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import decisions, workbench
 from .workbench import WorkbenchError
@@ -215,6 +215,7 @@ def load(dataset_id: str) -> dict:
         "id": dataset_id,
         "name": dataset.get("name") or dataset_id,
         "saved_at": dataset.get("saved_at"),
+        "revision": workbench.dataset_revision(dataset),
         "questions": {qid: question for qid, question in questions.items() if _valid_question(qid, question)},
         KEY: clean,
         "warnings": warnings,
@@ -222,9 +223,12 @@ def load(dataset_id: str) -> dict:
 
 
 @workbench.dataset_update()
-def save(dataset_id: str, raw: Any) -> dict:
-    """Replace a saved dataset's guidelines; its rows, labels, questions, check, and test history stay as they are."""
+def save(dataset_id: str, raw: Any, *, expected_revision: Optional[str] = None) -> dict:
+    """Replace a saved dataset's guidelines; its rows, labels, questions, check, and test history stay as they are.
+
+    `expected_revision` is the dataset revision the editor loaded its guidelines and questions from."""
     dataset = workbench.load_dataset(dataset_id)
+    workbench.verify_dataset_revision(dataset, expected_revision)
     previous_revision = workbench.dataset_revision(dataset)
     clean = validate(raw, dataset.get("questions"))
     if clean:

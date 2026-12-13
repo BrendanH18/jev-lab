@@ -336,12 +336,15 @@ def compare(dataset_id: str, items: Any = None, text: Any = None, *, all_disagre
 
 
 @workbench.dataset_update()
-def settle(dataset_id: str, items: Any) -> dict:
+def settle(dataset_id: str, items: Any, *, expected_revision: Optional[str] = None) -> dict:
     """Write settled labels to the dataset: items [{"row_id", "labels": {qid: label, or None to remove it}}].
 
     Every row with that content gets the label. Return the previous revision, updated summary and counts
-    of changed labels and rows. A label equal to the saved one does not count as a change."""
+    of changed labels and rows. A label equal to the saved one does not count as a change.
+    `expected_revision` is the dataset revision the comparison read, so a settlement cannot replace
+    labels saved after it."""
     dataset = workbench.load_dataset(dataset_id)
+    workbench.verify_dataset_revision(dataset, expected_revision)
     questions = _questions(dataset)
     if not isinstance(items, list) or not items:
         raise WorkbenchError("Settle at least one label")

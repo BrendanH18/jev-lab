@@ -29,14 +29,15 @@ function need(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-// Wilson score interval for k of n.
+// Wilson score interval for k of n. As in jev/calibrate.py, 0 successes give a lower bound of exactly 0 and n give an
+// upper bound of exactly 1; the closed form leaves rounding residue there, such as 1.4e-17 for 0 of 11 at 90%.
 function wilson(k, n, z) {
   const p = k / n,
     z2 = z * z,
     scale = 1 + z2 / n;
   const centre = (p + z2 / (2 * n)) / scale;
   const half = (z / scale) * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
-  return [Math.max(0, centre - half), Math.min(1, centre + half)];
+  return [k === 0 ? 0 : Math.max(0, centre - half), k === n ? 1 : Math.min(1, centre + half)];
 }
 
 // P(X <= k) for X ~ Binomial(n, p), summed in log space so large n does not underflow.

@@ -73,6 +73,18 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual((b["lo"], b["count"], b["hits"]), (0.8, 2, 1))
         self.assertAlmostEqual(r["ece"], 0.35)
 
+    def test_ece_weights_each_bin_by_its_rows(self):
+        # ECE = sum over bins of (rows in bin / rows) * |mean stated - observed rate| (Naeini, Cooper and Hauskrecht,
+        # AAAI 2015). Bin 0.1-0.2: stated (0.12 + 0.18) / 2 = 0.15, observed 1/2, gap 0.35. Bin 0.7-0.8: stated
+        # (0.72 + 0.75 + 0.78) / 3 = 0.75, observed 2/3, gap 1/12. ECE = 2/5 * 0.35 + 3/5 * 1/12 = 0.14 + 0.05 = 0.19.
+        pairs = [(0.12, True), (0.18, False), (0.72, True), (0.75, False), (0.78, True)]
+        bins, ece = calibrate.reliability(pairs)
+        self.assertEqual([(b["lo"], b["count"], b["hits"]) for b in bins], [(0.1, 2, 1), (0.7, 3, 2)])
+        self.assertAlmostEqual(ece, 0.19)
+        # A stated 1.0 falls in the top bin, not an eleventh one; no pairs have no ECE.
+        self.assertEqual([b["lo"] for b in calibrate.reliability([(1.0, True)])[0]], [0.9])
+        self.assertEqual(calibrate.reliability([]), ([], None))
+
 
 class NoulAndScoreTests(unittest.TestCase):
     def test_noul_labels_accept_common_spellings(self):
@@ -331,6 +343,24 @@ class IntervalTests(unittest.TestCase):
         self.assertEqual(calibrate.wilson(0, 10)[0], 0.0)
         self.assertAlmostEqual(calibrate.wilson(10, 10)[0], 10 / (10 + calibrate.Z**2))
 
+    def test_wilson_matches_newcombes_published_table(self):
+        # Newcombe, "Two-sided confidence intervals for the single proportion: comparison of seven methods",
+        # Statistics in Medicine 17 (1998) 857-872, Table I, method 3 (score interval), to four decimals.
+        for (correct, n), expected in {
+            (81, 263): (0.2553, 0.3662),
+            (15, 148): (0.0624, 0.1605),
+            (0, 20): (0.0, 0.1611),
+            (1, 29): (0.0061, 0.1718),
+        }.items():
+            for got, want in zip(calibrate.wilson(correct, n), expected):
+                self.assertAlmostEqual(got, want, delta=5e-5, msg="%d/%d" % (correct, n))
+        # One row: 0 of 1 reaches Z^2 / (1 + Z^2) and 1 of 1 starts at 1 / (1 + Z^2), the score interval's ends.
+        z2 = 1.959964**2
+        self.assertEqual(calibrate.wilson(0, 1)[0], 0.0)
+        self.assertAlmostEqual(calibrate.wilson(0, 1)[1], z2 / (1 + z2), places=12)
+        self.assertAlmostEqual(calibrate.wilson(1, 1)[0], 1 / (1 + z2), places=12)
+        self.assertEqual(calibrate.wilson(1, 1)[1], 1.0)
+
     def test_rows_needed_is_the_fewest_all_right_rows_that_show_the_target(self):
         self.assertEqual([calibrate.rows_needed(t) for t in calibrate.TARGETS], [35, 73, 381])
         for target in calibrate.TARGETS:
@@ -376,6 +406,18 @@ class IntervalTests(unittest.TestCase):
         self.assertEqual(
             calibrate.plan([(100, 100)], 100, 0.99)["automated"], calibrate.automated_needed(101 / 102, 0.99)
         )
+
+    def test_automated_needed_matches_the_closed_form(self):
+        # The Wilson interval at accuracy a holds every t with (a - t)^2 <= Z^2 t (1 - t) / n, so its lower bound
+        # reaches a target t < a exactly when n >= Z^2 t (1 - t) / (a - t)^2. With Z^2 = 1.959964^2 = 3.8414589:
+        #   a 0.97,  t 0.95: 3.8414589 * 0.0475 / 0.0004   = 456.17 -> 457
+        #   a 0.99,  t 0.95: 3.8414589 * 0.0475 / 0.0016   = 114.04 -> 115
+        #   a 0.95,  t 0.90: 3.8414589 * 0.09 / 0.0025     = 138.29 -> 139
+        #   a 0.999, t 0.99: 3.8414589 * 0.0099 / 0.000081 = 469.51 -> 470
+        #   a 1,     t 0.90: 3.8414589 * 0.9 / 0.1         =  34.57 ->  35, as rows_needed
+        for accuracy, target, rows in ((0.97, 0.95, 457), (0.99, 0.95, 115), (0.95, 0.9, 139), (0.999, 0.99, 470)):
+            self.assertEqual(calibrate.automated_needed(accuracy, target), rows, (accuracy, target))
+        self.assertEqual(calibrate.automated_needed(1.0, 0.9), 35)
 
     def test_plan_smooths_accuracy_and_picks_the_fewest_more_rows(self):
         # 3 of 3 right smooths to 80%, which cannot show 90%; 20 of 20 smooths to 95.5% and needs 92 automated

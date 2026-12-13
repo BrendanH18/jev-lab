@@ -621,3 +621,31 @@ test("Compare slice controls retain full value identity behind display truncatio
   assert.match(text, /full…/);
   assert.match(text, /not reached/);
 });
+
+test("a Compare retry recomputes each agreement interval as a 95% Wilson interval", () => {
+  // Newcombe (Statistics in Medicine 1998;17:857-872, Table I): 81 of 263 has the 95% Wilson interval 0.2553 to 0.3662.
+  // 0 of 1 has the upper bound z² / (1 + z²) = 3.841459 / 4.841459 = 0.793451.
+  const call = {
+    answers: { q: { type: "noul", noul: 0.9 }, r: { type: "noul", noul: 0.8 } },
+    picks: { q: "yes", r: "yes" },
+    meta: { latency_ms: 1, input_tokens: 1, output_tokens: 1, cost_usd: 0 },
+  };
+  const { picks: _picks, ...run } = call;
+  const variant = { questions: {}, average_orders: false, perturb: null, orders: null, input_tokens: 0, cost_usd: 0 };
+  const entry = (qid, answered, changed) => ({ qid, reordered: false, perturbed: false, answered, changed });
+  const merged = mergeCompareRetry(
+    {
+      variants: [variant, variant],
+      calls: [call, { error: "timed out" }],
+      results: [{ index: 0, runs: [run, { error: "timed out" }] }],
+      agreement: [entry("q", 262, 81), entry("r", 0, 0)],
+      wall_ms: 0,
+    },
+    { updates: [[1, call]], retry: null, wall_ms: 0, retry_error: null, stopped: null },
+  );
+  const [q, r] = merged.agreement;
+  assert.deepEqual([q.answered, q.changed, r.answered, r.changed], [263, 81, 1, 0]);
+  assert.ok(Math.abs(q.low - 0.2553) <= 5e-5 && Math.abs(q.high - 0.3662) <= 5e-5, `${q.low} to ${q.high}`);
+  assert.equal(r.low, 0);
+  assert.ok(Math.abs(r.high - 0.793451) < 1e-6, String(r.high));
+});

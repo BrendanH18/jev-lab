@@ -110,11 +110,7 @@ function agreementSessionPanel(id, run) {
         )
       : null,
     run.pendingSettlements?.length
-      ? h(
-          "p",
-          { class: "faint" },
-          `${run.pendingSettlements.length} restored settlement choices will appear after Compare.`,
-        )
+      ? h("p", { class: "faint" }, `${run.pendingSettlements.length} settlement choices will appear after Compare.`)
       : null,
     preview
       ? h(
@@ -723,7 +719,12 @@ async function saveSettled(id) {
   a.busy = true;
   render();
   try {
-    const out = await api("/api/workbench/datasets/agreement/settle", { id, items });
+    const out = await api("/api/workbench/datasets/agreement/settle", {
+      id,
+      items,
+      expected_revision: a.report.dataset?.revision ?? null,
+    });
+    a.report.dataset = out.dataset; // a later save from this comparison starts from the labels just written
     a.sample.session_context = null;
     a.sessionPreview = null;
     a.report.disagreements = a.report.disagreements.filter(
@@ -736,7 +737,15 @@ async function saveSettled(id) {
       `Changed ${out.changed} label${out.changed === 1 ? "" : "s"} on ${out.rows} row${out.rows === 1 ? "" : "s"} of data/workbench/datasets/${id}.json. Run the dataset again to score against them.`,
     );
   } catch (e) {
-    handleError(e);
+    if (e.reason === "dataset_changed") {
+      // The saved labels may differ from the ones shown. Compare again to see them; the choices come back with it.
+      a.pendingSettlements = [...(a.pendingSettlements || []), ...sessionSettlements(a.choices)];
+      a.choices = {};
+      toast(
+        "The saved dataset changed after Compare. Your settlement choices are kept. Select Compare to see the current saved labels before saving.",
+        "error",
+      );
+    } else handleError(e);
   }
   a.busy = false;
   render();

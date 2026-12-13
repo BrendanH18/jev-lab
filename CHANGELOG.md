@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Saving labeling guidelines from an older tab no longer overwrites guidelines or questions saved
+  since in another tab. The save is refused and your draft stays. **Load guidelines** shows the saved
+  version. It keeps your draft when the saved guidelines and questions are unchanged and asks before
+  replacing it otherwise.
+- **Save settled labels** in Label agreement no longer overwrites labels changed after **Compare**.
+  Your settlement choices are kept and come back with the next Compare, next to the current saved labels.
+- The Toolbox Wilson interval shows a lower bound of exactly 0 when no successes were seen, where it
+  sometimes showed a rounding residue such as 1.388e-17.
+- Every interval, sample size and test statistic that the Workbench and Toolbox show is now tested
+  against published reference values (Newcombe 1998, classic Fisher exact examples), worked closed
+  forms or exhaustive exact search.
 - Workbench and exported Python gates recognize JSON rows that start with a UTF-8 byte order mark.
   This keeps human labels and test flags out of model inputs. Re-export existing Python gates to
   pick up the fix.

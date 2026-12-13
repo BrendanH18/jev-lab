@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   createGuidelines,
   draftPayload,
+  GUIDELINES_CHANGED,
   editorDraft,
   exampleLabelText,
   guidelineChangeText,
@@ -296,6 +297,107 @@ test("canceling the shared discard guard keeps guideline drafts and makes no sav
   assert.match(prompts[0], /discard its unsaved human labels/);
   assert.deepEqual(calls, ["/api/workbench/datasets/guidelines"]);
   assert.ok(textOf(store.panel(dataset)).includes("Keep this guideline draft"));
+});
+
+test("the editor saves against the revision it loaded and keeps its draft when another tab saved first", async () => {
+  const sent = [],
+    toasts = [],
+    prompts = [],
+    advanced = [];
+  let file = { guidelines: {}, revision: "r1" };
+  let approve = false;
+  const api = async (path, body) => {
+    if (!path.endsWith("/save"))
+      return { id: body.id, saved_at: "t", revision: file.revision, questions: Q, guidelines: file.guidelines };
+    sent.push(body);
+    if (body.expected_revision !== file.revision)
+      throw Object.assign(new Error("The saved dataset or check changed."), { status: 400, reason: "dataset_changed" });
+    const previous = file.revision;
+    file = { guidelines: body.guidelines, revision: `${previous}+` };
+    return {
+      id: body.id,
+      guidelines: body.guidelines,
+      previous_revision: previous,
+      dataset: { id: body.id, revision: file.revision, saved_at: "t" },
+    };
+  };
+  const interactiveH = (tag, attrs, ...children) => ({
+    ...h(tag, attrs, ...children),
+    listeners: {},
+    addEventListener(name, fn) {
+      this.listeners[name] = fn;
+    },
+  });
+  const G = createGuidelines({
+    h: interactiveH,
+    api,
+    toast: (message, kind) => toasts.push([message, kind]),
+    handleError: (e) => assert.fail(e.message),
+    confirm: (message) => {
+      prompts.push(message);
+      return approve;
+    },
+    afterSave: (previous, next) => advanced.push([previous, next]),
+  });
+  const dataset = { id: "tickets", saved_at: "t", revision: "r1" };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const type = (text) => {
+    const note = nodes(G.panel(dataset), "textarea")[0];
+    note.value = text;
+    note.listeners.input();
+  };
+  const click = (name) =>
+    nodes(G.panel(dataset), "button")
+      .find((node) => textOf(node) === name)
+      .attrs.onclick();
+  G.toggle(dataset).attrs.onclick();
+  await tick();
+
+  // Another tab saves guidelines after this one loaded them: the save is refused and the draft stays.
+  type("My draft");
+  file = { guidelines: { dept: { note: "Other tab" } }, revision: "r2" };
+  await click("Save guidelines");
+  assert.equal(sent.at(-1).expected_revision, "r1");
+  assert.deepEqual(toasts.at(-1), [GUIDELINES_CHANGED, "error"]);
+  assert.ok(textOf(G.panel(dataset)).includes("My draft"));
+  assert.ok(textOf(G.panel(dataset)).includes(GUIDELINES_CHANGED));
+  assert.deepEqual(advanced, []);
+
+  // Load guidelines asks before replacing an edited draft with changed guidelines.
+  await click("Load guidelines");
+  assert.equal(prompts.length, 1);
+  assert.ok(textOf(G.panel(dataset)).includes("My draft"), "declining keeps the draft");
+  approve = true;
+  await click("Load guidelines");
+  assert.equal(prompts.length, 2);
+  assert.ok(textOf(G.panel(dataset)).includes("Other tab"));
+  assert.ok(!textOf(G.panel(dataset)).includes(GUIDELINES_CHANGED));
+
+  // Two saves in a row from this tab: each uses the revision the previous one returned.
+  type("Reviewed draft");
+  await click("Save guidelines");
+  type("Second edit");
+  await click("Save guidelines");
+  assert.deepEqual(
+    sent.slice(-2).map((body) => body.expected_revision),
+    ["r2", "r2+"],
+  );
+  assert.deepEqual(advanced, [
+    ["r2", "r2+"],
+    ["r2+", "r2++"],
+  ]);
+  assert.deepEqual(file.guidelines, { dept: { note: "Second edit" } });
+
+  // A change that leaves the guidelines and questions alone (a check save, say) keeps the draft without asking.
+  type("Kept draft");
+  file = { ...file, revision: "r3" };
+  await click("Save guidelines");
+  await click("Load guidelines");
+  assert.equal(prompts.length, 2);
+  assert.ok(textOf(G.panel(dataset)).includes("Kept draft"));
+  await click("Save guidelines");
+  assert.equal(sent.at(-1).expected_revision, "r3");
+  assert.deepEqual(file.guidelines, { dept: { note: "Kept draft" } });
 });
 
 test("the Review queue shows guidelines beside its labels and hides matching examples on blind audit rows", async () => {
