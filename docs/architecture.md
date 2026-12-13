@@ -21,11 +21,13 @@ flowchart LR
 
 [`server.py`](../server.py) defines page mappings, JSON routes, key onboarding, and the HTTP
 handler. Served pages receive a per-process token. [`static/js/common.js`](../static/js/common.js)
-adds that token to requests, builds shared UI elements, and renders model answers and traces. The
-trace drawer's **Open in Workbench** passes the inspected request to the Workbench through the
-browser's `localStorage` ([`static/js/handoff.js`](../static/js/handoff.js)). Each click stores its
-request under a random ID. The receiving tab reads the ID from the URL fragment, replaces the
-fragment with `#build` and removes the matching entry. The handoff needs no server route.
+adds that token to requests, builds shared UI elements, and renders model answers and traces.
+[`static/js/settings.js`](../static/js/settings.js) holds the API key and safety dialog, which
+`common.js` re-exports as `openSettings`. The trace drawer's **Open in Workbench** passes the
+inspected request to the Workbench through the browser's `localStorage`
+([`static/js/handoff.js`](../static/js/handoff.js)). Each click stores its request under a random ID.
+The receiving tab reads the ID from the URL fragment, replaces the fragment with `#build` and
+removes the matching entry. The handoff needs no server route.
 Compare's **Reverse A's options** builds its order-check variant in the browser
 ([`static/js/variants.js`](../static/js/variants.js)), and Label agreement shapes the labels it sends
 ([`static/js/agreement.js`](../static/js/agreement.js)). These modules have no DOM code, so `tests/js` tests them under Node.
