@@ -83,23 +83,28 @@ export function h(tag, attrs = {}, ...children) {
 }
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-// A redraw keeps keyboard focus. When focus is inside `el`, the matching control in the new content takes it back
-// (by id, data-id/data-key, name, or role and accessible text when no other control shares them, or for a toggle
-// whose label flips, its place), with its caret when the text is unchanged. When the control is gone or can't be told
-// apart from look-alikes, `el` itself holds focus instead of <body>, and the
-// next redraw of `el` tries the control again (a button disabled while a call runs gets focus back when it returns).
-// Redraws with focus outside `el` cost nothing. A caller's own .focus() after mount still wins.
+// A redraw keeps keyboard focus. When focus is inside `el`, the control in the new content with the same identity
+// (data-key, id, data-id or name, held by no other control) takes it back, with its caret when the text is unchanged.
+// Labels and positions are never used: "Remove level 0" or a row's "Label is right" name another entry once one is
+// removed, and another Enter would act on it. Give a control that should keep focus a data-key that follows its
+// entry. Otherwise `el` itself holds focus instead of <body>, and the next redraw of `el` tries the control again (a
+// button disabled while a call runs gets focus back when it returns). Redraws with focus outside `el` cost nothing,
+// and a caller's own .focus() after mount still wins.
 export function mount(target, ...nodes) {
   const el = typeof target === "string" ? $(target) : target;
   const doc = el.ownerDocument;
   const active = doc?.activeElement;
   let key = null;
+  let onlyIfFound = false;
   if (!restoring && active && typeof el.contains === "function") {
-    if (active === el) key = fallback?.el === el ? fallback.key : null;
-    else if (el.contains(active)) key = focusKey(active, el);
+    // A fallback container stands in for the control it lost, through redraws around it and inside it.
+    const held = fallback?.el === active ? fallback.key : null;
+    if (active === el) key = held;
+    else if (el.contains(active)) key = held || focusKey(active, el);
+    else if (held && active.contains(el)) [key, onlyIfFound] = [held, true];
   }
   el.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
-  if (key) restoreFocus(el, doc, active, key);
+  if (key) restoreFocus(el, doc, active, key, onlyIfFound);
   return el;
 }
 // Whether focus fell out of the page content: on <body>, or on a container that mount() focused because the control
@@ -110,55 +115,38 @@ export function focusLost() {
 }
 let restoring = false;
 let fallback = null; // { el, key }: the container holding focus for a control its last redraw removed
-const ATTR_KEYS = ["data-id", "data-key"];
 function focusSig(node) {
-  if (node.id) return `#${node.id}`;
   const tag = node.tagName.toLowerCase();
   const attr = (name) => node.getAttribute(name) || "";
-  for (const name of ATTR_KEYS) if (attr(name)) return `${tag}[${name}=${attr(name)}]`;
-  const type = attr("type");
-  if (attr("name")) return `${tag}[name=${attr("name")}]${/^(radio|checkbox)$/.test(type) ? `=${node.value}` : ""}`;
-  const field = /^(input|select|textarea)$/.test(tag);
-  const text = attr("aria-label") || attr("aria-labelledby") || attr("placeholder") || attr("title");
-  const label = text || (field ? "" : node.textContent || "");
-  return `${tag}|${attr("role")}|${type}|${label.replace(/\s+/g, " ").trim().slice(0, 120)}`;
+  // data-key first: an explicit focus key beats an id built from a position (pol-on-0).
+  if (attr("data-key")) return `${tag}[data-key=${attr("data-key")}]`;
+  if (node.id) return `#${node.id}`;
+  if (attr("data-id")) return `${tag}[data-id=${attr("data-id")}]`;
+  if (!attr("name")) return null;
+  return `${tag}[name=${attr("name")}]${/^(radio|checkbox)$/.test(attr("type")) ? `=${node.value}` : ""}`;
 }
 function focusKey(node, root) {
   const tag = node.tagName?.toLowerCase();
   if (!tag || typeof root.querySelectorAll !== "function") return null;
   const sig = focusSig(node);
-  // Only a control nothing else looks like is found again. Among look-alikes ("Label is right" on every row) a
-  // position may name another row after a removal, even when a paged list keeps the count, so the container takes
-  // focus instead.
-  const unique = [...root.querySelectorAll(tag)].filter((n) => focusSig(n) === sig).length === 1;
+  // An identity two controls share (data-id on each of a row's buttons) names neither.
+  const unique = sig !== null && [...root.querySelectorAll(tag)].filter((n) => focusSig(n) === sig).length === 1;
   const key = { tag, sig, unique };
-  // A toggle such as Collapse/Expand changes its own label: remember where it sits to find it again.
-  if (isToggle(node)) {
-    key.path = [];
-    for (let at = node; at && at !== root; at = at.parentNode)
-      key.path.unshift([...at.parentNode.children].indexOf(at));
-  }
   if (typeof node.selectionStart === "number" && typeof node.value === "string")
     Object.assign(key, { value: node.value, start: node.selectionStart, end: node.selectionEnd });
   return key;
-}
-const isToggle = (node) => node.hasAttribute?.("aria-expanded") || node.hasAttribute?.("aria-pressed");
-function atPath(root, key) {
-  let at = root;
-  for (const index of key.path || []) at = at?.children?.[index];
-  return at && at !== root && at.tagName?.toLowerCase() === key.tag && isToggle(at) ? at : null;
 }
 function canFocus(node) {
   if (node.disabled === true || node.hidden === true) return false;
   return !node.closest?.("[hidden], [inert]");
 }
-function restoreFocus(el, doc, active, key) {
+function restoreFocus(el, doc, active, key, onlyIfFound = false) {
   // Someone else moved focus while the content changed (a layer, a handler): leave it there.
   const now = doc.activeElement;
   if (now && now !== el && now !== doc.body && now !== active && now.isConnected !== false) return;
   const kept = active !== el && active.isConnected !== false && el.contains(active);
-  const matches = kept ? [] : [...el.querySelectorAll(key.tag)].filter((n) => focusSig(n) === key.sig);
-  const found = kept ? active : (key.unique && matches.length === 1 ? matches[0] : null) || atPath(el, key);
+  const matches = kept || !key.unique ? [] : [...el.querySelectorAll(key.tag)].filter((n) => focusSig(n) === key.sig);
+  const found = kept ? active : matches.length === 1 ? matches[0] : null;
   restoring = true;
   try {
     if (found && canFocus(found)) {
@@ -179,6 +167,8 @@ function restoreFocus(el, doc, active, key) {
         return;
       }
     }
+    // A redraw inside a fallback container only hands focus back; it never moves the fallback.
+    if (onlyIfFound) return;
     if (doc.activeElement === el) {
       fallback = { el, key };
       return;

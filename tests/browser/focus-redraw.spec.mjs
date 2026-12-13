@@ -109,3 +109,24 @@ test("Build moves focus to the editor view when the focused control disappears",
   const inView = await page.evaluate(() => document.getElementById("view").contains(document.activeElement));
   expect(inView).toBe(true);
 });
+
+test("removing a Score level never hands focus to the level that takes its number", async ({ page }) => {
+  await page.goto(`${app.base}/workbench#build`);
+  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
+  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(
+    JSON.stringify({
+      tone: { type: "score", instructions: "How warm is the reply?", criteria: ["Poor", "Fair", "Good"] },
+    }),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const levels = () => page.locator("#view .cr.score input").evaluateAll((els) => els.map((e) => e.value));
+  await expect.poll(levels).toEqual(["Poor", "Fair", "Good"]);
+
+  // "Fair" becomes level 0 and gets the same "Remove level 0" label: a second Enter must not remove it too.
+  await page.getByRole("button", { name: "Remove level 0" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(levels).toEqual(["Fair", "Good"]);
+  await expect(page.locator("#view")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(levels).toEqual(["Fair", "Good"]);
+});

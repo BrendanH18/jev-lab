@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- Keyboard focus survives a redraw. When a panel redraws around the control you were using, that
-  control gets focus back, caret included, even when its label flips (Collapse to Expand). If the
-  control is gone or disabled, focus stays in the panel instead of jumping to the top of the page, and
-  it returns to the control at the next redraw if the control comes back.
+- Keyboard focus survives a redraw. When a panel redraws around a control you were using, such as
+  Build's question type, Collapse and Move buttons, a Review queue label or a Policy gate, that control
+  gets focus back, caret included, even after its card moves. If the control is gone, disabled or could
+  be mistaken for another row's (Remove level 0, Label is right), focus stays in the panel instead of
+  jumping to the top of the page, so a second Enter never acts on the wrong row. Focus returns to the
+  control at a later redraw if it comes back.
 - Hints, table headers, empty states, captions, info and warning badges, JSON keys and literals now
   meet WCAG AA contrast (4.5:1) on every panel in both themes. A test checks every text color against
   every background, badge tints included.

@@ -460,7 +460,13 @@ export function renderPolicy() {
   });
   const gateRow = (q, i) => {
     const g = p.gates[q];
-    const box = h("input", { type: "checkbox", checked: g.on, disabled: !g.on && nOn >= MAX_GATES, id: `pol-on-${i}` });
+    const box = h("input", {
+      type: "checkbox",
+      checked: g.on,
+      disabled: !g.on && nOn >= MAX_GATES,
+      id: `pol-on-${i}`,
+      "data-key": `policy-gate-${q}`,
+    });
     box.addEventListener("change", async () => {
       g.on = box.checked;
       await repolicy();
@@ -475,6 +481,7 @@ export function renderPolicy() {
       class: "cal-slider",
       disabled: !g.on,
       id: `pol-t-${i}`,
+      "data-key": `policy-threshold-${q}`,
       "aria-label": `Minimum ${SIGNALS[p.signal]} for ${q}`,
     });
     slider.addEventListener("input", () => {

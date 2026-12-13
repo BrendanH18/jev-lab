@@ -238,7 +238,12 @@ export function queueSelect(item, qid, question, onChange, disabled = false) {
   const open = item.open.includes(qid) && !current;
   const sel = h(
     "select",
-    { class: `input label-sel${open ? " open" : ""}`, disabled, "aria-label": `Label ${qid} for line ${item.line}` },
+    {
+      class: `input label-sel${open ? " open" : ""}`,
+      disabled,
+      "aria-label": `Label ${qid} for line ${item.line}`,
+      "data-key": `queue-label-${item.line}-${qid}`,
+    },
     h("option", { value: "", selected: !current }, "—"),
     queueClasses(question).map((c) =>
       h(

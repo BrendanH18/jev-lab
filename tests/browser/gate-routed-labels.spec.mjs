@@ -219,7 +219,11 @@ test("Review queue turns a gate's decisions into labeled rows and scores the bli
   await expect(card.getByRole("status")).toHaveText("1 of 4 rows ready · 3 incomplete · showing 3");
   await card.getByRole("combobox", { name: "Labeling status" }).selectOption("all");
   await expect(label(2, "department")).toHaveValue("returns");
+  // The queue redraws on each label; the select keeps keyboard focus, so labeling can go on from the keyboard.
+  await label(4, "urgent").focus();
   await label(4, "urgent").selectOption("yes");
+  await expect(card.getByRole("status")).toHaveText("2 of 4 rows ready · 2 incomplete · showing 4");
+  await expect(label(4, "urgent")).toBeFocused();
   await label(1, "department").selectOption("billing");
   await expect(item(1).getByText(/^gate: /)).toHaveCount(0);
   await label(1, "urgent").selectOption("yes");

@@ -27,7 +27,7 @@ test("a control with an id gets focus back after its container redraws", () => {
   el.remove();
 });
 
-test("data-id, name with value, and a unique label find the same control; a look-alike does not", () => {
+test("data-id and name with value find the same control; labels and look-alikes do not", () => {
   const el = panel();
   const rows = (ns) => ns.map((n) => h("div", {}, h("span", {}, `row ${n}`), h("button", {}, "Label is right")));
   const draw = (ns = [1, 2, 3]) =>
@@ -45,54 +45,58 @@ test("data-id, name with value, and a unique label find the same control; a look
   el.querySelectorAll("input")[1].focus();
   draw();
   assert.equal(doc.activeElement.value, "y");
-  el.querySelectorAll("button")[2].focus(); // Save, the only button with that label
+  // A label is no identity: "Remove level 0" names the next level once level 0 is gone.
+  el.querySelectorAll("button")[2].focus();
   draw();
-  assert.equal(doc.activeElement.textContent, "Save");
+  assert.equal(doc.activeElement, el);
   // Row 1's "Label is right" removes row 1, and a paged list brings row 4 in, so the count of look-alikes holds.
-  // The same position now names row 2's button, which is a different control: the container takes focus.
+  // The same position now names row 2's button, which is a different control: the container keeps focus.
   el.querySelectorAll("button")[3].focus();
   draw([2, 3, 4]);
   assert.equal(doc.activeElement, el);
   el.remove();
 });
 
-test("a toggle whose label flips is found again by its place, a plain button is not", () => {
+test("a data-key follows its entry through a move and a relabel; a removed entry's key matches nothing", () => {
   const el = panel();
-  const draw = (open) =>
+  const draw = (rows) =>
     mount(
       el,
-      h(
-        "div",
-        {},
-        h("button", { "aria-expanded": String(open) }, open ? "Collapse" : "Expand"),
-        h("button", {}, open ? "Hide" : "Show"),
+      rows.map(([key, open], n) =>
+        h("button", { "data-key": key, "aria-expanded": String(open) }, `${open ? "Collapse" : "Expand"} ${n}`),
       ),
     );
-  draw(true);
-  el.querySelector("button").focus();
-  draw(false);
-  assert.equal(doc.activeElement.textContent, "Expand");
-  el.querySelectorAll("button")[1].focus();
-  draw(true);
-  assert.equal(doc.activeElement, el, "a relabeled button without toggle state falls back to the container");
+  draw([
+    ["a", true],
+    ["b", true],
+  ]);
+  el.querySelectorAll("button")[0].focus();
+  draw([
+    ["b", true],
+    ["a", false],
+  ]);
+  assert.equal(doc.activeElement.getAttribute("data-key"), "a");
+  assert.equal(doc.activeElement.textContent, "Expand 1");
+  draw([["b", true]]);
+  assert.equal(doc.activeElement, el);
   el.dispatchEvent(makeEvent("blur", { bubbles: false }));
   el.remove();
 });
 
 test("a text field keeps its caret when its value is unchanged", () => {
   const el = panel();
-  mount(el, h("input", { "aria-label": "Search", value: "coffee" }));
+  mount(el, h("input", { name: "search", value: "coffee" }));
   const old = el.querySelector("input");
   Object.assign(old, { selectionStart: 2, selectionEnd: 4 });
   old.focus();
-  const fresh = h("input", { "aria-label": "Search", value: "coffee" });
+  const fresh = h("input", { name: "search", value: "coffee" });
   const ranges = [];
   Object.assign(fresh, { selectionStart: 6, selectionEnd: 6, setSelectionRange: (s, e) => ranges.push([s, e]) });
   mount(el, fresh);
   assert.equal(doc.activeElement, fresh);
   assert.deepEqual(ranges, [[2, 4]]);
 
-  const changed = h("input", { "aria-label": "Search", value: "tea" });
+  const changed = h("input", { name: "search", value: "tea" });
   Object.assign(changed, { setSelectionRange: (s, e) => ranges.push([s, e]) });
   fresh.focus();
   Object.assign(fresh, { selectionStart: 1, selectionEnd: 1 });
@@ -120,6 +124,25 @@ test("focus moves to the container when the control is gone or disabled, and bac
   assert.equal(el.hasAttribute("tabindex"), false, "blur removes the tabindex mount added");
   assert.equal(el.hasAttribute("data-focus-fallback"), false);
   el.remove();
+});
+
+test("a fallback keeps the lost control through an enclosing redraw, and a later inner redraw returns it", () => {
+  // Bulk retry: Retry disables itself (the retry panel holds focus), the whole view redraws, then the panel redraws
+  // with Retry enabled again.
+  const outer = panel();
+  const inner = (disabled) => h("div", { id: "retry" }, h("button", { id: "retry-run", disabled }, "Retry"));
+  mount(outer, inner(false));
+  outer.querySelector("#retry-run").focus();
+  mount(outer.querySelector("#retry"), h("button", { id: "retry-run", disabled: true }, "Running"));
+  assert.equal(doc.activeElement, outer.querySelector("#retry"));
+  mount(outer, inner(true));
+  assert.equal(doc.activeElement, outer, "the view holds focus while Retry is still disabled");
+  // A redraw inside the view that lacks the control leaves the fallback where it is.
+  mount(outer.querySelector("#retry"), h("p", {}, "Still running"));
+  assert.equal(doc.activeElement, outer);
+  mount(outer.querySelector("#retry"), h("button", { id: "retry-run" }, "Retry"));
+  assert.equal(doc.activeElement, outer.querySelector("#retry-run"));
+  outer.remove();
 });
 
 test("a container that is already focusable keeps its tabindex", () => {
