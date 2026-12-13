@@ -110,7 +110,11 @@ function agreementSessionPanel(id, run) {
         )
       : null,
     run.pendingSettlements?.length
-      ? h("p", { class: "faint" }, `${run.pendingSettlements.length} settlement choices will appear after Compare.`)
+      ? h(
+          "p",
+          { class: "faint" },
+          `${run.pendingSettlements.length} settlement choice${run.pendingSettlements.length === 1 ? "" : "s"} will appear after Compare.`,
+        )
       : null,
     preview
       ? h(
