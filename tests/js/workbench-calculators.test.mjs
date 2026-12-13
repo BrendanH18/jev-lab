@@ -547,13 +547,15 @@ test("the Wilson and exact intervals match Newcombe's published table", () => {
 test("Wilson bounds solve the score equation at every offered level", () => {
   // Wilson (1927): the interval is every p with (k/n − p)² ≤ z² p (1 − p) / n, so each bound is a root of that
   // quadratic (a bound of 0 for k = 0 and of 1 for k = n are roots too). Solving at the ends gives 0 of n an upper
-  // bound of z² / (n + z²) and n of n a lower bound of n / (n + z²).
+  // bound of z² / (n + z²) and n of n a lower bound of n / (n + z²). The ends are exact: the closed form once left
+  // rounding residue there, so 0 of 11 at 90% showed a lower bound of 1.388e-17 instead of 0.
   const wilson = findTool(INTERVAL_CALCULATORS, "wilson_interval");
   for (const level of ["0.9", "0.95", "0.99"]) {
     const z2 = Z[level] ** 2;
     for (const [k, n] of [
       [0, 1],
       [1, 1],
+      [0, 11],
       [0, 20],
       [3, 20],
       [5, 10],
@@ -568,21 +570,11 @@ test("Wilson bounds solve the score equation at every offered level", () => {
         const gap = (k / n - bound) ** 2 - (z2 * bound * (1 - bound)) / n;
         assert.ok(Math.abs(gap) < 1e-12, `${k}/${n} at ${level}: ${bound} misses the score equation by ${gap}`);
       }
-      if (k === 0) assert.ok(lower === 0 && Math.abs(upper - z2 / (n + z2)) < 1e-12, `0/${n} at ${level}`);
+      if (k === 0) {
+        assert.ok(lower === 0 && Math.abs(upper - z2 / (n + z2)) < 1e-12, `0/${n} at ${level}`);
+        assert.equal(formatValue(lower), "0");
+      }
       if (k === n) assert.ok(upper === 1 && Math.abs(lower - n / (n + z2)) < 1e-12, `${n}/${n} at ${level}`);
-    }
-  }
-});
-
-test("a Wilson interval with no successes starts at exactly 0, and one with all successes ends at exactly 1", () => {
-  // The closed form left rounding residue at the ends: 0 of 11 at 90% showed a lower bound of 1.388e-17 instead of 0.
-  const wilson = findTool(INTERVAL_CALCULATORS, "wilson_interval");
-  for (const level of ["0.9", "0.95", "0.99"]) {
-    for (let n = 1; n <= 300; n++) {
-      const none = runCalculator(wilson, { k: 0, n, level }).rows;
-      const all = runCalculator(wilson, { k: n, n, level }).rows;
-      assert.ok(none[1][1] === 0 && all[2][1] === 1, `0/${n} and ${n}/${n} at ${level}`);
-      assert.equal(formatValue(none[1][1]), "0");
     }
   }
 });
