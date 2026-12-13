@@ -489,7 +489,15 @@ async function compareAgreement(id, text = null) {
       a.labels = Object.fromEntries((a.report.second_items || []).map((item) => [item.row_id, { ...item.labels }]));
     }
     a.choices = restoredChoices(a.report.disagreements, a.pendingSettlements);
-    a.pendingSettlements = unshownSettlements(a.report.disagreements, a.pendingSettlements);
+    const unshown = unshownSettlements(a.report.disagreements, a.pendingSettlements);
+    // With every disagreement shown, a choice that matches none can never come back: its labels now agree.
+    const complete = a.report.disagreements_total <= a.report.disagreements.length;
+    a.pendingSettlements = complete ? [] : unshown;
+    if (complete && unshown.length) {
+      toast(
+        `${unshown.length} settlement choice${unshown.length === 1 ? " no longer applies" : "s no longer apply"}: the saved and second labels now agree there.`,
+      );
+    }
     a.sessionPreview = null;
   } catch (e) {
     handleError(e);
@@ -742,8 +750,12 @@ async function saveSettled(id) {
     );
   } catch (e) {
     if (e.reason === "dataset_changed") {
-      // The saved labels may differ from the ones shown. Compare again to see them; the choices come back with it.
-      a.pendingSettlements = [...(a.pendingSettlements || []), ...sessionSettlements(a.choices)];
+      // The saved labels may differ from the ones shown. Compare again to see them; the changes this save would
+      // have written come back with it. A choice equal to the saved label only kept it, and Compare shows the
+      // current saved label by default, so it is not queued as a write of the older value.
+      const sent = new Set(items.flatMap((item) => Object.keys(item.labels).map((q) => settleKey(item.row_id, q))));
+      const changes = Object.fromEntries(Object.entries(a.choices).filter(([key]) => sent.has(key)));
+      a.pendingSettlements = [...(a.pendingSettlements || []), ...sessionSettlements(changes)];
       a.choices = {};
       toast(
         "The saved dataset changed after Compare. Your settlement choices are kept. Select Compare to see the current saved labels before saving.",

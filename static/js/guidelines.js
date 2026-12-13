@@ -198,7 +198,7 @@ export const GUIDELINES_CHANGED =
   "The saved dataset changed after these guidelines were loaded. Your draft is still here. Select Load guidelines to review the saved ones before trying again.";
 
 // ---------- Workbench wiring ----------
-// deps: { h, api, handleError, toast, rerender, confirm }. Guidelines are fetched per saved dataset on first use and
+// deps: { h, api, handleError, toast, rerender, confirm, refreshCatalog }. Guidelines are fetched per saved dataset on first use and
 // kept until that dataset's saved_at changes or the editor saves new ones. The editor saves against the dataset
 // revision it loaded, so a stale tab cannot replace guidelines or questions saved since.
 export function createGuidelines({
@@ -208,6 +208,7 @@ export function createGuidelines({
   toast = () => {},
   rerender = () => {},
   confirm = (message) => globalThis.confirm(message),
+  refreshCatalog = async () => {},
   beforeSave = () => true,
   afterSave = () => {},
 }) {
@@ -348,6 +349,9 @@ export function createGuidelines({
     rerender();
     try {
       const data = await api("/api/workbench/datasets/guidelines", { id: x.id });
+      // Refresh the catalog too, so its saved_at matches the guidelines just read; a stale catalog entry would make
+      // toggle() drop them on every render.
+      await refreshCatalog();
       const same =
         JSON.stringify([data.guidelines, data.questions]) === JSON.stringify([based.guidelines, based.questions]);
       const edited = JSON.stringify(e.draft) !== JSON.stringify(editorDraft(based.guidelines, based.questions));

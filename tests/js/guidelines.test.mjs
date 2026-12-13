@@ -305,7 +305,8 @@ test("the editor saves against the revision it loaded and keeps its draft when a
     prompts = [],
     advanced = [];
   let file = { guidelines: {}, revision: "r1" };
-  let approve = false;
+  let approve = false,
+    refreshed = 0;
   const api = async (path, body) => {
     if (!path.endsWith("/save"))
       return { id: body.id, saved_at: "t", revision: file.revision, questions: Q, guidelines: file.guidelines };
@@ -336,6 +337,9 @@ test("the editor saves against the revision it loaded and keeps its draft when a
     confirm: (message) => {
       prompts.push(message);
       return approve;
+    },
+    refreshCatalog: async () => {
+      refreshed++;
     },
     afterSave: (previous, next) => advanced.push([previous, next]),
   });
@@ -372,6 +376,7 @@ test("the editor saves against the revision it loaded and keeps its draft when a
   assert.equal(prompts.length, 2);
   assert.ok(textOf(G.panel(dataset)).includes("Other tab"));
   assert.ok(!textOf(G.panel(dataset)).includes(GUIDELINES_CHANGED));
+  assert.equal(refreshed, 2, "each Load guidelines also refreshes the dataset catalog");
 
   // Two saves in a row from this tab: each uses the revision the previous one returned.
   type("Reviewed draft");

@@ -4,11 +4,13 @@ import { workbenchSource } from "./workbench-source.mjs";
 import {
   agreementEditsUnsaved,
   restoreAgreementEdits,
+  restoredChoices,
   sessionItems,
   secondItems,
   sessionSettlements,
   settledItems,
   settleKey,
+  unshownSettlements,
 } from "../../static/js/agreement.js";
 
 const body = (name) =>
@@ -229,4 +231,63 @@ test("settling sends the compared revision, chains the next save, and keeps choi
   );
   assert.equal(x.run.report.dataset.revision, "r2++");
   assert.deepEqual(x.run.report.disagreements, []);
+});
+
+test("a refused settlement queues only the labels it would have written, not choices that kept the saved label", async () => {
+  const x = setup();
+  x.W.bulk.dataset = { id: null };
+  const save = make("saveSettled", {
+    ...x.deps,
+    settledItems,
+    settleKey,
+    sessionSettlements,
+    api: async () => {
+      throw Object.assign(new Error("changed"), { status: 400, reason: "dataset_changed" });
+    },
+  });
+  x.run.report = {
+    dataset: { revision: "r1" },
+    disagreements: [
+      { row_id: "a", question: "urgent", first: true, second: false },
+      { row_id: "b", question: "urgent", first: true, second: false },
+    ],
+    disagreements_total: 2,
+  };
+  // Row b's choice re-selects the saved label: it sends nothing, so it must not come back as a write of `true`
+  // over a label another tab has changed since.
+  x.run.choices = { [settleKey("a", "urgent")]: false, [settleKey("b", "urgent")]: true };
+  await save("coffee");
+  assert.deepEqual(x.run.pendingSettlements, [{ row_id: "a", question: "urgent", value: false }]);
+});
+
+test("Compare drops pending choices that match no disagreement once every disagreement is shown", async () => {
+  const toasts = [];
+  const pending = [
+    { row_id: "a", question: "urgent", value: false },
+    { row_id: "a", question: "score", value: 0 },
+  ];
+  const compare = (report) => {
+    const x = setup({ api: () => report });
+    x.run.pendingSettlements = pending.map((item) => ({ ...item }));
+    return make("compareAgreement", {
+      ...x.deps,
+      confirm: () => true,
+      secondItems,
+      restoredChoices,
+      unshownSettlements,
+      toast: (message) => toasts.push(message),
+      $: () => null,
+      CSS: { escape: (value) => value },
+    })("coffee").then(() => x.run);
+  };
+  // Another tab settled the score row, so only the urgent disagreement remains.
+  const disagreements = [{ row_id: "a", question: "urgent", first: true, second: false }];
+  const run = await compare({ disagreements, disagreements_total: 1 });
+  assert.deepEqual(run.choices, { [settleKey("a", "urgent")]: false });
+  assert.deepEqual(run.pendingSettlements, []);
+  assert.match(toasts.at(-1), /^1 settlement choice no longer applies/);
+  // With more disagreements than shown, the unshown choice may still appear after some are settled.
+  const truncated = await compare({ disagreements, disagreements_total: 3 });
+  assert.deepEqual(truncated.pendingSettlements, [pending[1]]);
+  assert.equal(toasts.length, 1);
 });

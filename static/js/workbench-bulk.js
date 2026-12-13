@@ -67,6 +67,9 @@ export function bulkPanel() {
     handleError,
     toast,
     rerender: render,
+    refreshCatalog: async () => {
+      W.bulk.datasets = (await api("/api/workbench/datasets")).datasets;
+    },
     beforeSave: confirmReviewDiscard,
     afterSave: advanceDatasetRevision,
   });
