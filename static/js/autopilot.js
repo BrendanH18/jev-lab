@@ -3,6 +3,7 @@ import {
   $$,
   api,
   barRow,
+  focusLost,
   h,
   handleError,
   icon,
@@ -62,7 +63,7 @@ async function handleInboxError(e, reviewId) {
   if (e.reason !== "inbox_reset") return;
   try {
     applyState(await api("/api/autopilot/state"));
-    if (reviewId && document.activeElement === document.body) {
+    if (reviewId && focusLost()) {
       const summary = $(`#rows .mail-preview[data-id="${CSS.escape(reviewId)}"] summary`);
       summary?.focus();
       summary?.scrollIntoView({ block: "center" });

@@ -28,12 +28,12 @@ with the guideline and settlement revision checks and the reference-value audit 
 
 | Item | Value |
 | --- | --- |
-| Largest `static/js` module | 1,108 lines (`workbench-review.js`); limit 1,200 |
+| Largest `static/js` module | 1,159 lines (`common.js`, 2026-12-13); largest Workbench module 1,108 (`workbench-review.js`); limit 1,200 |
 | `static/js` files / `workbench*.js` modules | 81 / 38 |
 | Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07) |
 | `AGENTS.md` | 239 lines; target ≤250 |
-| Browser specs | 35 spec files in `tests/browser` (2026-12-12) |
-| Node test files | 70 in `tests/js` |
+| Browser specs | 36 spec files in `tests/browser` (2026-12-13) |
+| Node test files | 73 in `tests/js` (2026-12-13) |
 | `docs/workbench.md` | 1,733 lines (2,058 on 2026-12-04) |
 | Python test modules / `def test_` | 56 / 925 |
 | Python modules in `jev/` | 60 |

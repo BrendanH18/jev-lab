@@ -83,10 +83,128 @@ export function h(tag, attrs = {}, ...children) {
 }
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+// A redraw keeps keyboard focus. When focus is inside `el`, the matching control in the new content takes it back
+// (by id, data-id/data-key, name, or role and accessible text when no other control shares them, or for a toggle
+// whose label flips, its place), with its caret when the text is unchanged. When the control is gone or can't be told
+// apart from look-alikes, `el` itself holds focus instead of <body>, and the
+// next redraw of `el` tries the control again (a button disabled while a call runs gets focus back when it returns).
+// Redraws with focus outside `el` cost nothing. A caller's own .focus() after mount still wins.
 export function mount(target, ...nodes) {
   const el = typeof target === "string" ? $(target) : target;
+  const doc = el.ownerDocument;
+  const active = doc?.activeElement;
+  let key = null;
+  if (!restoring && active && typeof el.contains === "function") {
+    if (active === el) key = fallback?.el === el ? fallback.key : null;
+    else if (el.contains(active)) key = focusKey(active, el);
+  }
   el.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
+  if (key) restoreFocus(el, doc, active, key);
   return el;
+}
+// Whether focus fell out of the page content: on <body>, or on a container that mount() focused because the control
+// that had focus is gone. Callers that pick a better control after a redraw check this rather than <body> alone.
+export function focusLost() {
+  const active = document.activeElement;
+  return !active || active === document.body || active === fallback?.el;
+}
+let restoring = false;
+let fallback = null; // { el, key }: the container holding focus for a control its last redraw removed
+const ATTR_KEYS = ["data-id", "data-key"];
+function focusSig(node) {
+  if (node.id) return `#${node.id}`;
+  const tag = node.tagName.toLowerCase();
+  const attr = (name) => node.getAttribute(name) || "";
+  for (const name of ATTR_KEYS) if (attr(name)) return `${tag}[${name}=${attr(name)}]`;
+  const type = attr("type");
+  if (attr("name")) return `${tag}[name=${attr("name")}]${/^(radio|checkbox)$/.test(type) ? `=${node.value}` : ""}`;
+  const field = /^(input|select|textarea)$/.test(tag);
+  const text = attr("aria-label") || attr("aria-labelledby") || attr("placeholder") || attr("title");
+  const label = text || (field ? "" : node.textContent || "");
+  return `${tag}|${attr("role")}|${type}|${label.replace(/\s+/g, " ").trim().slice(0, 120)}`;
+}
+function focusKey(node, root) {
+  const tag = node.tagName?.toLowerCase();
+  if (!tag || typeof root.querySelectorAll !== "function") return null;
+  const sig = focusSig(node);
+  // Only a control nothing else looks like is found again. Among look-alikes ("Label is right" on every row) a
+  // position may name another row after a removal, even when a paged list keeps the count, so the container takes
+  // focus instead.
+  const unique = [...root.querySelectorAll(tag)].filter((n) => focusSig(n) === sig).length === 1;
+  const key = { tag, sig, unique };
+  // A toggle such as Collapse/Expand changes its own label: remember where it sits to find it again.
+  if (isToggle(node)) {
+    key.path = [];
+    for (let at = node; at && at !== root; at = at.parentNode)
+      key.path.unshift([...at.parentNode.children].indexOf(at));
+  }
+  if (typeof node.selectionStart === "number" && typeof node.value === "string")
+    Object.assign(key, { value: node.value, start: node.selectionStart, end: node.selectionEnd });
+  return key;
+}
+const isToggle = (node) => node.hasAttribute?.("aria-expanded") || node.hasAttribute?.("aria-pressed");
+function atPath(root, key) {
+  let at = root;
+  for (const index of key.path || []) at = at?.children?.[index];
+  return at && at !== root && at.tagName?.toLowerCase() === key.tag && isToggle(at) ? at : null;
+}
+function canFocus(node) {
+  if (node.disabled === true || node.hidden === true) return false;
+  return !node.closest?.("[hidden], [inert]");
+}
+function restoreFocus(el, doc, active, key) {
+  // Someone else moved focus while the content changed (a layer, a handler): leave it there.
+  const now = doc.activeElement;
+  if (now && now !== el && now !== doc.body && now !== active && now.isConnected !== false) return;
+  const kept = active !== el && active.isConnected !== false && el.contains(active);
+  const matches = kept ? [] : [...el.querySelectorAll(key.tag)].filter((n) => focusSig(n) === key.sig);
+  const found = kept ? active : (key.unique && matches.length === 1 ? matches[0] : null) || atPath(el, key);
+  restoring = true;
+  try {
+    if (found && canFocus(found)) {
+      found.focus({ preventScroll: true });
+      if (doc.activeElement === found) {
+        // A moved control (Move down) can land off screen: bring it just into view, and leave it be when it shows.
+        found.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        // Nor under the sticky top bar, for controls in the page itself (not the bar, a drawer or a dialog).
+        const below = doc.querySelector?.(".topbar")?.getBoundingClientRect?.().bottom;
+        const top = found.getBoundingClientRect?.().top;
+        const inLayer = found.closest?.('.topbar, [role="dialog"]');
+        if (!inLayer && below > 0 && top < below) doc.defaultView?.scrollBy?.(0, top - below - 8);
+        if (key.value !== undefined && found.value === key.value && typeof found.setSelectionRange === "function") {
+          try {
+            found.setSelectionRange(key.start, key.end);
+          } catch {} // types such as number have no caret
+        }
+        return;
+      }
+    }
+    if (doc.activeElement === el) {
+      fallback = { el, key };
+      return;
+    }
+    const added = !el.hasAttribute("tabindex") && !el.matches?.(FOCUSABLE);
+    if (added) el.setAttribute("tabindex", "-1");
+    el.setAttribute("data-focus-fallback", "");
+    el.focus({ preventScroll: true });
+    if (doc.activeElement !== el) {
+      el.removeAttribute("data-focus-fallback");
+      if (added) el.removeAttribute("tabindex");
+      return;
+    }
+    fallback = { el, key };
+    el.addEventListener(
+      "blur",
+      () => {
+        el.removeAttribute("data-focus-fallback");
+        if (added) el.removeAttribute("tabindex");
+        if (fallback?.el === el) fallback = null;
+      },
+      { once: true },
+    );
+  } finally {
+    restoring = false;
+  }
 }
 export function debounce(fn, wait) {
   let t;
@@ -561,11 +679,33 @@ function toastHost() {
   }
   return host;
 }
+// Rapid actions must not stack a column of toasts over the page: the same message again restarts the timer of the one
+// already shown (in place, so it isn't announced twice), and past TOAST_LIMIT the oldest notice goes first, then the
+// oldest error.
+const TOAST_LIMIT = 3;
+const toastTimers = new WeakMap();
 export function toast(message, kind = "") {
   const host = toastHost();
-  const t = h("div", { class: `toast pop ${kind}`, role: kind === "error" ? "alert" : null }, message);
-  host.append(t);
-  setTimeout(() => t.remove(), kind === "error" ? 7000 : 3200);
+  const text = String(message);
+  const shown = [...host.children];
+  const kindOf = (el) => el.getAttribute("data-kind");
+  let t = shown.find((el) => kindOf(el) === kind && el.textContent === text);
+  if (!t) {
+    t = h("div", { class: `toast pop ${kind}`, role: kind === "error" ? "alert" : null, "data-kind": kind }, text);
+    host.append(t);
+    const rest = [...host.children];
+    while (rest.length > TOAST_LIMIT) {
+      const old = rest.find((el) => el !== t && kindOf(el) !== "error") || rest[0];
+      clearTimeout(toastTimers.get(old));
+      old.remove();
+      rest.splice(rest.indexOf(old), 1);
+    }
+  }
+  clearTimeout(toastTimers.get(t));
+  toastTimers.set(
+    t,
+    setTimeout(() => t.remove(), kind === "error" ? 7000 : 3200),
+  );
 }
 
 // ---------- status pill + settings modal ----------

@@ -9,12 +9,13 @@
   --line-strong: #323a47;
   --text: #eceef1;
   --muted: #a3abb6;
-  --faint: #6d7682;
+  --faint: #818a96;
   --accent: #c8f53c;
   --accent-ink: #0a0c0f;
   --accent-soft: rgba(200, 245, 60, 0.12);
   --accent-text: #d4f86a;
   --series: #3987e5;
+  --series-text: #5b9ce9;
   --series-2: #d95926;
   --series-soft: rgba(57, 135, 229, 0.16);
   --track: #212731;
@@ -23,6 +24,7 @@
   --warning: #fab219;
   --warning-text: #fbc34d;
   --serious: #ec835a;
+  --serious-text: #ec835a;
   --critical: #d03b3b;
   --critical-text: #f07a7a;
   --good-soft: rgba(12, 163, 12, 0.14);
@@ -47,18 +49,20 @@
     --line-strong: #cfcec6;
     --text: #0e0f11;
     --muted: #52514e;
-    --faint: #85847e;
+    --faint: #6e6d68;
     --accent: #c8f53c;
     --accent-ink: #0e0f11;
     --accent-soft: rgba(120, 160, 0, 0.12);
     --accent-text: #4d6b00;
     --series: #2a78d6;
+    --series-text: #2262b0;
     --series-2: #eb6834;
     --series-soft: rgba(42, 120, 214, 0.12);
     --track: #ecebe6;
-    --good-text: #0b7d0b;
-    --warning-text: #9a6700;
-    --critical-text: #b42f2f;
+    --good-text: #0a730a;
+    --warning-text: #8d5e00;
+    --critical-text: #b02e2e;
+    --serious-text: #bd4516;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
   }
 }
@@ -66,10 +70,11 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #f5f5f1; --bg-grid: rgba(0, 0, 0, 0.03); --panel: #ffffff; --panel-2: #fafaf7; --panel-3: #f1f1ec;
-  --line: #e3e2dc; --line-strong: #cfcec6; --text: #0e0f11; --muted: #52514e; --faint: #85847e;
-  --accent-soft: rgba(120, 160, 0, 0.12); --accent-text: #4d6b00; --series: #2a78d6; --series-2: #eb6834;
-  --series-soft: rgba(42, 120, 214, 0.12); --track: #ecebe6; --good-text: #0b7d0b; --warning-text: #9a6700;
-  --critical-text: #b42f2f; --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+  --line: #e3e2dc; --line-strong: #cfcec6; --text: #0e0f11; --muted: #52514e; --faint: #6e6d68;
+  --accent: #c8f53c; --accent-ink: #0e0f11; --accent-soft: rgba(120, 160, 0, 0.12); --accent-text: #4d6b00;
+  --series: #2a78d6; --series-2: #eb6834; --series-text: #2262b0; --series-soft: rgba(42, 120, 214, 0.12);
+  --track: #ecebe6; --good-text: #0a730a; --warning-text: #8d5e00; --critical-text: #b02e2e; --serious-text: #bd4516;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
 }
 
 * { box-sizing: border-box; }
@@ -214,7 +219,7 @@ input[type="range"] { width: 100%; accent-color: var(--series); }
 .badge.good { color: var(--good-text); background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
 .badge.warning { color: var(--warning-text); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
 .badge.critical { color: var(--critical-text); background: var(--critical-soft); border-color: color-mix(in srgb, var(--critical) 40%, transparent); }
-.badge.info { color: var(--series); background: var(--series-soft); border-color: color-mix(in srgb, var(--series) 35%, transparent); }
+.badge.info { color: var(--series-text); background: var(--series-soft); border-color: color-mix(in srgb, var(--series) 35%, transparent); }
 .badge.accent { color: var(--accent-text); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .badge.lg { font-size: 14px; padding: 6px 13px; }
 
@@ -247,16 +252,16 @@ input[type="range"] { width: 100%; accent-color: var(--series); }
 .tabs { display: flex; gap: 4px; }
 .tab { padding: 5px 11px; border-radius: 7px; cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 600; border: 0; background: none; }
 .tab.active { background: var(--panel-3); color: var(--text); }
-.j-key { color: var(--series); }
+.j-key { color: var(--series-text); }
 .j-str { color: var(--good-text); }
 .j-num { color: var(--warning-text); }
-.j-lit { color: var(--serious); }
+.j-lit { color: var(--serious-text); }
 
 /* ---------- modal & toast ---------- */
 .modal-wrap { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(0, 0, 0, 0.55); padding: 16px; }
 .modal { width: min(520px, 100%); }
 .toast-host { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 120; display: grid; gap: 8px; }
-.toast { padding: 10px 14px; border-radius: 10px; background: var(--panel-3); border: 1px solid var(--line-strong); box-shadow: var(--shadow); font-size: 13px; max-width: min(640px, 92vw); }
+.toast { padding: 10px 14px; border-radius: 10px; background: var(--panel-3); border: 1px solid var(--line-strong); box-shadow: var(--shadow); font-size: 13px; max-width: min(640px, 92vw); overflow-wrap: anywhere; }
 .toast.error { border-color: color-mix(in srgb, var(--critical) 60%, var(--line)); }
 
 /* ---------- misc ---------- */
@@ -275,7 +280,7 @@ input[type="range"] { width: 100%; accent-color: var(--series); }
 .code-call .fn { color: var(--accent-text); font-weight: 600; }
 .code-call .k { color: var(--muted); }
 .code-call .missing { color: var(--warning-text); font-weight: 700; }
-.code-call .val { color: var(--series); }
+.code-call .val { color: var(--series-text); }
 .code-call .dim { color: var(--faint); }
 .table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .table th { text-align: left; font: 600 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); padding: 8px 10px; border-bottom: 1px solid var(--line); }
@@ -292,6 +297,9 @@ input[type="range"] { width: 100%; accent-color: var(--series); }
   .nav { margin-left: 0; order: 3; width: 100%; }
   .page { padding: 18px 16px 60px; }
   .page-head h1 { font-size: 23px; }
+  /* Toasts span the screen above the home indicator instead of a centred column. */
+  .toast-host { left: 12px; right: 12px; transform: none; bottom: max(12px, env(safe-area-inset-bottom)); }
+  .toast { max-width: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -304,7 +312,7 @@ input[type="range"] { width: 100%; accent-color: var(--series); }
 .ans .t { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ans .t code { color: var(--faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ans .big { font: 600 22px/1.1 var(--mono); letter-spacing: -0.02em; overflow-wrap: anywhere; }
-.typ { font: 600 10px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 6px; border-radius: 5px; background: var(--series-soft); color: var(--series); flex: none; }
+.typ { font: 600 10px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 6px; border-radius: 5px; background: var(--series-soft); color: var(--series-text); flex: none; }
 .callout { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; }
 .callout.good { border-color: color-mix(in srgb, var(--good) 40%, var(--line)); background: var(--good-soft); }
 .callout .icon { flex: none; margin-top: 2px; }
@@ -378,3 +386,5 @@ a:focus-visible, button:focus-visible, summary:focus-visible, .btn:focus-visible
 }
 /* <main> takes focus from the skip link (tabindex="-1"); the jump itself needs no ring around the whole page. */
 main[tabindex="-1"]:focus { outline: none; }
+/* Nor does a container that mount() focuses because the control that had focus is gone (common.js). */
+[data-focus-fallback]:focus { outline: none; }

@@ -1,4 +1,4 @@
-import { $, api, callStats, debounce, h, handleError, initChrome, inspect, mount } from "./common.js";
+import { $, api, callStats, debounce, focusLost, h, handleError, initChrome, inspect, mount } from "./common.js";
 import { installPalette } from "./palette.js";
 
 // draft: the customer message being typed. It survives re-renders and failed sends; a sent turn or a new chat clears it.
@@ -157,7 +157,7 @@ async function run(text, typed = false) {
   } finally {
     S.running = false;
     render();
-    if (document.activeElement === document.body) {
+    if (focusLost()) {
       const target = stopReason() ? $("#samples button:last-child") : $("#compose textarea");
       target.focus();
     }

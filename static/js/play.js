@@ -1,4 +1,4 @@
-import { $, api, h, handleError, icon, initChrome, inspect, mount, ms, pct, usd } from "./common.js";
+import { $, api, focusLost, h, handleError, icon, initChrome, inspect, mount, ms, pct, usd } from "./common.js";
 import { installPalette } from "./palette.js";
 
 const S = { game: null, pending: "", draft: "", unavailable: "" };
@@ -78,7 +78,7 @@ async function updateGame(action, payload) {
   } finally {
     S.pending = "";
     render(notice);
-    if (document.activeElement === document.body) $("#ask-input, #next-game")?.focus();
+    if (focusLost()) $("#ask-input, #next-game")?.focus();
   }
 }
 

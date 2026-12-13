@@ -1,5 +1,5 @@
 // Tests tab: saved requests, current-page selection, and results from user-triggered live runs.
-import { $, api, callStats, copyText, h, icon, inspect, ms, statusBadge, toast, usd } from "./common.js";
+import { $, api, callStats, copyText, focusLost, h, icon, inspect, ms, statusBadge, toast, usd } from "./common.js";
 import { downloadText } from "./palette.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import {
@@ -1015,7 +1015,8 @@ async function runTests(ids = null, fromSelection = false, opener = null) {
     await handleTestError(e, "run");
   } finally {
     const active = doc?.activeElement;
-    const focusId = active?.closest("#view") ? active.id : active === doc?.body ? restoreId : null;
+    // A redraw that removed the focused control leaves focus on <body> or its container (mount() in common.js).
+    const focusId = doc && focusLost() ? restoreId : active?.closest("#view") ? active.id : null;
     const selection =
       typeof active?.selectionStart === "number"
         ? [active.selectionStart, active.selectionEnd, active.selectionDirection]

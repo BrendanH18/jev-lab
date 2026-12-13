@@ -5,6 +5,7 @@ import {
   barRow,
   callStats,
   choiceBars,
+  focusLost,
   h,
   handleError,
   icon,
@@ -165,7 +166,7 @@ async function check() {
   } finally {
     S.running = false;
     syncRun();
-    if (S.inputRev === inputRev && document.activeElement === document.body) $("#run").focus();
+    if (S.inputRev === inputRev && focusLost()) $("#run").focus();
   }
 }
 
