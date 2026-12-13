@@ -132,8 +132,18 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(preview["dataset"]["id"], target.stem)
         workbench.save_dataset({"name": name, "rows": ["newer edits"]})
         newer = target.read_bytes()
-        with self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"):
+        held, token = [], bundles._replacement_token
+
+        def checked_token(*args):
+            held.append(workbench._DATASET_LOCK._is_owned())
+            return token(*args)
+
+        with (
+            patch.object(bundles, "_replacement_token", checked_token),
+            self.assertRaisesRegex(workbench.WorkbenchError, "Preview the bundle again"),
+        ):
             bundles.import_bundle(data, name, True, preview["revision"])
+        self.assertEqual(held, [True], "the saved revision is compared under the dataset update lock")
         self.assertEqual(target.read_bytes(), newer)
         self.assertEqual(workbench._dataset_path(dataset["id"]).read_bytes(), original)
         self.assertFalse(workbench.images_dir().exists())

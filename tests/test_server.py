@@ -2006,6 +2006,48 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(bad, 400)
         self.assertIn("label:<question id>", json.loads(err)["error"])
 
+    def test_csv_import_and_picture_upload_never_change_a_saved_dataset(self):
+        # Both return content for the editor; only a revision-checked dataset save writes the file.
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
+        ):
+            saved = server.workbench.save_dataset({"name": "Tickets", "rows": ["Ship it today"]})
+            server.workbench.save_dataset({"name": "Tickets", "rows": ["Ship it today", "No rush"]})
+
+            def folder_files():
+                files = (Path(folder) / "datasets").rglob("*")
+                return sorted((p.relative_to(folder).as_posix(), p.read_bytes()) for p in files if p.is_file())
+
+            before = folder_files()
+            upload = server.images.wire_asset(server.images.sample_asset("crushed-box"))
+            with (
+                patch.object(server.workbench, "write_dataset", side_effect=AssertionError("must not save")),
+                patch.object(server.workbench, "delete_dataset", side_effect=AssertionError("must not delete")),
+            ):
+                imported, _, body = self.request(
+                    "POST",
+                    "/api/workbench/import",
+                    json.dumps({"text": "text\nShip it today\nReplaced row\n"}),
+                    self.post_headers(),
+                )
+                pictures = [
+                    self.request(
+                        "POST",
+                        "/api/workbench/pictures",
+                        json.dumps({"pictures": [{"data_base64": upload["data_base64"]}]}),
+                        self.post_headers(),
+                    )
+                    for _ in range(2)
+                ]
+            self.assertEqual(imported, 200, body)
+            self.assertEqual(json.loads(body)["rows"], [{"text": "Ship it today"}, {"text": "Replaced row"}])
+            self.assertEqual([status for status, _, _ in pictures], [200, 200])
+            names = [json.loads(raw)["names"] for _, _, raw in pictures]
+            self.assertEqual(names[0], names[1], "uploads are content-addressed, so a repeat changes nothing")
+            self.assertEqual(folder_files(), before, "the dataset file and its history are untouched")
+            self.assertEqual(server.workbench.load_dataset(saved["id"])["rows"], ["Ship it today", "No rush"])
+
     def test_bulk_text_accepts_json_lines_with_labels(self):
         fake = FakeClient()
         rows = 'plain\n{"text": "labeled", "_expect": {"u": true}}'
