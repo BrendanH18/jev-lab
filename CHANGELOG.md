@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Dataset delete, history restore and bundle replacement are now tested to refuse a revision another
+  tab has replaced, with the check made under the dataset update lock and the file and its history
+  left unchanged. CSV import and picture upload are tested never to touch a saved dataset.
+- The API key & safety dialog moved from `static/js/common.js` into `static/js/settings.js`, with no
+  change in behaviour. `common.js` drops from 1,159 to 821 lines.
+- The Workbench guide is shorter (1,733 to 1,516 lines). It drops implementation detail that the
+  Workbench invariants already cover, explains `scripts/check.py` exit statuses once, and gives
+  running a saved check its own section.
+- The targeted test commands in `AGENTS.md` and `CONTRIBUTING.md` put `tests/` on `PYTHONPATH`, so
+  modules that import `tests/helpers.py` run on their own.
+
 - Keyboard focus survives a redraw. When a panel redraws around a control you were using, such as
   Build's question type, Collapse and Move buttons, a Review queue label or a Policy gate, that control
   gets focus back, caret included, even after its card moves. If the control is gone, disabled or could
