@@ -490,12 +490,13 @@ async function compareAgreement(id, text = null) {
     }
     a.choices = restoredChoices(a.report.disagreements, a.pendingSettlements);
     const unshown = unshownSettlements(a.report.disagreements, a.pendingSettlements);
-    // With every disagreement shown, a choice that matches none can never come back: its labels now agree.
+    // With every disagreement shown, a choice that matches none can never come back: its labels now agree, or the
+    // saved label was removed so the pair is not compared. Say so rather than promise it after the next Compare.
     const complete = a.report.disagreements_total <= a.report.disagreements.length;
     a.pendingSettlements = complete ? [] : unshown;
     if (complete && unshown.length) {
       toast(
-        `${unshown.length} settlement choice${unshown.length === 1 ? " no longer applies" : "s no longer apply"}: the saved and second labels now agree there.`,
+        `Cleared ${unshown.length} settlement choice${unshown.length === 1 ? "" : "s"} that no longer match${unshown.length === 1 ? "es" : ""} a disagreement: the saved labels changed since. Check those rows in the dataset.`,
       );
     }
     a.sessionPreview = null;

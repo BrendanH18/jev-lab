@@ -285,7 +285,7 @@ test("Compare drops pending choices that match no disagreement once every disagr
   const run = await compare({ disagreements, disagreements_total: 1 });
   assert.deepEqual(run.choices, { [settleKey("a", "urgent")]: false });
   assert.deepEqual(run.pendingSettlements, []);
-  assert.match(toasts.at(-1), /^1 settlement choice no longer applies/);
+  assert.match(toasts.at(-1), /^Cleared 1 settlement choice that no longer matches a disagreement/);
   // With more disagreements than shown, the unshown choice may still appear after some are settled.
   const truncated = await compare({ disagreements, disagreements_total: 3 });
   assert.deepEqual(truncated.pendingSettlements, [pending[1]]);
