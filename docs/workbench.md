@@ -26,8 +26,7 @@ four Bulk rows, and rerunning the saved check take nine model calls in total.
    [`decide(state)`](#export-a-gate-as-code) sends the Reviews questions and returns `auto` or
    `review` using your Policy threshold. Use the **Close** button on the export panel, then return to
    **Save as a check** in Policy. Choose minimum accuracy and automation targets and select
-   **Save check to review-topics**. This stores the
-   configuration with the dataset so you can rerun it.
+   **Save check to review-topics** to store the configuration with the dataset.
 5. Scroll back to the **Datasets** section in **Bulk**. Find **Review topics**, review its spend
    estimate, and select **Run check · 4 calls**. The check makes fresh model calls and reports
    accuracy and automation against your saved targets.
@@ -99,17 +98,15 @@ with this fictional support ticket and paste the questions into the JSON editor:
 JSON** to see the exact request and response. Adjust the questions or criteria and rerun to
 compare. The built-in examples provide thirteen starting patterns.
 
-**Duplicate** makes an independent copy of a question with a unique ID and no expectations. The
-arrow buttons move questions, Choice options, or Score levels; moving a Score level changes its
-numeric meaning. Expectations stay keyed to the question ID. **Undo remove** restores the last
-removed question unless its ID has been reused. **Collapse** and **Expand** hide and show a
+**Duplicate** copies a question under a unique ID, without expectations. The arrow buttons move
+questions, Choice options, or Score levels; moving a Score level changes its numeric meaning.
+**Undo remove** restores the last removed question. **Collapse** and **Expand** hide and show a
 question's controls without losing edits. **Question diff and checkpoints** compares authored
-questions as you edit and restores a checkpoint after a preview, for the current page session.
+questions as you edit and restores a checkpoint, for the current page session.
 
-**Format JSON** indents object or array state and leaves plain text unchanged. JSON with duplicate
-keys is rejected before running, checking, exporting, or saving. The request summary counts
-questions by type, UTF-8 state bytes, and pictures; these are input counts, not a token estimate.
-Unapplied Raw JSON edits stay visible as a warning; apply them or use **Discard Raw edits**.
+**Format JSON** indents object or array state. JSON with duplicate keys is rejected. The request
+summary counts questions by type, state bytes, and pictures, not tokens. Unapplied Raw JSON edits stay
+visible as a warning; apply them or use **Discard Raw edits**.
 
 ### Check your questions
 
@@ -140,7 +137,6 @@ A **problem** is almost certainly a mistake:
 
 The checks read text, so they can question something that works: run the question and read its answers
 before rewriting it. An edit closes the panel, so press **Check questions** again after one.
-`tests/test_lint.py` requires that no demo or example request has a problem.
 
 `POST /api/workbench/lint` takes `state`, `questions`, and optional `images` keyed by reference. It
 returns `findings` (each with `level`, `code`, `question` or `null` for the state, `message`, and
@@ -185,10 +181,8 @@ reloading that page. The demo's answers do not come along: **Run** asks the mode
 bar again. Autopilot's request prefixes Shield's and Dispatch's question IDs with `shield.` and
 `dispatch.`, and Play's drawer opens only once the game is over, since its request holds the secret word.
 
-Each click sends a separate request through your browser's local storage. Only the tab opened by
-that click picks it up, even if another tab loads first. The request stays out of the URL and off
-the server. Workbench removes it after reading it once and ignores it after two minutes. If a photo
-is too large to transfer, add it in Workbench.
+The request passes through your browser's local storage to the tab that click opened, never the URL
+or the server, and expires after two minutes. If a photo is too large to transfer, add it in Workbench.
 
 ### Save expectations
 
@@ -196,10 +190,8 @@ Save a run as a test, name it, and edit its expectations, keyed by question ID, 
 intend. Defaults reflect the observed answer, not ground truth. A name whose ID is taken needs another
 name. To update a test, open it from **Tests**.
 
-If another tab changes or deletes the test, Workbench blocks the update and refreshes **Tests**.
-Your edits stay in Build. Reopening a test asks before discarding changes. Copy any name, notes or
-expectations you want to keep first, since the Build draft contains only the request.
-The same protection applies when loading pictures or deleting a test.
+If another tab changed or deleted the test, the update is blocked and **Tests** refreshes; your
+edits stay in Build, but copy any name, notes or expectations first, since Build keeps only the request.
 
 ```json
 {
@@ -221,23 +213,17 @@ bounds, box edges and IoU bounds lie between 0 and 1. Use an option of the Choic
 box edges left to right and top to bottom. Omit a question ID to leave its answer unchecked.
 
 Saving rejects invalid expectations and unknown IDs, and the editor drops expectations for removed
-questions. A saved test with invalid expectations reports an error before any model call: open it
-from **Tests**, choose **Repair expectations**, and save the corrected JSON. Every run makes new
-paid calls, and a missing answer fails it. Pin `TYPESAFE_DEFAULT_MODEL` to a version to compare
-wording changes on the same model. If a selected test changes or disappears before the preview or
-between preview and run, the entire batch stops before any paid call. Review the refreshed selection
-in **Tests** before starting another run.
+questions. A saved test with invalid expectations fails before any model call: open it from **Tests**,
+choose **Repair expectations**, and save the corrected JSON. Every run makes new paid calls, and a
+missing answer fails it. Pin `TYPESAFE_DEFAULT_MODEL` to a version to compare wording changes on the
+same model. If a selected test changes before the run, the batch stops before any paid call.
 
 In **Tests**, search, filter by status and question type, and sort. Status is the latest result for
-the unchanged test in this page session: passed, failed expectations, error, or not run. **Select
-visible** adds the matches to your selection, and hidden selections stay selected until **Clear
-selection**. **Run selected** runs exactly the selected IDs, and an empty selection runs nothing.
-**Run all N tests** runs every saved test regardless of filters. **Rerun N failed / errors** retries
-this session's unsuccessful tests, hidden ones included. Duplicate clicks are blocked while a preview
-or run is pending. Partial runs keep the other tests' results, session spend and wall time add up
-every batch, and changed or deleted tests lose their stale results. **Clear session results** clears
-results and totals without deleting tests. The [saved-test rules](workbench-invariants.md#saved-tests)
-cover the details.
+the unchanged test in this page session. **Select visible** adds the matches to your selection, and
+hidden selections stay selected until **Clear selection**. **Run selected** runs exactly the selected
+IDs, **Run all N tests** runs every saved test regardless of filters, and **Rerun N failed / errors**
+retries this session's unsuccessful tests, hidden ones included. Session spend and wall time add up
+every batch. **Clear session results** clears results and totals without deleting tests.
 
 Tests are saved in `data/workbench/` as JSON with state, questions, expectations, and notes. Sample
 drawings are saved by name; uploaded pictures go to `data/workbench/images/`, named by a hash of
@@ -255,16 +241,13 @@ and export as CSV.
 #### Retry a partial run
 
 After a run with failed or skipped rows, **Retry N selected rows** sends only those rows again.
-Expand the row chooser to pick rows; its failed and skipped filters change only what is shown, and
-an empty selection disables the retry rather than running the whole batch. The spend preview counts
-only the retry's calls. Successful answers and the labels you typed stay in the page, rows keep their
-original positions, and cost, tokens, and wall time include every attempt.
+Expand the row chooser to pick rows; an empty selection disables the retry rather than running the
+whole batch. Successful answers and your labels stay, rows keep their positions, and cost, tokens, and
+wall time include every attempt.
 
 Retry needs the original rows, ordered questions, and model settings; if any changed, run the whole
-batch again. When the answers so far name one model version, the retry asks that version, so an alias
-that moves cannot mix versions. Answers live only in the page: a reload loses a partial run, and a
-retry never saves answers to a dataset. The [retry rules](workbench-invariants.md#spend-previews-and-retries)
-cover the rest.
+batch again. When the answers so far name one model version, the retry asks that version, so a moving
+alias cannot mix versions. Answers live only in the page, so a reload loses a partial run.
 
 `POST /api/workbench/bulk` and its `kind: "bulk"` spend preview accept optional `indices` and `model`.
 Indices are zero-based positions among the nonempty rows after the 200-row cap, with duplicates kept
@@ -279,20 +262,15 @@ a line previews the run, for example `120 calls · ≤ $0.0040 · fits the $1.98
 Hover it for the calls per part, the test rows left out, and any notes. It refreshes a moment after
 you change the rows, questions, variants or model.
 
-The server (`POST /api/workbench/estimate`, [`jev/estimate.py`](../jev/estimate.py)) builds the
-requests the run would send, with the run's own code, and adds up the most each call can hold against
-the session budget (two characters per token, plus an allowance per picture). The dollar figure is an
-*upper bound*, rounded up, never a measured cost; the bill is usually far lower. Calls are counted as
-the run makes them: Bulk sends test rows, so it counts them; Compare and the saved-check runs leave
-them out; a variant that averages orders asks twice per row. A drift or upgrade preview counts both
-halves even though one stopping early skips the second.
+The server (`POST /api/workbench/estimate`) builds the requests the run would send and adds up the
+most each call can hold. The dollar figure is an *upper bound*, rounded up, never a measured cost; the
+bill is usually far lower. Bulk counts test rows, since it sends them; Compare and saved-check runs
+leave them out; a variant that averages orders asks twice per row.
 
 Estimating makes no model call and reserves nothing. When the bound exceeds the budget left, the line
-turns amber and the run asks you to confirm; the budget then stops the run once it is spent, and the
-remaining rows get no answer. A Bulk or Compare run that cannot be estimated, such as a Box question on
-a row without a picture, shows no line and asks before it runs. Runs on a saved dataset or saved tests
-do not start without their preview. `uv run scripts/check.py <id> --estimate` prints the same preview
-in the terminal, with `--model`, `--drift rows.jsonl` or `--upgrade-to <version>`.
+turns amber and the run asks you to confirm; the budget then stops the run once it is spent. A Bulk or
+Compare run that cannot be estimated shows no line and asks before it runs. `uv run scripts/check.py
+<id> --estimate` prints the same preview, with `--model`, `--drift rows.jsonl` or `--upgrade-to <version>`.
 
 #### Picture rows
 
@@ -306,20 +284,15 @@ its own `photo` field.
 {"customer_note": "The bag arrived torn.", "_image": "torn-bag", "_expect": {"damage_visible": true, "damage_box": {"left": 0.45, "top": 0.36, "right": 0.68, "bottom": 0.58}}}
 ```
 
-**Add pictures** resizes PNG or JPEG files in the browser and re-encodes them as JPEG, as Build does.
-Each is stored in `data/workbench/images/` under a hash of its stored bytes, such as
-`0123456789abcdef.jpg`, and gets a row of its own. Review those files before committing them. Without
-photos of your own, name the samples in rows, or open the Claims demo's request in the Workbench for
-its photo questions, Box included.
+**Add pictures** resizes and stores files as [Add images](#add-images) does, saved in
+`data/workbench/images/` under a hash such as `0123456789abcdef.jpg`, and gives each a row of its own.
+Without photos of your own, name the samples, or open the Claims demo's request in the Workbench.
 
-Box questions run in Bulk when every row has a picture, and a dataset saved with Box questions needs
-a picture on every row. Label a Box with its four edges as fractions of the picture's width and
-height. Calibrate counts a Box answer right when its intersection over union (IoU) with the label is
-at least 0.5, as a saved test's default does, and shows the mean overlap. A Box has no options or
-confusion matrix, and its gate reads its confidence under either signal. Policy, the costs, the check
-on unseen rows, and exported gates' thresholds read only Choice, Noul, and Score answers; exported
-gates return Box coordinates (see [Export a gate](#export-a-gate-as-code)). Images are dreamer-ready
-in TypeSafe's terms, and each picture adds image tokens to its row's call.
+Box questions need a picture on every row. Label a Box with its four edges as fractions of the
+picture's width and height. Calibrate counts a Box answer right when its intersection over union (IoU)
+with the label is at least 0.5 and shows the mean overlap. Policy, the costs, the check on unseen rows,
+and exported gates' thresholds read only Choice, Noul, and Score answers; exported gates return Box
+coordinates. Each picture adds image tokens to its row's call.
 
 ### Check dataset health
 
@@ -331,29 +304,23 @@ leaves fixes to you.
 **Label coverage by slice** takes an input field with 2–20 distinct values, such as channel or
 language, and shows each value's rows, distinct inputs, and valid, missing, and invalid labels per
 question, for tuning and held-out rows separately. Rows without the field form a **(none)** slice.
-Inputs and slices use the [shared identity](workbench-invariants.md#held-out-evaluation): labels, test
-markers, and JSON field order are ignored and picture names kept. These counts describe label
-availability, not accuracy or a slice target. Editing the rows or questions hides the report.
+Inputs match ignoring labels, test markers, and JSON field order. These counts describe label
+availability, not accuracy. Editing the rows or questions hides the report.
 
 #### Label missing tuning rows before Bulk
 
 **Label missing rows** opens blank label controls for the Choice, Noul, and Score labels the current
-rows lack, without model calls. Existing labels, even invalid ones, are kept, and held-out rows never
-enter the queue. Box labels and JSON-array rows still need JSON editing. Choose an input field and
-value to work on a slice, filter by status, or use **Next incomplete row**; drafts survive filters,
-and **Apply N labels to rows** applies every slice. Duplicate copies are separate rows, and picture
-rows show their picture.
+rows lack, without model calls. Existing labels are kept, and held-out rows never enter the queue. Box
+labels and JSON-array rows still need JSON editing. Choose an input field and value to work on a
+slice, filter by status, or use **Next incomplete row**; **Apply N labels to rows** applies every slice.
 
-**Download tuning labeling CSV** exports the slice's eligible rows with a `missing` column and blank
-`label:<question>` columns, without existing labels or held-out rows. Fill only those cells and keep
-`row_id`, `input`, and `missing` unchanged. **Import tuning labeling CSV** previews the file against
-the same rows and questions, including Choice option order, rejects changed inputs, edits to
-existing labels, invalid labels, repeated IDs, and stale exports, and merges nonblank cells into
-drafts. Pictures travel separately.
+**Download tuning labeling CSV** exports the slice's eligible rows with blank `label:<question>`
+columns. Fill only those cells and keep `row_id`, `input`, and `missing` unchanged. **Import tuning
+labeling CSV** previews the file, rejects changed inputs and invalid labels, and merges nonblank cells
+into drafts.
 
 Apply changes the rows box only and clears old Bulk results; **Save rows and labels** keeps the
-labels. Changing the rows, questions, or drafts invalidates pending previews, and a late response
-cannot overwrite newer rows. Nothing here calls the model or writes a dataset.
+labels.
 
 ### Import a CSV
 
@@ -380,11 +347,9 @@ choosing it for another column turns the old one to Skip.
 | Noul | `yes`/`no`, `true`/`false`, `y`/`n`, or `1`/`0`, in any case |
 | Score | A level number, starting at `0` |
 
-An empty label cell leaves that row unlabeled, and a value that fits no answer is left out and listed
-under the column table so you can fix the file or the question. Rows with nothing for the model to
-read, and rows after the first 200, are left out. **Put N rows in the rows box** replaces the rows box
-with JSON lines that carry the labels, asking first if that would lose unsaved rows; run them or [save
-them as a dataset](#save-rows-and-labels). Importing makes no model calls.
+A value that fits no answer is left out and listed under the column table. Rows after the first 200
+are left out. **Put N rows in the rows box** replaces the rows box with JSON lines that carry the
+labels; run them or [save them as a dataset](#save-rows-and-labels). Importing makes no model calls.
 
 `POST /api/workbench/import` takes `text`, optional `questions`, and optional `columns` (a use per column
 name: `state`, `skip`, or `label:<question id>`). It returns `delimiter`, `columns` (each with `name`,
@@ -408,8 +373,7 @@ call, so the model never sees them, and returns them beside the answers:
 | Score | A level number, starting at `0` |
 
 **Load sample rows** fills the box with 40 support tickets labeled for the sample questions. After a
-run, switch to **Advanced**: **Calibrate** scores one question against its labels, reusing the answers
-without model calls.
+run, switch to **Advanced**: **Calibrate** scores one question against its labels without model calls.
 It shows accuracy and a confusion matrix; a reliability table comparing stated probabilities with
 observed outcomes, with its average gap (expected calibration error); a threshold slider and chart,
 where rows at or above the threshold are automated and the chart shows the share automated, their
@@ -422,20 +386,16 @@ answer's own field; a Noul uses |2p − 1|, so 0.40 matches P(yes) ≥ 0.7 or �
 probability. TypeSafe's [confidence guide](https://docs.typesafe.ai/confidence) explains both.
 
 A Score's levels are ordered, so answering 1 for a 2 is closer than answering 0. For a Score question,
-Calibrate also shows how often the most likely level is within one level of the label, with a 95%
-interval; the mean error in levels of the most likely level and of the expected score (the
-probability-weighted level returned as `score`); and, for each level k above the lowest, the cut on
-the expected score, in steps of 0.05, that best decides "the label is k or above", as an application
-that escalates when `score >= 1.5` would. The table gives each cut's accuracy over every labeled row,
-the rows it flags, and the rows labeled k or above; a level with no rows on one side gets no cut. The
-coarse steps keep a cut from fitting the gap between two rows, but a cut is still measured on the rows
-it was chosen on, so check it on others before relying on it.
+Calibrate also shows how often the most likely level is within one level of the label; the mean error
+in levels of the most likely level and of the expected score (`score`); and, for each level k above the
+lowest, the cut on the expected score, in steps of 0.05, that best decides "the label is k or above",
+as an application that escalates when `score >= 1.5` would. A cut is measured on the rows it was chosen
+on, so check it on others before relying on it.
 
 To label rows in the browser, use the label column in the results table. **Keep labels in rows**
 rewrites the rows box as JSON lines that carry your labels, and [saving a
 dataset](#save-rows-and-labels) keeps them past a reload. Thresholds from a few dozen rows are a first
-look: each row of 40 moves accuracy by 2.5 points. Label more of your own data before relying on a
-threshold, and pin the model version when you compare runs.
+look: each row of 40 moves accuracy by 2.5 points.
 
 #### Recalibrate probabilities
 
@@ -446,20 +406,15 @@ right and wrong answers and at least five distinct inputs.
 
 Recalibration is for code that uses the chance an answer is right, such as an expected cost or a
 chance shown to a person. The map takes Calibrate's selected signal and returns the probability that
-the prediction is right, not P(yes), a class distribution, or Score's expected level, so it does not
-belong in a weighted sum of P(yes) values such as Shield's verdict. Top probability uses the predicted
-option's probability (for Score, its most likely level). It is not about routing: maps preserve
-order, though flat parts can merge signals, so keep thresholds on the raw signals as tuned.
+the prediction is right, not P(yes) or a class distribution, so it does not belong in a weighted sum
+of P(yes) values such as Shield's verdict. It is not about routing: keep thresholds on the raw signals
+as tuned.
 
-Platt fits a nonnegative logistic slope on the signal's logit, with a small ridge. Isotonic pools
-adjacent violations, groups tied signals, keeps outputs away from zero and one, and interpolates
-linearly between knots. The table compares ECE, Brier score and log loss on the fitting rows and
-under five-fold cross-validation, with folds as in **Check on unseen rows**; lower is better. Only
-cross-validated log loss picks the recommendation, and a map must beat raw by at least 0.01 and 1% of
-raw log loss, or **Keep raw** is recommended. Small samples stay uncertain, and repeated selection on
-the same labels can still overfit. **Copy Python** and **Copy JavaScript** give a standalone
-`calibrated(p)` function for the recommended map refitted on all tuning rows. Gate exports and saved
-checks keep using raw signals.
+The table compares Platt and isotonic maps by ECE, Brier score and log loss on the fitting rows and
+under five-fold cross-validation, as in **Check on unseen rows**; lower is better. Cross-validated log
+loss picks the recommendation, and a map must clearly beat raw, or **Keep raw** is recommended.
+**Copy Python** and **Copy JavaScript** give a standalone `calibrated(p)` function for the recommended
+map refitted on all tuning rows. Gate exports and saved checks keep using raw signals.
 
 #### Targets at 95% confidence
 
@@ -475,11 +430,8 @@ every automated row right, 90% needs at least 35 rows, 95% needs 73, and 99% nee
 
 When a target cannot be shown with the rows you have, its shortcut estimates how many more rows like
 these to label: "label about 114 more rows like these (if ≥ 0.55 stays near 96% accurate, automating
-60%)". It assumes a threshold keeps its share and accuracy on new rows, and takes that accuracy as
-(right + 1) / (automated + 2), so nine automated rows that are all right count as about 91%. It names
-the threshold that needs the fewest rows. An accuracy at or below the target can never show it, and
-then the shortcut gives the automated rows the target needs instead. Treat the number as an order of
-magnitude for planning labeling: the new rows decide.
+60%)". It assumes a threshold keeps its share and accuracy on new rows. Treat the number as an order
+of magnitude for planning labeling: the new rows decide.
 
 The interval treats your labeled rows as a random sample of the items the gate will see. A threshold
 chosen from the same rows still favors those rows, so confirm it on rows you did not tune on.
@@ -496,10 +448,9 @@ or above the cut joins a row's set:
 - a row where no option reaches the cut goes to review with every option.
 
 Choose how often a set must hold the right answer: 80%, 90%, 95%, or 99%. The cut comes from split
-conformal prediction: each labeled row scores 1 minus the probability Jev gave its label, and with n
-rows and a 90% target the cut is 1 minus the ⌈(n + 1) × 0.9⌉-th smallest score. On new rows drawn
-like the labeled ones, a set then holds the right answer at least 90% of the time on average, whether
-or not the probabilities are calibrated. The four targets need at least 4, 9, 19, or 99 labeled rows.
+conformal prediction, so on new rows drawn like the labeled ones a set holds the right answer at least
+that often on average, whether or not the probabilities are calibrated. The four targets need at
+least 4, 9, 19, or 99 labeled rows.
 
 The promise is about rows on average:
 
@@ -516,11 +467,9 @@ their short lists, and gives the Python that builds a set. A Noul's set is one a
 threshold on P(yes), and a Box has none. Test rows are left out and no model calls are made.
 
 To use a cut outside the lab, attach it to Policy from **Answer sets**, once per question. Policy's
-exported module and **Save as a check** include the cuts and their coverage targets, never answers.
-Changing the Bulk run, rows, labels, or questions clears attached cuts, and a model upgrade drops
-them, so refit before exporting shortlists. Cuts only suggest review choices: Policy's thresholds and
-rules still decide what is automated, even for a one-answer set, and coverage is no promise of
-accuracy on the automated or reviewed rows alone.
+exported module and **Save as a check** include the cuts. Changing the Bulk run, rows, labels, or
+questions clears attached cuts, and a model upgrade drops them. Cuts only suggest review choices:
+Policy's thresholds and rules still decide what is automated, even for a one-answer set.
 
 `POST /api/workbench/answersets` takes `rows` for one question (`index`, `answer`, `label`, an
 optional `key` naming the row's input for the folds, and `row`, its full input, which takes
@@ -552,21 +501,15 @@ without a write or model call; **Save rows and labels** creates the copy. Checks
 with the original. To copy held-out rows with their evaluation history, use **Download ZIP** and
 import under a new name.
 
-If another tab changes the dataset or its check, Workbench blocks a stale check save, replacement,
-removal or dataset deletion. Your edits stay in the tab. Select **Load** beside the dataset to review
-the new version. When the rows and questions still match your run, you can retry with your applied
-rules and edited slice targets. **Load** combines independent slice edits. If both tabs changed the
-same setting, you can review both values and keep your edit or cancel the load. If the combined
-list exceeds 20 targets, you can cancel or load them all and choose which to remove before saving.
-If the rows or questions changed, run Bulk again before saving a check.
+If another tab changed the dataset or its check, Workbench blocks a stale save or deletion and keeps
+your edits. Select **Load** beside the dataset to review the new version; it combines independent
+slice-target edits and asks when both tabs changed the same one. If the rows or questions changed, run
+Bulk again before saving a check.
 
-The catalog has text search, filters for checks, labeling, saved questions, held-out splits, and
-guidelines, and sorting. **Filter by counts** adds row and per-question count bounds; a blank bound is
-off and zero is a bound. **Clear dataset filters** restores the full list. The summary totals rows,
-rows with any label, held-out rows, and checks in the visible list; use [dataset
-health](#check-dataset-health) for completeness and validity. Filters keep open queues and edits.
+The catalog has text search, filters, and sorting. **Filter by counts** adds row and per-question count
+bounds; a blank bound is off and zero is a bound. **Clear dataset filters** restores the full list.
 **Download shown catalog CSV** exports the visible list's IDs, names, counts, check presence, and
-timestamps, with formulas escaped, and never inputs, labels, notes, answers, or check settings.
+timestamps, never inputs, labels, notes, answers, or check settings.
 
 A dataset holds up to 200 rows, the most one Bulk run takes, and up to 2,000,000 characters as
 JSON. Rows can contain text, objects, arrays, numbers or booleans. Store labels under `_expect` on an object
@@ -601,36 +544,22 @@ synthetic dataset as a fixture, review its rows and add it with `git add -f`.
 | `POST /api/workbench/datasets/load` | `id` | `dataset`: the saved file, and `summary` from the same revision |
 | `POST /api/workbench/datasets/delete` | `id`, optional `expected_revision` from the catalog | `deleted`: whether a file was removed |
 
-Workbench sends the summary's `revision` as `expected_revision` when deleting a dataset, changing
-its check or creating, scoring or removing a test split. Saving guidelines sends the revision the
-editor loaded them from, and saving settled labels sends the revision **Compare** read. A mismatch
-returns HTTP 400 with `reason` `dataset_changed` without writing. API clients that omit this field
-skip the guard.
+Writes that take an `expected_revision` refuse with HTTP 400 and `reason` `dataset_changed` when the
+file changed since that revision. API clients that omit it skip the guard.
 
 #### Undo a dataset change: history
 
-Every write that replaces or deletes `data/workbench/datasets/<id>.json`, from saving over it to
-adding labels, changing its check or test split, importing a bundle, restoring, or deleting it, first
-copies the file byte for byte to `data/workbench/datasets/.history/<id>/<UTC timestamp>-<short hash>.json`.
-Unchanged writes and repeats of the newest revision keep nothing, and the newest 20 revisions are
-kept. A revision holds inputs, human labels and configuration, never answers or measured results.
-Revisions are local undo state: `.gitignore` excludes the folder, they never appear in the dataset
-list or in bundles, and deleting the folder drops them.
+Every write that replaces or deletes a dataset first copies the file to
+`data/workbench/datasets/.history/<id>/`, keeping the newest 20 revisions. A revision holds inputs,
+human labels and configuration, never answers or measured results. Revisions are local undo state:
+`.gitignore` excludes the folder, and they never appear in the dataset list or in bundles.
 
-**History**, beside the loaded dataset, lists its revisions, newest first, with row, labeled-row,
-held-out-row and question counts and whether each holds a check, never label values. **Hide revisions
-identical to the current file** narrows the list. **Preview restore** validates the revision as a
-save would and shows a replacement preview's summary, with label changes as counts, without writing
-or calling the model. **Restore this revision** writes it after you confirm; if the file changed after
-the preview, preview again. The editor then reloads the dataset, asking first about unsaved rows.
-
-A restore brings back the revision's rows, labels, questions, rules, and its own check and guidelines
-where they still fit, reporting any it drops. Looks recorded after the revision are recovered from
-readable files, with a warning when the scoring history cannot be verified. The replaced file becomes
-a revision, so a restore can be undone. **Recover deleted or damaged datasets**, under the dataset
-list, searches kept histories by name or ID and restores one when the file is missing or invalid,
-copying a damaged file into history first. The [revision rules](workbench-invariants.md#dataset-bundles-and-revisions)
-have the details.
+**History**, beside the loaded dataset, lists its revisions, newest first, with their counts, never
+label values. **Hide revisions identical to the current file** narrows the list. **Preview restore**
+shows what would change, as counts, without writing. **Restore this revision** writes it after you
+confirm, bringing back the revision's rows, labels, questions, rules, check and guidelines where they
+still fit. The replaced file becomes a revision, so a restore can be undone. **Recover deleted or
+damaged datasets**, under the dataset list, restores a dataset whose file is missing or invalid.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -648,14 +577,11 @@ and credentials. The rows, labels, notes, and pictures are your data, so review 
 
 In another checkout, **Import dataset bundle** on the Bulk tab validates a ZIP and previews it without
 writing. **Preview dataset contents** shows the rows and configuration, with held-out label values
-hidden. Choose a name and select **Import bundle**. Replacing an existing dataset, with its check and
-test history, needs explicit confirmation, and a destination that changed since the preview needs a
-new one. Import keeps unsaved editor rows; **Load** the dataset and run it to get answers.
+hidden. Choose a name and select **Import bundle**. Replacing an existing dataset needs explicit
+confirmation. **Load** the dataset and run it to get answers.
 
-Bundles hold a versioned `dataset.json` manifest and the pictures under `images/`, up to 8 MiB
-compressed and expanded. Import validates names, sizes, image bytes, and configuration without
-extracting archive paths, and bundled samples become uploads named by their content hash, leaving the
-built-in samples unchanged. No model calls are made.
+Bundles hold a `dataset.json` manifest and the pictures under `images/`, up to 8 MiB compressed and
+expanded. No model calls are made.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -673,18 +599,14 @@ measure. **Guidelines**, beside a saved dataset, takes for each saved question:
 - up to 10 *examples* (Choice, Noul, and Score only): a short, made-up input, its label, and
   optionally why. A Box question takes a note only.
 
-**Save guidelines** changes only the guidelines. If the dataset changed after the editor loaded them,
-for example in another tab, the save is refused and your draft stays. **Load guidelines** then keeps
-the draft when the saved guidelines and questions are unchanged, and otherwise asks before replacing it
-with the saved ones. Each guideline then appears, collapsed as **How to label …**,
-beside that question's label controls in **Label before running** (for the loaded dataset), the
-**Review queue**, **Label agreement**, and **Label new traffic**. On a blind row (an audit row or any
-Label agreement row) an example whose input matches the row is hidden, so it cannot reveal the saved
-label. Write generic examples rather than copies of the rows.
+**Save guidelines** changes only the guidelines; if the dataset changed in another tab, the save is
+refused and your draft stays. Each guideline appears, collapsed as **How to label …**, beside that
+question's label controls in **Label before running**, the **Review queue**, **Label agreement**, and
+**Label new traffic**. On a blind row an example whose input matches the row is hidden, so write
+generic examples rather than copies of the rows.
 
-Guidelines are for people only. No model request reads them, and they are not gate configuration, so
-exported gates and their provenance ignore them. Labeling CSVs leave them out. They are saved under
-`guidelines`, keyed by question ID, with example labels written as in `_expect`:
+Guidelines are for people only: no model request, exported gate, or labeling CSV includes them. They
+are saved under `guidelines`, keyed by question ID, with example labels written as in `_expect`:
 
 ```json
 "guidelines": {
@@ -698,8 +620,7 @@ exported gates and their provenance ignore them. Labeling CSVs leave them out. T
 ```
 
 Saving with the same questions keeps the guidelines; one for a removed question or option is dropped,
-and the save names the question but not the label. Replacement previews name changed questions only.
-Guidelines travel in [dataset bundles](#share-a-dataset-with-its-pictures) and survive check changes.
+and the save names the question. Guidelines travel in [dataset bundles](#share-a-dataset-with-its-pictures).
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -713,18 +634,15 @@ Every accuracy, threshold, and tuned gate rests on the labels, and people make l
 next. It reuses the Bulk answers and makes no model calls.
 
 **Check labels** lists every labeled Choice, Noul, and Score answer that disagrees with its label,
-ordered by the probability the model gave the label, lowest first, then by the answer's signal,
-highest first. Disagreements where the label got 10% or less are marked **check first**: either the
-label is wrong or the question reads differently to the model than to the person labeling. One wrong
-label on a confident answer counts against accuracy at every threshold, so a few can rule out a
-threshold that would otherwise reach its target. Change a label in the list to fix it, and Calibrate
-and Policy update with it. **Label is right** hides a disagreement for this Bulk run until its label
-changes. Invalid labels are counted and skipped, as in Calibrate.
+ordered by the probability the model gave the label, lowest first. Disagreements where the label got
+10% or less are marked **check first**: either the label is wrong or the question reads differently to
+the model than to the person labeling. One wrong label on a confident answer counts against accuracy
+at every threshold. Change a label in the list to fix it, and Calibrate and Policy update with it.
+**Label is right** hides a disagreement for this Bulk run until its label changes.
 
 **Label next** ranks rows that answered Calibrate's question without a label for it, nearest
-Calibrate's threshold first, ties to the lower signal. Rows just above the threshold are automated now
-and rows just below it would be automated if it dropped, so their labels decide whether the threshold
-can move. Moving the slider re-ranks the list, and each label joins Calibrate's scored rows.
+Calibrate's threshold first, since their labels decide whether the threshold can move. Moving the
+slider re-ranks the list.
 
 `POST /api/workbench/review` takes Policy's rows, `question` (without it, `next` is empty),
 `threshold` (default `0.5`), and `signal`. It returns `suspects` (each with `question`, `label`,
@@ -741,36 +659,25 @@ as on the model. **Label agreement**, beside a saved dataset with labels and que
 1. Pick how many labeled rows to sample, up to 200, and **Draw sample**. Rows are drawn at random, and
    a row saved twice is drawn once.
 2. Have someone who did not write the saved labels label the sample in the page or in the CSV from
-   **Download CSV**. The saved labels stay hidden, and each row asks only the questions its saved
-   labels cover. If the dataset is loaded in the rows box its labels show there, so label from the
-   sample's list.
+   **Download CSV**. The saved labels stay hidden. If the dataset is loaded in the rows box its labels
+   show there, so label from the sample's list.
 3. **Compare** the labels given in the page, or **Compare a filled-in CSV**.
 4. Settle each difference: keep the saved label, take the second, choose another, or leave the row
-   unlabeled for that question. **Save settled labels** writes only the labels that change. If the
-   dataset changed after **Compare**, for example in another tab, the save is refused and your
-   choices wait for the next **Compare**, which shows the current saved labels.
+   unlabeled for that question. **Save settled labels** writes only the labels that change.
 
-The CSV has a `row_id` column to keep, the row's fields (or one `row` column), and an empty
-`label:<question>` column per question, with `-` where the saved labels have none. Values are read as
-Import reads them, and a value that fits no answer is listed and skipped. Send the person labeling the
-questions' instructions and option descriptions too, since those are what the model reads.
+The CSV has a `row_id` column to keep, the row's fields, and an empty `label:<question>` column per
+question, with `-` where the saved labels have none. Values are read as Import reads them. Send the
+person labeling the questions' instructions and option descriptions too.
 
-The report shows **labels that agree** and **rows that agree on every question**, the second with a 95%
-interval; for each Choice, Noul, and Score question the rows both labeled, how many agree with a 95%
-interval, **Cohen's kappa**, and the most common difference; and every row where the labels differ. Kappa is 1 when the two always
-agree, 0 when they agree only as often as chance with the same mix of labels, and below 0 when less;
-it is blank when both gave every row the same label. A question with one common answer can show high
-agreement and a low kappa, so read both. Box questions are not compared.
-
-Rows are matched by a hash of their content without labels, so a sample stays valid as the dataset
-grows, and a changed row counts as not found. A difference often means a question reads two ways, so
+The report shows **labels that agree** and **rows that agree on every question**; for each Choice,
+Noul, and Score question the rows both labeled, how many agree with a 95% interval, **Cohen's kappa**,
+and the most common difference; and every row where the labels differ. Kappa is 1 when the two always
+agree and 0 when they agree only as often as chance. A question with one common answer can show high
+agreement and a low kappa, so read both. A difference often means a question reads two ways, so
 sharpen its wording too. Agreement makes no model calls.
 
-**Download agreement session** keeps partial second labels and settlement choices (human edits and
-sample IDs, never inputs, answers, or reports). Restored against the unchanged dataset and questions,
-it brings back the original sample with saved labels hidden until **Compare** and settlements pending.
-Leaving unsaved agreement work asks first. A CSV filled in for another sample still compares, but this
-session cannot recover it, so keep that file.
+**Download agreement session** keeps partial second labels and settlement choices, never inputs,
+answers, or reports, to restore later against the unchanged dataset and questions.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -800,21 +707,16 @@ levels `>=`, `<=`, `>`, and `<`, joined with `and`. A line starting with `#` is 
 ids cannot contain spaces. A rule naming a question or answer the run does not have is refused, with
 its line.
 
-**Check rules** reads the Bulk answers in code, without model calls, and shows for each rule how many
-rows it applies to and which break it (a wrong answer or a wrong rule, worth a look even unlabeled); how
-many cannot be checked because an answer is missing; on rows labeled for its questions, how often an
-answer is wrong when the row breaks the rule and when it keeps it, with Fisher's exact test, since a
-rule worth keeping catches wrong answers more often than chance; and how many rows' labels break it,
-which points at the rule. An edit applies once it is checked: until then the panel says the rules were
-edited since the last check.
+**Check rules** reads the Bulk answers in code, without model calls, and shows for each rule which rows
+break it (a wrong answer or a wrong rule); on labeled rows, how often an answer is wrong when the row
+breaks the rule and when it keeps it, with Fisher's exact test; and how many rows' labels break it,
+which points at the rule. An edit applies once it is checked.
 
 With **Policy sends rows that break a rule to review** checked (the default), Policy holds a row that
-breaks a rule, or cannot be checked against one, whatever its confidence. Such rows still count as
-labeled rows, so automation drops while accuracy can rise. Tune, the costs, the check on unseen rows,
-**Save as a check**, and **Export as a module** use the same rules, and a saved check applies them on
-every run. The exported `decide(state)` returns the rules a row breaks under `rules` and routes it to
-review. Calibrate measures one question alone and ignores rules. Rules are saved with a dataset,
-comments included.
+breaks a rule, or cannot be checked against one, whatever its confidence, so automation drops while
+accuracy can rise. Tune, the costs, saved checks, and exported gates use the same rules; the exported
+`decide(state)` lists the rules a row breaks under `rules`. Calibrate ignores rules. Rules are saved
+with a dataset.
 
 ### Gate several questions at once
 
@@ -826,18 +728,14 @@ that combined gate over the same Bulk answers, without model calls.
 Check the questions your code acts on, up to ten, and set a threshold for each. All gates read the same
 signal, confidence or top probability. A row is automated when every gated answer clears its
 threshold, and counts as right only when every gated answer matches its label; only rows labeled for
-every gated question are scored. The panel shows the share automated, their accuracy with a 95%
-interval, and how many are automated but wrong; the accuracy with no gate; for each question its own
-accuracy, the rows its gate sends to review, the rows only its gate holds, and the automated rows it
-gets wrong; the wrong automated rows with each wrong answer, label, and signal; and a Python
-`held_by(result)` function that returns the unsure gated questions, empty when the result can be acted on.
+every gated question are scored. The panel shows the share automated and their accuracy with a 95%
+interval, each question's accuracy and the rows its gate holds, the wrong automated rows, and a Python
+`held_by(result)` function that returns the unsure gated questions.
 
 **Tune** searches for thresholds that automate the most scored rows at 90%, 95%, or 99% accuracy,
-measured or [at 95% confidence](#targets-at-95-confidence). It raises whichever threshold drops the
-largest share of wrong rows per row dropped, lowers each as far as the target allows, then re-chooses
-thresholds two at a time while that automates more. With one or two gated questions it finds the best
-thresholds on 0.01 steps; with more, it is a search, not a guarantee. Tuned thresholds fit the rows
-they were tuned on, so confirm them on more labeled rows.
+measured or [at 95% confidence](#targets-at-95-confidence). With one or two gated questions it finds
+the best thresholds on 0.01 steps; with more, it is a search, not a guarantee. Tuned thresholds fit the
+rows they were tuned on, so confirm them on more labeled rows.
 
 #### Do the gates earn their place?
 
@@ -851,14 +749,11 @@ accuracy, 90%, 95%, or 99%, with Policy's signal, bound, and rules, and shows fo
 | Dropped from the gate | The question is neither gated nor scored, as if your code stopped using its answer. Rows that lacked only its label are scored now | How much automation that answer costs. It is not a reason to drop an answer your code needs |
 
 A last list names the request's questions that no gate or rule reads, with each one's share of the
-question text in characters of JSON; if your code ignores their answers too, a request without them is
-shorter. Box questions are never gated, so they appear there too. **Compare without these** puts the
-full request in Compare as variant A and the request without the questions you check as variant B,
-so a live run shows whether the other answers change, since every question shares one call.
+question text. **Compare without these** puts the full request in Compare as variant A and the request
+without the questions you check as variant B, so a live run shows whether the other answers change.
 
-Each variant is tuned on the baseline's rows, so its numbers fit those rows: confirm a smaller gate
-with [Check on unseen rows](#check-on-unseen-rows) and a smaller request with Compare. The check makes
-no model calls, and with ten gated questions it runs 21 searches, so it waits for the button.
+Each variant is tuned on the baseline's rows: confirm a smaller gate with [Check on unseen
+rows](#check-on-unseen-rows) and a smaller request with Compare. The check makes no model calls.
 
 `POST /api/workbench/policy/prune` takes Policy's `rows`, `questions` (the gated ids), `signal`, `bound`,
 `target` (0.9, 0.95, or 0.99; default 0.95), optional `rules`, and optional `request`, the question set
@@ -876,20 +771,18 @@ Policy report without a model call.
 
 An overall accuracy can hide a part of the data where the answers are much worse: one channel,
 language, or product line. **By slice**, in Calibrate and in Policy, groups the scored rows by one
-input field and shows for each value its labeled rows and their accuracy, the rows the gate automates
-and their accuracy, and the automated rows that are wrong, each accuracy with a 95% interval, plus a
-row for all slices together. It makes no model calls.
+input field and shows for each value the accuracy of its labeled rows and of the rows the gate
+automates, each with a 95% interval. It makes no model calls.
 
 A slice is marked when it is right less often than the other slices together by more than chance
 explains (one-sided Fisher exact test, p < 0.05). **Worse than the rest** means both its automated rows
-and all its rows are worse; otherwise the mark says which. Small slices rarely reach the mark, so an
-unmarked slice is only not shown to be worse, and a slice that is no worse is still marked about one
-time in twenty: label more rows of a marked slice before acting on it.
+and all its rows are worse; otherwise the mark says which. Small slices rarely reach the mark, and a
+slice that is no worse is still marked about one time in twenty: label more rows of a marked slice
+before acting on it.
 
 Slicing needs JSON rows with a field of 2 to 20 values, such as `"channel": "email"`, or a column the
-model reads after [Import CSV](#import-a-csv); text rows and the sample tickets have none. Rows without
-the field form the `(none)` slice, and values compare as text, so `1` and `"1"` are one slice.
-Calibrate and Policy share the chosen field.
+model reads after [Import CSV](#import-a-csv). Rows without the field form the `(none)` slice, and
+values compare as text, so `1` and `"1"` are one slice.
 
 `POST /api/workbench/slices` takes `rows` (each scored row's input as `row`, with booleans `correct` and
 `automated`) and an optional `field`; without a usable one it takes the first field that works. It
@@ -911,18 +804,13 @@ mistake: 90% at $2 and $20.
 
 Some mistakes cost more than others: refunding a billing ticket routed to shipping may cost more than
 the reverse. Under **Price specific mistakes**, select **Add a priced mistake**, then choose a question,
-label, wrong answer, and price.
-Other wrong answers cost the default, and a Policy row with several wrong answers costs its most
-expensive one.
+label, wrong answer, and price. Other wrong answers cost the default.
 
 Calibrate adds the cost per 1,000 rows at the slider's threshold, beside reviewing and automating every
 row, with a chart and table of cost against threshold and a **Lowest cost** shortcut. Policy adds the
-cost of its thresholds and a **Lowest cost** shortcut that sets every gate at once. The search
-maximizes reviews saved minus mistakes made on 0.01 steps, re-choosing one or two thresholds at a time;
-for one or two gated questions it finds the cheapest, and with more it is a search. Ties go to
-automating more rows, then lower thresholds. When every threshold costs more than reviewing every row,
-the shortcut says so. One mistake moves a cost measured on a few dozen rows a lot, so check it on
-unseen rows.
+cost of its thresholds and a **Lowest cost** shortcut that sets every gate at once, searched as Tune
+searches. When every threshold costs more than reviewing every row, the shortcut says so. One mistake
+moves a cost measured on a few dozen rows a lot, so check it on unseen rows.
 
 `POST /api/workbench/cost` takes Policy's rows, `questions`, `signal`, `costs`, optional `gates` (a
 threshold per question), and `tune` (default `true`). `costs` is `{"review": 2, "error": 20,
@@ -941,24 +829,19 @@ cross-validation and no model calls:
 
 1. Identical inputs stay in the same fold, and row counts are balanced across five parts.
 2. For each part, thresholds are tuned for each target on the other four alone, as the shortcuts or
-   Tune would choose them, on the selected signal and target basis.
+   Tune would choose them.
 3. Those thresholds route the held-out part, so every labeled row is routed once, by thresholds that
    never saw it.
 
 For each target, the table shows the thresholds tuned on every labeled row with their share automated
 and accuracy; the pooled accuracy on unseen rows with a 95% interval and share automated, marked
-**Below target** when it falls short; the change between the two; and the range of thresholds the
-folds chose, with how many folds could not reach the target. A large drop, or thresholds that swing
-between folds, means the thresholds fit these rows more than the question: label more rows or choose
-a lower target. With targets [at 95% confidence](#targets-at-95-confidence), each fold has fewer rows
-to show a target with, so one the full set barely reaches may be out of reach in every fold.
+**Below target** when it falls short; and the range of thresholds the folds chose. A large drop, or
+thresholds that swing between folds, means the thresholds fit these rows more than the question: label
+more rows or choose a lower target.
 
-Folds group identical inputs by the [shared identity](workbench-invariants.md#held-out-evaluation) (a text
-row matches its `{"text": ...}` form; similar wording is not grouped), and the same inputs always split
-the same way. It needs ten valid labeled rows and five distinct inputs, since repeated copies cannot
-supply unseen folds. Threshold and cost tuning, answer sets, recalibration, and version moves use the
-same folds. The check runs on request and clears when the question, gates, labels, signal, or target
-basis change. Its interval treats held-out rows as independent, so read it as a guide.
+The check needs ten valid labeled rows and five distinct inputs, runs on request, and clears when the
+question, gates, labels, signal, or target basis change. Answer sets, recalibration, and version moves
+use the same folds.
 
 With valid [costs](#choose-a-threshold-by-cost), the table adds a **lowest cost** row: each fold's
 cheapest thresholds route the held-out fold, and the row shows the cost per 1,000 rows on every
@@ -977,36 +860,25 @@ to review every row), `spread`, and `parts`.
 Calibrate, Policy, the costs, Review labels, Rules, and Compare all choose something on the labeled
 rows they report on. After many rounds of rewording and retuning against the same rows, the choices
 themselves fit those rows, and no number measured on them shows it. A test split keeps some labeled
-rows out of all of it. The [held-out rules](workbench-invariants.md#held-out-evaluation) apply.
+rows out of all of it.
 
 **Hold out test rows…**, beside a saved dataset with enough labeled rows to leave at least two on each
 side, marks 20%, 25%, or a third of its labeled rows, drawn at random, as test rows. Each gets
-`"_test": true` in the dataset file, so the split is visible and survives a commit. Then:
-
-- the marker is removed before the call, so the model sees the row as it was;
-- Bulk runs test rows, but shows their answers as **hidden** and leaves them blank in the CSV;
-- Calibrate, Policy, Tune, the costs, Review labels, Rules, By slice, and the check on unseen rows
-  read only the other rows, and Compare skips test rows;
-- a saved check, **Try a new version**, and **Compare new rows** rerun only the other rows, and
-  **Compare new rows** leaves out any new row marked as a test row, so no report lists a test row's
-  answers.
+`"_test": true` in the dataset file, which the model never sees. Bulk runs test rows but shows their
+answers as **hidden**; every tuning tool, saved check, **Try a new version**, and **Compare new rows**
+leave them out.
 
 Once Policy's gate is chosen, **Score this gate on N test rows**, under Policy, measures it on the test
 rows' answers from this run: accuracy when automated with a 95% interval, the share automated, and
 each gated question's accuracy, beside the same numbers on the tuning rows. A gate usually does a
-little worse on test rows; much worse means it fits the tuning rows more than the task. The report
-never says which test rows were wrong. Load the dataset and run its saved rows unchanged first,
-since every test row needs an answer. If another tab changes the dataset, select **Load** to review
-the current split. A rejected score does not count as a look.
+little worse on test rows; much worse means it fits the tuning rows more than the task. Load the
+dataset and run its saved rows unchanged first, since every test row needs an answer.
 
-Each score is a *look*, and the dataset file records it under `"test"`: the time, gates, signal, and
-model, never answers or results. The page shows the count and asks before a second look. A gate or
-wording changed after a look was chosen partly on the test rows, so the next look is optimistic too;
-for an unbiased number, label new rows and hold them out. **Remove test split** returns the test rows
-to the rest and forgets the looks. A split is drawn once: rows added later, from the Review queue,
-Label agreement, or the rows box, are tuning rows unless you mark them `"_test": true`. Saving the
-rows box keeps the markers and the record of looks. With a few dozen labeled rows a held-out quarter
-is a handful, so the interval is wide; the split pays off as the dataset grows.
+Each score is a *look*, and the dataset file records it under `"test"`, never answers or results. The
+page asks before a second look: a gate changed after a look was chosen partly on the test rows, so for
+an unbiased number, label new rows and hold them out. **Remove test split** returns the test rows to
+the rest and forgets the looks. Rows added later are tuning rows unless you mark them `"_test": true`.
+With a few dozen labeled rows the interval is wide; the split pays off as the dataset grows.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -1027,13 +899,11 @@ and go to **Save as a check** at the end of the Policy panel. Choose two targets
   bound with [targets at 95% confidence](#targets-at-95-confidence) selected in Policy;
 - **automated, at least**: the share of labeled rows the gate must automate.
 
-They start at the highest of 90%, 95%, and 99% this run meets and at this run's automation less at
-least five points, and the panel says whether the run meets them. **Save check** stores them in the
-dataset file under `"check"` with the gated questions, thresholds, signal, and model; with one gated
-question it checks a single threshold, as Calibrate sets it. A check reruns exactly what the file
-holds, so the panel asks you to save the dataset first when the rows, labels, or questions differ. It
-holds targets, never answers or results, and re-saving the dataset keeps it while every gated question
-is still saved; otherwise it is removed and the page says why.
+The panel suggests targets this run meets and says whether it meets yours. **Save check** stores them
+in the dataset file under `"check"` with the gated questions, thresholds, signal, and model, never
+answers or results. A check reruns exactly what the file holds, so the panel asks you to save the
+dataset first when the rows, labels, or questions differ. Re-saving the dataset keeps the check while
+every gated question is still saved.
 
 ```json
 "check": {
@@ -1062,15 +932,10 @@ overall and 95% for `channel = email`.
 ]
 ```
 
-Values match the full normalized text **By slice** uses, and a missing, null, or blank field matches
-`(none)`. Labels and test markers cannot be chosen. Checks written as JSON can also match other values
-by their sorted-key JSON text, so numeric `1` and text `"1"` share a slice. **Run check** and the
-terminal report show each slice's result: one below a target fails the check, and one with no matching
-tuning rows, no usable labels, or unreadable answers makes it **Not judged**, so it cannot pass
-silently. Slices reuse the run's answers, leave out test rows, and save no results. Bundles and
-version moves keep slice targets, and upgrade proposals must meet them, though retuning still searches
-for the overall target. Exported gates route rows by thresholds and rules only, since slice targets
-judge a batch.
+Values match as in **By slice**, and a missing or blank field matches `(none)`. **Run check** and the
+terminal report show each slice's result: one below a target fails the check, and one with no usable
+rows makes it **Not judged**, so it cannot pass silently. Version moves must meet slice targets too.
+Exported gates route rows by thresholds and rules only, since slice targets judge a batch.
 
 #### Pin the model version
 
@@ -1081,17 +946,18 @@ tuned. When one version answered every row of a Bulk run that asked an alias, Po
 check and the exported gate to** that version, checked; the saved check and **Export as a module**
 then ask that version. Uncheck it to keep the alias. Either way the check records the version that answered the run as `tuned_on`.
 
-A check that asks an alias says so under the dataset and in `scripts/check.py --list`, and notes when
-the alias has moved since the gate was tuned. A run answered by another version than `tuned_on`, an
-alias's or one typed beside **Run check**, says so in its report. These notes never change whether a
+A check that asks an alias says so under the dataset and in `scripts/check.py --list`, and a run
+answered by another version than `tuned_on` says so in its report. These notes never change whether a
 check passes; to move a check, use [Try a new version](#move-a-check-to-a-new-version).
+
+#### Run a check
+
 **Run check**, under the dataset in **Datasets**, sends every saved row except [test
 rows](#hold-out-test-rows) to the model again, one call per row, and scores the answers with the
 check's gates; type a model name beside it to ask another model. The report shows **Passed** when both
-targets hold, **Failed** when one does not, and **Not judged** when some rows got no answer, a gated
-label is invalid, or no row is labeled for every gated question, since a check is measured on every
-row or not at all. It lists accuracy with its interval, the share automated, cost, median latency, and
-the automated rows with a wrong answer.
+targets hold, **Failed** when one does not, and **Not judged** when some rows got no answer or no row
+is labeled for every gated question. It lists accuracy with its interval, the share automated, cost,
+median latency, and the automated rows with a wrong answer.
 
 From a terminal, `scripts/check.py` runs the same checks:
 
@@ -1103,17 +969,12 @@ uv run --locked scripts/check.py --list              # show the checks, and any 
 uv run --locked scripts/check.py support-tickets --estimate  # calls and an upper bound on their cost; no model calls
 ```
 
-`--list` and `--estimate` make no calls and need no key; `--estimate` cannot be combined with `--out`.
-Other runs make one paid call per tuning row with the configured key and print one report per check.
-[Drift](#compare-new-rows-with-a-checks-dataset) and [version moves](#move-a-check-to-a-new-version)
-have their own options. The command exits 0 when every check passed, 1 when any failed, and 2 when a
-check could not be judged, none was found, options conflict, or the report could not be written (the
-summary still prints); option and report-path errors exit before any model call. `--out
-report.json` writes the reports, which include rows and answers, so review the file before sharing it,
-and choose a path outside `data/workbench/datasets/` and its `.history` directory. Saved checks live
-in their datasets under the gitignored `data/workbench/datasets/`. Jev Lab's own CI runs only offline
-tests with stubbed responses; maintainers run live checks on Boat with synthetic or approved datasets
-(see [the live-run instructions](../AGENTS.md#cloud-sandboxes-boat)).
+`--list` and `--estimate` make no calls and need no key. Other runs make one paid call per tuning row
+and print one report per check. [Drift](#compare-new-rows-with-a-checks-dataset) and [version
+moves](#move-a-check-to-a-new-version) have their own options. The command exits 0 when every check
+passed, 1 when any failed, and 2 when a check could not be judged, none was found, options conflict,
+or the report could not be written. `--out report.json` writes the reports, which include rows and
+answers, so review the file before sharing it and keep it outside `data/workbench/datasets/`.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -1214,22 +1075,16 @@ jobs:
 
 The budget is set at job scope so the estimate and the paid step judge the same $0.50. The key is set
 only on the paid step, which runs only on schedules and pushes to the protected `main` branch, never
-on `pull_request` events: checked-out pull request code, even from the same repository, could change
-`scripts/check.py` and read the key. The `--estimate` step needs no key and runs everywhere. The
-example pins actions by commit SHA, as Jev Lab's own workflows do, and `--format github` prints
-annotations without writing `check-summary.json`. On another CI system, run `--estimate`, then
-`uv run --locked scripts/check.py refund-requests --format json > check-summary.json`, inject
-`TYPESAFE_API_KEY` from its secret store for that step only, and read `check-summary.json`.
+on `pull_request` events: checked-out pull request code could change `scripts/check.py` and read the
+key. The `--estimate` step needs no key and runs everywhere. On another CI system, run `--estimate`,
+then the `--format json` command above with `TYPESAFE_API_KEY` injected for that step only.
 
 The checkout needs `data/workbench/datasets/refund-requests.json` and the locked dependencies. A fork
 or clone of Jev Lab inherits its `.gitignore`, which leaves saved datasets out, so stage only the
-approved sample with `git add -f data/workbench/datasets/refund-requests.json` and commit it. Use
-synthetic or approved rows only: the dataset file holds your inputs and labels.
+approved sample with `git add -f data/workbench/datasets/refund-requests.json` and commit it.
 
-Exit statuses: 0 when every check passed, 1 when a check missed a target, 2 when a check could not be
-judged (no key, budget or rate limit reached, rows without answers, no labeled rows) or none was found,
-and 130 when you interrupt a JSON or GitHub run. An interrupted run prints a partial summary naming the
-interrupted check, the completed checks and the IDs still waiting.
+Exit statuses are as for [`scripts/check.py`](#run-a-check), plus 130 when you interrupt a JSON or
+GitHub run, which prints a partial summary.
 
 The JSON summary has these fields:
 
@@ -1243,10 +1098,8 @@ The JSON summary has these fields:
 | `unknown_ids` | Present only with `unknown_check`: the IDs that match no saved check. |
 
 Per-check fields can be absent on an error or an interrupted run, so read them defensively. Both CI
-formats list only reported versioned model IDs and omit row inputs, labels, answers and diagnostic text
-that could quote them. Every report separates the requested model from the names the responses report
-and counts answered rows without a versioned ID. Status comes from the saved targets, and the default
-text report adds mistakes and details for local investigation.
+formats omit row inputs, labels and answers; the default text report adds mistakes and details for
+local investigation.
 [`tests/browser/route-to-production.spec.mjs`](../tests/browser/route-to-production.spec.mjs) runs this
 example against a loopback model stub and asserts the output above.
 
@@ -1270,20 +1123,16 @@ shows on both. The report shows:
 The verdict is **Can move as it is** when the saved thresholds still meet both targets on the new
 version, **Can move with new thresholds** when only the retuned ones do, **Stay on the tuned version**
 when neither does, and **Not judged** when a run stopped or left rows unanswered. A move also needs
-every candidate response to report the same versioned model ID. The report shows each side's requested
-model, the names responses reported, and rows answered without a version; when both sides report the
-same version, the comparison shows run-to-run variation.
+every candidate response to report the same versioned model ID.
 
 **Move to …, same thresholds** and **Move to …, new thresholds** appear for gates that meet the
 targets. Choosing one saves its thresholds and pins both the model and `tuned_on` to the version that
-answered. The targets, signal and rules stay the same. Answers are never saved. If the dataset or check
-changed since the comparison, Workbench keeps the newer edits and asks you to compare again. Retuning
-may automate more rows. The cross-validated numbers show how far to trust that gain.
+answered; targets, signal and rules stay the same. If the dataset or check changed since the
+comparison, Workbench asks you to compare again.
 
 `scripts/check.py --upgrade-to jev-1.15.0` runs the same comparison for every check, or the ids you
 name, prints each verdict, and never changes a check. It exits 0 when every check can move, 1 when any
-should stay, and 2 when one could not be judged. `--model` cannot be combined with `--upgrade-to`, even
-with `--estimate`. `--out` writes the reports, which include rows.
+should stay, and 2 when one could not be judged.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -1309,46 +1158,32 @@ Nothing is saved or reused from an earlier run. The report shows:
 - Each question's median confidence, or top probability if the check reads that, with a Mann-Whitney U
   test. A question less sure on new rows is often the first sign of inputs it was not written for.
 - **estimated, new rows**: each new automated row borrows the accuracy of labeled, automated dataset
-  rows with the same gated answers in the same confidence band (below 0.90, 0.90 to 0.99, 0.99 and up)
-  when at least five share both, else with the same answers when five do, else of all of them. The 95%
-  interval resamples the new rows and draws each borrowed accuracy from its Beta posterior, so 40 of 40
-  right reads as about 94% to 100%. It is compared with the accuracy target, using the lower bound for
-  [targets at 95% confidence](#targets-at-95-confidence).
+  rows with the same gated answers and confidence band, with a 95% interval, compared with the
+  accuracy target.
 - **Worth labeling**: new automated rows whose gated answers fewer than five labeled rows share, so
   their estimate leans on unlike rows.
 - **check on the dataset**: whether the gate still meets its targets on the dataset run.
 
-P-values are adjusted for the number of tests with Holm's method, and a test counts as a shift below
-0.05. The report says **Shifted** when any test does or the new rows miss a target, **Looks like the
-dataset** otherwise, and **Not compared** when rows got no answer, and it notes when different versions
-answered the two runs. A shift says the rows differ, not that the gate is wrong on them; the estimate
-assumes rows with the same answers and confidence are as often right in both sets, which a new kind of
-input can break. "Looks like the dataset" is no proof either, since a small set may hide a change.
-Label a sample of the new rows before you rely on the gate for them.
+P-values are adjusted with Holm's method. The report says **Shifted** when any test falls below 0.05
+or the new rows miss a target, **Looks like the dataset** otherwise, and **Not compared** when rows got
+no answer. A shift says the rows differ, not that the gate is wrong on them, and "Looks like the
+dataset" is no proof either, since a small set may hide a change. Label a sample of the new rows
+before you rely on the gate for them.
 
-**Label new traffic** opens a queue of the weak-support rows from that comparison, each with its full
-input and any picture. Labels start blank, never prefilled from answers or shortlists. A row is ready
-once every gated question has a label; other questions are optional, and Box coordinates stay a Bulk
-task. **Add N labeled rows** (the button names the dataset) saves the inputs and your labels, never
-answers, skipping rows the dataset already has (test rows included) and repeated inputs, and keeping
-the check and test history. It adds
-as many ready rows as fit under the 200-row limit and leaves the rest queued. Text rows are stored as
-`{"text": "…", "_expect": {...}}`, and JSON-array rows are skipped, since labels would change their
-shape. Saving makes no model call; **Rerun check** asks the model about the larger dataset.
+**Label new traffic** opens a queue of the weak-support rows from that comparison, with labels blank.
+A row is ready once every gated question has a label. **Add N labeled rows** (the button names the
+dataset) saves the inputs and your labels, never answers, skipping rows the dataset already has, up to
+the 200-row limit. JSON-array rows are skipped, since labels would change their shape. Saving makes no
+model call; **Rerun check** asks the model about the larger dataset.
 
-These rows were picked to fill gaps, so their labels are no random audit and the queue reports no
-traffic accuracy; use the [Review queue's random audit](#label-the-rows-a-gate-routed) for that. Test
-rows stay out of the comparison and the queue, even when pasted without their `_test` marker. Download
-unfinished traffic labels to keep the queue across reloads, and restore the file from **Compare new
-rows** on the same unchanged check, without a paid comparison. The file holds inputs, picture names and
-your labels, never answers, shortlists, or drift results, and restoring changes only the queue. Adding
-rows changes the saved snapshot, so download first if you need a recovery copy. Leaving or replacing
-a queue with unsaved labels asks first.
+These rows were picked to fill gaps, so their labels are no random audit; use the [Review queue's
+random audit](#label-the-rows-a-gate-routed) to measure traffic accuracy. To keep the queue across
+reloads, download unfinished traffic labels and restore the file from **Compare new rows** on the same
+unchanged check, without a paid comparison.
 
 From a terminal, `uv run --locked scripts/check.py support-tickets --drift new.jsonl` prints the same
 report and exits 0 when the new rows look like the dataset and its check passes, 1 when they shifted or
-the check fails, and 2 when the runs could not be compared. `--model` and `--out` work as for checks,
-and the report names the requested and reported models and counts rows without a reported version.
+the check fails, and 2 when the runs could not be compared.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -1358,9 +1193,7 @@ and the report names the requested and reported models and counts rows without a
 | `POST /api/workbench/checks/drift/session/import` | `id`, `session` (the downloaded draft) | Reconstructed `labeling` queue and preview `counts`; no model calls or writes |
 
 The drift response also has `labeling`: the eligible `items`, labelable `questions`, `gates`, `room`,
-`session_context`, and `counts` of queued, existing, repeated, and unsupported inputs, apart from the
-short `thin` list. The append endpoint checks labels against the saved questions and rejects a stale
-question snapshot, a held-out input, or more rows than fit, without saving part of the request.
+`session_context`, and `counts`.
 
 ### Export a gate as code
 
@@ -1384,26 +1217,23 @@ decision = decide({"text": "I was charged twice. Please fix this today."})
 - With attached answer sets, `candidates` lists likely labels per question, most probable first, typed
   like `answers`. When no option reaches the cut, or probabilities are missing, it lists every option.
 
-It reads each signal as Calibrate and Policy do: a Noul's confidence is |2p − 1|, and a signal equal to
-its threshold clears it. A gated question with no answer is held, so an incomplete result goes to
-review. Pass your own client as the second argument to reuse it across calls.
+It reads each signal as Calibrate and Policy do, and a gated question with no answer is held. Pass
+your own client as the second argument to reuse it across calls.
 
 The Python file (`gate.py`) needs `typesafe-sdk` on Python 3.10+; the JavaScript file (`gate.mjs`)
 needs `@typesafe-ai/sdk` on Node 22+, and its `decide` returns a promise. Both read `TYPESAFE_API_KEY`.
-Run either as a script to route rows the way Bulk reads them, one per line: a JSON object is sent
-without its `_expect` labels and `_test` marker, and other text becomes `{"text": line}`. Each decision
-prints as a line of JSON with its row under `row`, so the [review queue](#label-the-rows-a-gate-routed)
-can add it to a dataset once it is labeled:
+Run either as a script to route rows the way Bulk reads them, one per line, without their labels. Each
+decision prints as a line of JSON with its row under `row`, for the
+[review queue](#label-the-rows-a-gate-routed):
 
 ```sh
 python gate.py < rows.jsonl > decisions.jsonl
 node gate.mjs < rows.jsonl > decisions.jsonl
 ```
 
-A file exported from a check names the dataset and targets its thresholds came from; one exported from
-Policy says they came from one Bulk run. Thresholds fit the rows they were tuned on, so [check them on
-unseen rows](#check-on-unseen-rows) and on your own traffic before you rely on them. Exporting makes no
-model call, and `tests/test_gate.py` checks that both files route rows exactly as Policy does.
+A file exported from a check names the dataset and targets its thresholds came from. Thresholds fit
+the rows they were tuned on, so [check them on unseen rows](#check-on-unseen-rows) and on your own
+traffic before you rely on them. Exporting makes no model call.
 
 #### Pictures in exported gates
 
@@ -1422,14 +1252,11 @@ decision = decide({"_image": "torn-bag"}, client, image_dir="photos")
 const decision = await decide({ _image: "torn-bag" }, client, "photos");
 ```
 
-The gate replaces `_image` with `photo` naming the image asset, as Bulk does, and sends the image
-opt-in header. A row cannot also define `photo`. Invalid names, missing files, and Box questions
+The gate replaces `_image` with `photo`, as Bulk does. Invalid names, missing files, and Box questions
 without a picture fail before any request, and only sample names and saved picture filenames are
-accepted, never an arbitrary path. Box answers, which need Jev 1.14 or later, appear under `answers`
-as `{"left": 0.1, "top": 0.2, "right": 0.5, "bottom": 0.6}` or `null`. They are output only: Choice,
-Noul, and Score thresholds and rules still decide the route. The printed decision keeps the original
-`_image` row, so Review can show the picture; label Box coordinates in Bulk, and keep uploaded
-pictures in `data/workbench/images/` to review them.
+accepted, never an arbitrary path. Box answers appear under `answers` as `{"left": 0.1, "top": 0.2,
+"right": 0.5, "bottom": 0.6}` or `null`; they never decide the route. The printed decision keeps the
+original `_image` row, so Review can show the picture.
 
 `POST /api/workbench/gate/export` takes `questions`, `gates`, `signal` (default `confidence`), and
 `model` (default: the current model), or `dataset`, the ID of a dataset whose check to export, plus
@@ -1464,42 +1291,30 @@ model's answers as your labels. A decision's `candidates` show as a shortlist be
 though every answer stays selectable, a shortlist never fills a held question, and audit rows hide it.
 
 The audit sample is drawn at random from the automated rows, so it stands for all of them. When
-audited rows are added, the queue reports how many the gate got right (every gated answer matches its
-label), with a 95% interval, against the check's accuracy target. Complete the whole sample first; a
-few audited rows give a wide interval. **Audit by slice** splits the completed audits by an input field
-with 2–20 values, with accuracy and an interval per value; these are not coverage or slice-target
-results, since every audited row was automated. Nothing from an audit is saved.
+audited rows are added, the queue reports how many the gate got right, with a 95% interval, against
+the check's accuracy target. Complete the whole sample first; a few audited rows give a wide interval.
+**Audit by slice** splits the completed audits by an input field. Nothing from an audit is saved.
 
-New Python and JavaScript gates add `provenance` to each decision, a fingerprint of the questions (with
-Choice option order), requested model, thresholds, signal, rules, and answer-set cuts. Review skips
-lines that do not match the check, saying why, and checks again before saving; if the check changed,
-export and route again. Provenance identifies configuration, not file authenticity or the version an
-alias resolved to. Older files without it are **unverified**: their review rows start blank without
-shortlists, and their automated rows cannot be audited until routed again by the current gate. A mixed
-file audits only matching decisions. Provenance is never saved to the dataset.
+Exported gates add `provenance` to each decision, a fingerprint of the gate's configuration. Review
+skips lines that do not match the check, saying why; if the check changed, export and route again.
+Older files without it are **unverified**: their review rows start blank, and their automated rows
+cannot be audited until routed again by the current gate.
 
 **Queue rows** shows **Review only** or **Audit only** rows, **Labeling status** shows **Incomplete** or
 **Ready** rows, and an input field and value narrow the queue to a slice. **Next incomplete row**, or
-Ctrl/⌘+Enter in the queue (with Shift to go back), moves between unfinished rows without saving.
-Filters change only what is shown; labels and audit membership stay, and CSV handoff and **Add** use
-the whole queue. Per-question progress never reveals hidden audit answers.
+Ctrl/⌘+Enter in the queue (with Shift to go back), moves between unfinished rows. Filters change only
+what is shown.
 
 **Download labeling CSV** exports the queue's inputs with a blank `label:<question>` column per Choice,
-Noul, and Score question and no answers, shortlists, or decision metadata; share the question
-definitions and named pictures with it. **Import labeling CSV** previews the labels: keep `row_id` and
-`input` unchanged, reorder or omit rows freely, and blank a cell to clear it. Unknown, repeated, or
-changed rows, stale gate settings, and invalid labels are rejected. **Apply imported labels** fills the
-queue without resampling the audit. **Download Review session** saves unfinished labels and the audit
-sample, never answers or shortlists; **Restore Review session**, with the same dataset, check, and
-original decisions, validates it and previews counts before replacing the queue. Restored audit rows
-stay blind. Adding rows changes the dataset and turns off session download until the decisions are
-read again, so download first. Leaving or rereading with unsaved labels asks first. Pictures travel
-separately; the [Review rules](workbench-invariants.md#gate-exports-and-review) have the details.
+Noul, and Score question and no answers; **Import labeling CSV** previews the filled-in file (keep
+`row_id` and `input` unchanged), and **Apply imported labels** fills the queue without resampling the
+audit. **Download Review session** saves unfinished labels and the audit sample, never answers;
+**Restore Review session** brings them back with the same dataset, check, and decisions. Adding rows
+changes the dataset, so download a session first.
 
 Rows sent to review are the hard ones, so a dataset grown mostly from them automates a smaller share
-than your traffic does; add audit rows too. **Add** fills the room under the 200-row limit in queue
-order and keeps the rest queued. Nothing in the queue calls the model. The answers shown come from your
-file, and the dataset keeps rows and labels only, so **Run check** asks the model again.
+than your traffic does; add audit rows too. **Add** fills the room under the 200-row limit and keeps
+the rest queued. Nothing in the queue calls the model, so **Run check** asks the model again.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -1517,12 +1332,10 @@ questions into either side, edit the JSON, or type a model name such as `jev-pre
 version such as `jev-1.14.0`; an empty model field uses the current model.
 
 Both variants answer the same rows, shared with the Bulk tab with their `_expect` labels, one call per
-row and variant, so 40 rows make 80 live calls. The report scores both only on rows both answered, and
-leaves out a label either cannot score, such as an option only one offers, so a stopped run or failed
-call cannot tilt it; it says how many rows were left out. Only question IDs both variants ask, with
-the same type, are compared. An agreement table lists, for every such question, how many rows both
-answered and how many got different answers, with a 95% interval; it needs no labels, and **Show
-rows** lists the rows that differ.
+row and variant, so 40 rows make 80 live calls. The report scores both only on rows both answered, so
+a stopped run or failed call cannot tilt it. Only question IDs both variants ask, with the same type,
+are compared. An agreement table lists, for every such question, how many rows got different answers,
+with a 95% interval; it needs no labels, and **Show rows** lists the rows that differ.
 
 For the question you pick, the report shows:
 
@@ -1540,12 +1353,9 @@ Scoring reuses the answers, so changing the question or gate makes no calls. **U
 **Use B in Build** copies that variant's questions into Build. Pin model versions when you compare
 wording, so an alias update cannot change one side.
 
-**Compare by slice** groups the paired tuning answers by an input field, with accuracy intervals,
-automation at the selected confidence basis, and exploratory paired comparisons, from the current run
-only. **Label missing disagreement inputs** opens blank label controls for disagreements that lack the
-selected question's label. Accepting replaces the Bulk rows with the original Compare inputs and
-selects variant A's questions, keeping existing labels, duplicate positions, pictures, and held-out
-rows; Apply and Save stay explicit.
+**Compare by slice** groups the paired answers by an input field, as **By slice** does. **Label missing
+disagreement inputs** opens blank label controls for disagreements that lack the selected question's
+label; accepting replaces the Bulk rows with the Compare inputs, keeping existing labels.
 
 | Endpoint | Request | Result |
 | --- | --- | --- |
@@ -1554,12 +1364,9 @@ rows; Apply and Save stay explicit.
 
 #### Retry unanswered calls
 
-After a partial run, the retry chooser lists each failed or skipped call by row, variant, and order
-for a variant that averages both orders. All are selected at first; retry the ones you choose and
-preview their spend, and the rest stay available. Keep the original rows and variant settings. If the
-earlier answers name a model version, the retry asks that version. Incompatible answers stay out of
-the report, rows answered by both variants join the paired report and slices, and spend counts every
-attempt. Retries use the current server session and budget; a server restart starts a new session.
+After a partial run, the retry chooser lists each failed or skipped call by row and variant. Retry the
+ones you choose, as in [Retry a partial run](#retry-a-partial-run): keep the original rows and variant
+settings, and the retry asks the model version that answered earlier.
 
 | Endpoint | Request | Result |
 | --- | --- | --- |
@@ -1570,19 +1377,15 @@ attempt. Retries use the current server session and budget; a server restart sta
 A model can prefer the first or last of a Choice question's options instead of reading the row, and
 Calibrate and Compare cannot see that while the options always come in one order. **Reverse A's
 options**, on variant B, makes B a copy of A with each Choice question's options reversed; Score scales
-keep their low-to-high order. Options named by whole numbers cannot be reordered, because JavaScript
-always lists them in ascending order, and the button says so.
+keep their order, and options named by whole numbers cannot be reordered.
 
-When B differs from A only in Choice option order, down to the model and question order, the agreement
-table becomes an order check and marks each reordered question: an answer that changed there changed
-because of the order. If B changes anything else it stays an agreement table, since each call asks
-every question. **same place in the list** counts changed answers that picked the same position in both
-lists, as a position-following answer would; with two options every changed answer does, so it tells
-position from option only for three or more. A sentence under the table sums up each question.
+When B differs from A only in Choice option order, the agreement table becomes an order check: an
+answer that changed there changed because of the order. **same place in the list** counts changed
+answers that picked the same position in both lists, as a position-following answer would; it tells
+position from option only for three or more options.
 
 A robust question changes few answers or none. Changed rows are often ones where two options fit about
-equally, and sharper option descriptions usually help more than a new order. With labels, accuracy and
-McNemar show whether either order is more accurate. The check costs one extra call per row.
+equally, and sharper option descriptions usually help more than a new order.
 
 #### Order averaging
 
@@ -1590,22 +1393,15 @@ To correct for order, ask both orders and combine them in code. **Average A's or
 makes B a copy of A that asks each row with the options as listed and reversed; the **Ask** menu on B
 turns this on for any question set that has a Choice question with two or more options. For each such
 Choice question, the two probability lists are averaged option by option: the top average is B's
-answer, ties go to the option listed first, and confidence is recomputed with TypeSafe's Choice
-formula. Other questions keep the answer from the call as listed. The server builds the reversed
-request, so whole-number options reverse too.
+answer, and confidence is recomputed with TypeSafe's Choice formula. Other questions keep the answer
+from the call as listed.
 
-Reversing swaps the first and last options, so a lean toward either end is split between them, but
-middle options keep their place: averaging can reduce a position effect without ruling one out. Where
-the orders disagree, the averages often split and confidence usually falls, so a threshold may send
-those rows to review, though a near tie and a confident pick can average to more confidence. The report
-adds how often each averaged question's orders disagreed, with a 95% interval, and differing rows show
-B's pick in each order.
+Middle options keep their place when reversed, so averaging can reduce a position effect without ruling
+one out. Where the orders disagree, confidence usually falls, so a threshold may send those rows to
+review. The report adds how often each averaged question's orders disagreed.
 
 B's averaged answers are scored like any other, at twice the tokens and cost per row; latency is the
-slower call, as an application sending both at once would wait. A row where one call failed has no
-answer for B and is left out of scoring, though its spend counts. With only one variant averaging, the
-agreement table is never an order or input check. `POST /api/workbench/compare` takes
-`"average_orders": true` on a variant.
+slower call. `POST /api/workbench/compare` takes `"average_orders": true` on a variant.
 
 #### Input check
 
@@ -1620,16 +1416,14 @@ every row B is sent, in code, before the call:
 | with an unrelated sentence added | One neutral sentence, such as "Sent from my phone.", is added to the end of the longest string. |
 | with JSON fields shuffled | Every object lists its fields in another order. Values and list order stay. A text row has one field, so it does not change. |
 
-Only B's calls get the rewrite, seeded by the row's position so it repeats on every run; A, the labels,
-and the rows box stay as written. Use **Copy A** first: when only the rows differ, down to every
-question and option order, the agreement table becomes an input check, leaving out rows the rewrite did
-not change, such as a text row under **with JSON fields shuffled**. Differing rows show what B was sent.
-**Reverse A's options** resets the rows and B's asking, so the checks never mix.
+Only B's calls get the rewrite, and it repeats on every run. Use **Copy A** first: when only the rows
+differ, the agreement table becomes an input check, leaving out rows the rewrite did not change, such
+as a text row under **with JSON fields shuffled**. Differing rows show what B was sent.
 
 A few changed answers are normal on close rows; run B as a plain copy of A to see that baseline. Many
 more under a rewrite mean the question leans on surface features, and clearer wording usually helps.
-Labels show whether the rewrite costs accuracy. It costs one extra call per row. `POST
-/api/workbench/compare` takes `"perturb"` on a variant: `typos`, `lowercase`, `distractor`, or `shuffle`.
+`POST /api/workbench/compare` takes `"perturb"` on a variant: `typos`, `lowercase`, `distractor`, or
+`shuffle`.
 
 #### Cascade
 
@@ -1641,10 +1435,8 @@ accuracy, rows escalated, cost per 1,000 rows (the first call on every row, the 
 ones), and mean latency (both calls added). Each call asks all of its variant's questions.
 
 The shortcuts set the lowest threshold that matches the second variant's accuracy, and the most accurate
-one; a cascade can beat both when each is right where the other is unsure. The first shortcut is off
-when the first variant alone already matches the second. A chart plots accuracy against the share
-escalated, and the Python under it asks the first variant, checks the gate, and asks the second only
-when the gate fails. Scores use labeled rows both variants answered, so confirm a cascade on more
+one; a cascade can beat both when each is right where the other is unsure. A chart plots accuracy
+against the share escalated, and the Python under it implements the cascade. Confirm a cascade on more
 labeled rows before using it.
 
 ### Export a request
@@ -1658,31 +1450,23 @@ them as `assets`, and curl sends one multipart file part per picture.
 
 ### Keep requests and inputs safe while iterating
 
-These tools use local data only: none calls the model or saves a dataset. The [Build
-editor](workbench-invariants.md#build-editor) and [dataset edit](workbench-invariants.md#dataset-health-and-edits)
-rules apply.
+These tools use local data only: none calls the model or saves a dataset.
 
 **Download Build draft** saves the unrun request (state, ordered questions, and pictures, no answers or
-API settings). **Restore Build draft** validates a draft, previews its counts, and replaces the editor
-only when you accept, asking before it discards an unsaved request. Apply Raw JSON edits before running,
-exporting, or downloading. Repeated question IDs and Choice keys, even ones differing only in
-whitespace, are rejected. Editing a request, even while it runs, marks earlier answers outdated, so
-rerun before saving them as a test.
+API settings). **Restore Build draft** previews a draft and replaces the editor only when you accept.
+Editing a request, even while it runs, marks earlier answers outdated, so rerun before saving them as
+a test.
 
-**Check Bulk inputs** builds every Bulk row's state as the paid run would and reports, by row number and
-without label values, missing backticked paths and pictures. Bulk runs it before spending and asks before
-going on with findings. Missing paths are advice you can deliberately run past; a missing picture stops
-the run before any call. Changed inputs hide the report and need a new check.
+**Check Bulk inputs** builds every Bulk row's state as the paid run would and reports missing
+backticked paths and pictures by row number. Bulk runs it before spending and asks before going on
+with findings; a missing picture stops the run before any call.
 
 **Repair dataset labels** lists invalid and conflicting Choice, Noul, and Score tuning labels with their
 inputs. Choose replacements, **Preview label repairs** for the counts, and **Apply previewed edits to
-rows** to update the rows box and clear old Bulk results. **Preview duplicate cleanup** previews removing
-all but the first copy of each identical input with identical labels; conflicting labels stay. Both skip
-every input group with a held-out copy and never show held-out values, and picture names count as part
-of the input. Missing labels belong to [pre-run labeling](#label-missing-tuning-rows-before-bulk); Box
-labels and unknown question keys need JSON editing. **Save rows and labels** stays a separate step.
-
-<a id="thirty-editor-and-catalog-improvements"></a>
+rows** to update the rows box. **Preview duplicate cleanup** previews removing all but the first copy
+of each identical input with identical labels. Both skip held-out rows. Missing labels belong to
+[pre-run labeling](#label-missing-tuning-rows-before-bulk). **Save rows and labels** stays a separate
+step.
 
 #### Editor, suite, and catalog controls
 
@@ -1691,10 +1475,9 @@ the shown ones together, move a question to either end, or copy its request JSON
 always send the full request. **Format JSON** and **Compact JSON** keep values and reject duplicate
 keys.
 
-In Tests, filter by expectations, pictures, or selection, sort by name, question or expectation
-counts, or problems, and deselect or invert the visible tests. Selections outside the filter stay,
-and resetting the view keeps selection and results. **Download selected metadata JSON** exports
-metadata for the whole selection, hidden tests included.
+In Tests, filter by expectations, pictures, or selection, sort, and deselect or invert the visible
+tests. **Download selected metadata JSON** exports metadata for the whole selection, hidden tests
+included.
 
 | Endpoint | Request | Result |
 | --- | --- | --- |
