@@ -35,7 +35,7 @@ and again on 2026-12-13 after the `common.js` split, the stale-tab route tests a
 | `AGENTS.md` | 240 lines; target ≤250 |
 | Browser specs | 36 spec files in `tests/browser` (2026-12-13) |
 | Node test files | 73 in `tests/js` (2026-12-13) |
-| `docs/workbench.md` | 1,516 lines (2,058 on 2026-12-04) |
+| `docs/workbench.md` | 1,519 lines (2,058 on 2026-12-04) |
 | Python test modules / `def test_` | 56 / 927 |
 | Python modules in `jev/` | 60 |
 | Open issues and pull requests (`gh`) | none listed on 2026-12-12 |
@@ -95,7 +95,7 @@ These need a live key, a decision or a person.
   undocumented and untested but not duplicates were kept for the walkthrough to judge, among them
   Build's shown-question and per-card copy tools, checkpoint Download, Go to and Bring back, the
   Tests pasted-ID and question inventory tools, example pins and the labeling draft download.
-- Keep `docs/workbench.md` (1,516 lines, down from 2,058) shrinking. `tests/js/docs-labels.test.mjs`
+- Keep `docs/workbench.md` (1,519 lines, down from 2,058) shrinking. `tests/js/docs-labels.test.mjs`
   fails when a bold UI label in the guide no longer exists in `static/`. Move each worked example into the tutorial only if
   a spec runs it.
 

@@ -7,7 +7,7 @@
   left unchanged. CSV import and picture upload are tested never to touch a saved dataset.
 - The API key & safety dialog moved from `static/js/common.js` into `static/js/settings.js`, with no
   change in behaviour. `common.js` drops from 1,159 to 821 lines.
-- The Workbench guide is shorter (1,733 to 1,516 lines). It drops implementation detail that the
+- The Workbench guide is shorter (1,733 to 1,519 lines). It drops implementation detail that the
   Workbench invariants already cover, explains `scripts/check.py` exit statuses once, and gives
   running a saved check its own section.
 - The targeted test commands in `AGENTS.md` and `CONTRIBUTING.md` put `tests/` on `PYTHONPATH`, so

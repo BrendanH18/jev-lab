@@ -600,7 +600,8 @@ measure. **Guidelines**, beside a saved dataset, takes for each saved question:
   optionally why. A Box question takes a note only.
 
 **Save guidelines** changes only the guidelines; if the dataset changed in another tab, the save is
-refused and your draft stays. Each guideline appears, collapsed as **How to label …**, beside that
+refused and your draft stays. **Load guidelines** then keeps the draft when the saved guidelines and
+questions are unchanged, and otherwise asks before replacing it. Each guideline appears, collapsed as **How to label …**, beside that
 question's label controls in **Label before running**, the **Review queue**, **Label agreement**, and
 **Label new traffic**. On a blind row an example whose input matches the row is hidden, so write
 generic examples rather than copies of the rows.
@@ -1467,6 +1468,8 @@ rows** to update the rows box. **Preview duplicate cleanup** previews removing a
 of each identical input with identical labels. Both skip held-out rows. Missing labels belong to
 [pre-run labeling](#label-missing-tuning-rows-before-bulk). **Save rows and labels** stays a separate
 step.
+
+<a id="thirty-editor-and-catalog-improvements"></a>
 
 #### Editor, suite, and catalog controls
 
