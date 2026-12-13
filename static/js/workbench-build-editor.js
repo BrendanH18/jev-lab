@@ -118,15 +118,17 @@ export function discardBuildRaw() {
   render();
 }
 
-function editorMoveButtons(entries, index, label, apply) {
+function editorMoveButtons(entries, index, label, apply, focusKey = null) {
   return [-1, 1].map((direction) => {
-    const title = `Move ${label} ${direction < 0 ? "up" : "down"}`;
+    const way = direction < 0 ? "up" : "down";
+    const title = `Move ${label} ${way}`;
     return h(
       "button",
       {
         class: "btn sm ghost",
         title,
         "aria-label": title,
+        "data-key": focusKey && `${focusKey}-${way}`,
         disabled: index + direction < 0 || index + direction >= entries.length,
         onclick: () => {
           apply(moveEditorEntry(entries, index, direction));
@@ -213,7 +215,13 @@ export function renderRaw() {
 }
 
 export function renderQuestionCard(row, i) {
-  const collapsed = buildEditState().collapsed.has(row);
+  const editState = buildEditState();
+  const collapsed = editState.collapsed.has(row);
+  // Focus keys that follow this card through moves, renames and type changes, so a redraw gives focus back to the
+  // same card's control and never to the card that took its place (mount() in common.js).
+  const focusKeys = (editState.focusKeys ??= new WeakMap());
+  if (!focusKeys.has(row)) focusKeys.set(row, Math.random().toString(36).slice(2));
+  const questionFocusKey = (control) => `question-${focusKeys.get(row)}-${control}`;
   const copyButton = h(
     "button",
     {
@@ -253,7 +261,7 @@ export function renderQuestionCard(row, i) {
   });
   const typeSel = h(
     "select",
-    { class: "input", "aria-label": `Question ${i + 1} type` },
+    { class: "input", "aria-label": `Question ${i + 1} type`, "data-key": questionFocusKey("type") },
     TYPES.map((t) => h("option", { value: t, selected: row.type === t }, t)),
   );
   typeSel.addEventListener("change", () => {
@@ -498,6 +506,7 @@ export function renderQuestionCard(row, i) {
           class: "btn sm ghost",
           "aria-expanded": String(!collapsed),
           "aria-label": `${collapsed ? "Expand" : "Collapse"} question ${row.id || i + 1}`,
+          "data-key": questionFocusKey("collapse"),
           onclick: () => {
             const state = buildEditState();
             if (collapsed) state.collapsed.delete(row);
@@ -511,9 +520,15 @@ export function renderQuestionCard(row, i) {
     h(
       "div",
       { class: "chips" },
-      editorMoveButtons(W.questions, i, `question ${row.id || i + 1}`, (entries) => {
-        W.questions = entries;
-      }),
+      editorMoveButtons(
+        W.questions,
+        i,
+        `question ${row.id || i + 1}`,
+        (entries) => {
+          W.questions = entries;
+        },
+        questionFocusKey("move"),
+      ),
       [
         [0, "first"],
         [W.questions.length - 1, "last"],

@@ -7,6 +7,7 @@ import {
   choiceBars,
   currentStatus,
   debounce,
+  focusLost,
   h,
   handleError,
   icon,
@@ -294,7 +295,7 @@ async function check() {
   } finally {
     S.running = false;
     renderForm();
-    if (document.activeElement === document.body) $("#run").focus();
+    if (focusLost()) $("#run").focus();
   }
 }
 

@@ -266,7 +266,7 @@ function updateBulkRetry() {
   const host = $("#bulk-retry");
   if (!host) return;
   const active = document.activeElement;
-  const focusedId = host.contains(active) ? active.id : null;
+  const focusedId = active !== host && host.contains(active) ? active.id : null;
   const scrollTop = $("#bulk-retry-list")?.scrollTop || 0;
   mount(host, ...bulkRetryControls());
   const list = $("#bulk-retry-list");

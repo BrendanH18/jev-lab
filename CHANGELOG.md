@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Keyboard focus survives a redraw. When a panel redraws around a control you were using, such as
+  Build's question type, Collapse and Move buttons, a Review queue label or a Policy gate, that control
+  gets focus back, caret included, even after its card moves. If the control is gone, disabled or could
+  be mistaken for another row's (Remove level 0, Label is right), focus stays in the panel instead of
+  jumping to the top of the page, so a second Enter never acts on the wrong row. Focus returns to the
+  control at a later redraw if it comes back.
+- Hints, table headers, empty states, captions, info and warning badges, JSON keys and literals now
+  meet WCAG AA contrast (4.5:1) on every panel in both themes. A test checks every text color against
+  every background, badge tints included.
+- Toasts no longer pile up. Repeating the same message restarts the toast already shown, and at most
+  three show at once, with the oldest notice leaving before any error. On narrow screens they span the
+  width above the home indicator.
 - Saving labeling guidelines from an older tab no longer overwrites guidelines or questions saved
   since in another tab. The save is refused and your draft stays. **Load guidelines** shows the saved
   version. It keeps your draft when the saved guidelines and questions are unchanged and asks before
