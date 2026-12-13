@@ -68,8 +68,8 @@ Python 3.10–3.14.
   or with `--save` to refresh the warm snapshot.
 - CI doesn't cover these. Do them before hand-off when they apply. For changes that alter visible UI,
   inspect the affected pages at desktop and narrow widths as
-  [CONTRIBUTING.md](CONTRIBUTING.md#checks-on-boat) describes. This is computer use, so delegate it to
-  Codex with GPT-6.2 Astra (`gpt-6.2-astra`). Run `scripts/boat-check.sh --save` after changing `uv.lock`, `package-lock.json`, Node or
+  [CONTRIBUTING.md](CONTRIBUTING.md#checks-on-boat) describes. This is computer use, so delegate it per
+  the global rule if needed. Run `scripts/boat-check.sh --save` after changing `uv.lock`, `package-lock.json`, Node or
   Python. Run the live `scripts/validate.py --strict` only when the owner asks (see Live model runs).
 - In the hand-off report, list the targeted checks that ran and say that CI runs the full check.
 
@@ -110,7 +110,8 @@ The owner's daily starts are shared across projects. [Boat documentation](https:
 - Reserve `boat run --no-env --from jev-lab-warm --push . -- CMD` for a genuine one-off. It costs
   a start and bypasses the guarded push. First verify that
   `git status --porcelain --untracked-files=all -- data/workbench` prints nothing.
-- Name every hand-created sandbox `jev-lab-<purpose>` using `boat new --name`. Immediately rename
+- Name every hand-created sandbox `jev-lab-<purpose>` using `boat new --name` and always set
+  `--ttl <seconds>` (never `--no-auto-stop`; extend with `boat extend "$id" --ttl <seconds>` if needed). Immediately rename
   any sandbox kept by `boat run --keep` with `boat rename <id> jev-lab-<purpose>`.
   The check script already names its sandboxes `jev-lab-check-<worktree>`.
 - Pass the sandbox ID explicitly. `boat exec "$id" "CMD"` has a 30-second default timeout.
@@ -139,7 +140,7 @@ pass them on the command line, or copy `.env` to a sandbox.
   trap 'if [ -n "$id" ]; then boat delete "$id" --yes; fi; rm -rf "$src"' EXIT
   trap 'exit 130' INT TERM
   git archive HEAD | tar -x -C "$src"
-  id=$(boat new --environment jev-lab-live --name jev-lab-live-validate --fail-fast --json | jq -r '.id // empty' | head -n 1)
+  id=$(boat new --environment jev-lab-live --name jev-lab-live-validate --ttl 1800 --fail-fast --json | jq -r '.id // empty' | head -n 1)
   boat push "$id" "$src" --to /home/user/jev-lab
   boat exec "$id" --timeout 0 "cd /home/user/jev-lab && uv run --locked scripts/validate.py --strict"
 )
