@@ -250,11 +250,41 @@ class HistoryTests(unittest.TestCase):
         report = history.preview("tickets", target)
         checks.save_check("tickets", CHECK)  # someone else's change after the preview
         before, kept = self.current(), self.kept()
-        with self.assertRaisesRegex(WorkbenchError, "Preview the restore again"):
-            history.restore("tickets", target, report["revision"])
-        with self.assertRaisesRegex(WorkbenchError, "Preview the restore again"):
-            history.restore("tickets", target, None)
+        held, token = [], dataset_changes._revision
+
+        def checked_token(dataset_id):
+            held.append(workbench._DATASET_LOCK._is_owned())
+            return token(dataset_id)
+
+        with patch.object(dataset_changes, "_revision", checked_token):
+            with self.assertRaisesRegex(WorkbenchError, "Preview the restore again"):
+                history.restore("tickets", target, report["revision"])
+            with self.assertRaisesRegex(WorkbenchError, "Preview the restore again"):
+                history.restore("tickets", target, None)
         self.assertEqual((self.current(), self.kept()), (before, kept))
+        self.assertEqual(held, [True], "the file token is compared under the dataset update lock")
+
+    def test_stale_delete_is_refused_under_the_lock_without_writing(self):
+        workbench.save_dataset(self.spec())
+        [shown] = [entry["revision"] for entry in workbench.list_datasets()]  # what the catalog displayed
+        checks.save_check("tickets", CHECK)  # another tab's change after the catalog loaded
+        before, kept = self.current(), self.kept()
+        held, verify = [], workbench.verify_dataset_revision
+
+        def checked_verify(dataset, expected):
+            held.append(workbench._DATASET_LOCK._is_owned())
+            return verify(dataset, expected)
+
+        with patch.object(workbench, "verify_dataset_revision", checked_verify):
+            for stale in (shown, "None"):  # server.py sends an explicit null as "None"
+                with self.subTest(stale=stale), self.assertRaisesRegex(workbench.DatasetChanged, "Select Load"):
+                    workbench.delete_dataset("tickets", expected_revision=stale)
+            self.assertEqual((self.current(), self.kept()), (before, kept))
+            [fresh] = [entry["revision"] for entry in workbench.list_datasets()]
+            self.assertTrue(workbench.delete_dataset("tickets", expected_revision=fresh))
+        self.assertEqual(held, [True, True, True], "the revision is compared under the dataset update lock")
+        self.assertFalse(workbench._dataset_path("tickets").exists())
+        self.assertEqual(history._revision_path("tickets", self.kept()[-1]).read_bytes(), before)
 
     def test_restore_recovers_a_damaged_current_file_and_keeps_its_bytes(self):
         original = rows()
