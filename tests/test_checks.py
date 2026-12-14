@@ -416,6 +416,18 @@ class SliceRunTests(Temp):
         self.assertEqual(saved["check"]["slice_targets"], targets)
         self.assertNotIn("answers", json.dumps(workbench.load_dataset("refunds")))
 
+    def test_mistakes_name_the_row_bulk_shows_when_a_test_row_comes_first(self):
+        # The run skips test rows; its row numbers once counted only the rows it sent, one short of Bulk's here.
+        rows = [
+            {"text": "Held out", "_expect": {"refund": True}, "_test": True},
+            {"text": "Where is my parcel?", "_expect": {"refund": False}},
+            {"text": "Charged twice, refund me", "_expect": {"refund": True}},
+        ]
+        workbench.save_dataset({"name": "Refunds", "rows": rows, "questions": Q})
+        checks.save_check("refunds", CHECK)
+        rep = checks.run(FakeClient(lambda state, questions: {"refund": 0.98}), "refunds")
+        self.assertEqual([(m["index"], m["row"]) for m in rep["mistakes"]], [(1, "Where is my parcel?")])
+
 
 class RunTests(Temp):
     def test_run_asks_the_saved_model_and_judges_every_row(self):

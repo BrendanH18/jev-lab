@@ -202,6 +202,9 @@ function cascadeCode(rep, res, t) {
   if (rep.type === "noul") {
     read = `p = first.nouls[${key}].noul`;
     gate = rep.signal === "confidence" ? "abs(2 * p - 1)" : "max(p, 1 - p)";
+  } else if (rep.type === "box") {
+    read = `answer = first.boxes[${key}]`;
+    gate = "answer.confidence"; // a Box has no probabilities: the report gates on its stated confidence either way
   } else {
     read = `answer = first.${rep.type === "choice" ? "choices" : "scores"}[${key}]`;
     gate =

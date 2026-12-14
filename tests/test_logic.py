@@ -105,6 +105,19 @@ class CandidateTests(unittest.TestCase):
             ["15:00", "14:30", "14:00", "12:00"],
         )
 
+    def test_dotted_and_abbreviated_meridiem_times(self):
+        # "2:30" alone read as 02:30 and "30am" as 06:00, so Dispatch offered the wrong time as the written one.
+        cases = {
+            "move the team sync to friday at 2:30 p.m.": ["14:30"],
+            "move the team sync to friday at 10.30am": ["10:30"],
+            "push the tasting to 1.30pm or 9 a.m.": ["13:30", "09:00"],
+            "midnight is 12am, and 13pm is no time": ["00:00"],
+        }
+        for text, keys in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual([t["key"] for t in dispatch.find_times(text)], keys)
+        self.assertEqual([t["text"] for t in dispatch.find_times("Move it to 3pm. Or 4 p.m.")], ["3pm", "4 p.m."])
+
 
 class DispatchTests(unittest.TestCase):
     def setUp(self):

@@ -75,3 +75,41 @@ test("label edits preserve exact numeric literals within the edited row in eithe
     assert.equal(bulkRowHelpers.rowsWithBulkLabels(wrap(original), [result], {}), wrap(`${fragment}}`));
   }
 });
+
+test("Download CSV gives every question a label column, so Import CSV never reads answers as labels", () => {
+  // Without a label:<id> column, Import CSV takes a column named after a question as that question's labels.
+  const body = workbenchSource.match(/function downloadBulkCsv\(\) \{[\s\S]*?\n\}/)[0];
+  const files = [];
+  const W = {
+    bulk: {
+      labels: { 0: { department: "billing" } },
+      result: {
+        results: [
+          { index: 0, row: "Charged twice", answers: { department: {}, refund: {} } },
+          { index: 1, row: "Lost parcel", answers: { department: {}, refund: {} } },
+        ],
+      },
+    },
+  };
+  const download = new Function(
+    "W",
+    "bulkQuestionsForResult",
+    "cellValue",
+    "bulkVisibleAnswers",
+    "labelText",
+    "downloadText",
+    `${body} return downloadBulkCsv;`,
+  )(
+    W,
+    () => ({ department: {}, refund: {} }),
+    (_answers, q) => ({ text: q === "department" ? "billing" : "87%" }),
+    (r) => r.answers,
+    (value) => (value === undefined ? "" : String(value)),
+    (...args) => files.push(args),
+  );
+  download();
+  const [header, first, second] = files[0][1].split("\n");
+  assert.equal(header, '"row","department","refund","label:department","label:refund"');
+  assert.equal(first, '"Charged twice","billing","87%","billing",""');
+  assert.equal(second, '"Lost parcel","billing","87%","",""');
+});

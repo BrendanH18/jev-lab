@@ -49,7 +49,6 @@ import { driftQueuesUnsaved } from "./workbench-drift.js";
 import {
   answerClasses,
   labelText,
-  labeledQids,
   chooseCalQuestion,
   recalibrate,
   renderCalibrate,
@@ -770,20 +769,20 @@ function bulkTableOrder() {
   return rows;
 }
 
-// "Download CSV": every row of the run, test rows' answers hidden, with the labeled questions' human labels.
+// "Download CSV": every row of the run, test rows' answers hidden, with a human label column per question, blank
+// where unlabeled. Import CSV skips an answer column only beside its label: column, so every question gets one.
 function downloadBulkCsv() {
   const b = W.bulk;
   const res = b.result;
   const qids = Object.keys(bulkQuestionsForResult(res));
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const labeled = qids.filter((q) => labeledQids(b).has(q));
-  const lines = [["row", ...qids, ...labeled.map((q) => `label:${q}`)].map(esc).join(",")];
+  const lines = [["row", ...qids, ...qids.map((q) => `label:${q}`)].map(esc).join(",")];
   for (const r of res.results) {
     lines.push(
       [
         typeof r.row === "string" ? r.row : JSON.stringify(r.row),
         ...qids.map((q) => cellValue(bulkVisibleAnswers(r), q).text),
-        ...labeled.map((q) => labelText(b.labels[r.index]?.[q], r.answers?.[q]?.type)),
+        ...qids.map((q) => labelText(b.labels[r.index]?.[q], r.answers?.[q]?.type)),
       ]
         .map(esc)
         .join(","),

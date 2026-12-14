@@ -649,3 +649,16 @@ test("a Compare retry recomputes each agreement interval as a 95% Wilson interva
   assert.equal(r.low, 0);
   assert.ok(Math.abs(r.high - 0.793451) < 1e-6, String(r.high));
 });
+
+test("the cascade code for a Box question reads the Box answer's stated confidence, as the report does", () => {
+  const cascadeCode = new Function("VARIANTS", "W", `${body("cascadeCode")} return cascadeCode;`)(["A", "B"], {
+    compare: { qid: "damage" },
+  });
+  const res = { variants: [{ model: "jev-1.14.0" }, { model: "jev-1.13.0" }] };
+  for (const signal of ["confidence", "top_probability"]) {
+    const code = cascadeCode({ type: "box", signal, cascade: { first: "A", second: "B" } }, res, 0.8);
+    assert.match(code, /answer = first\.boxes\["damage"\]/, signal);
+    assert.match(code, /if answer\.confidence \+ 1e-9 >= 0\.80:/, signal);
+    assert.doesNotMatch(code, /\.scores\[|probabilities/, signal);
+  }
+});

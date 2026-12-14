@@ -38,6 +38,12 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(csvimport.parse('"a,b";c\n1;2')[1], ["a,b", "c"])  # a comma inside quotes does not count
         self.assertEqual(csvimport.parse("text\nhello")[0], ",")
 
+    def test_a_one_column_file_keeps_unquoted_commas(self):
+        # With no separator in the header, a row's commas are its text; cutting at the first lost the rest silently.
+        rep = csvimport.convert("text\nI was charged twice, please refund\n")
+        self.assertEqual(rep["rows"], [{"text": "I was charged twice, please refund"}])
+        self.assertEqual(csvimport.parse('text\n"a, b"\n')[2], [["a, b"]])
+
     def test_literal_punctuation_in_unquoted_headings(self):
         parsed = csvimport.parse('id;size 6", width, depth\n1;small')
         self.assertEqual(parsed, (";", ["id", 'size 6", width, depth'], [["1", "small"]]))
@@ -180,6 +186,21 @@ class ConvertTests(unittest.TestCase):
                 {"text": "Lost parcel", "order": "A-1", "_expect": {"department": "shipping"}},
             ],
         )
+
+    def test_a_download_round_trips_numbered_questions_and_the_most_questions(self):
+        # Download CSV has a label: column per question; label:refund_2 is refund_2's column, not a repeat of refund's.
+        noul = {"type": "noul", "instructions": "Refund?"}
+        text = "row,refund,refund_2,label:refund,label:refund_2\nCharged twice,yes,no,,no\n"
+        rep = csvimport.convert(text, {"refund": noul, "refund_2": noul})
+        self.assertEqual(uses(rep)["label:refund_2"], "label:refund_2")
+        self.assertEqual(rep["rows"], [{"text": "Charged twice", "_expect": {"refund_2": False}}])
+        for repeated in ("text,label:refund,label:refund\nhi,yes,no\n", "text,refund,refund\nhi,yes,no\n"):
+            with self.subTest(repeated=repeated):  # a repeated heading stays a repeat, though refund_2 is a question
+                rep = csvimport.convert(repeated, {"refund": noul, "refund_2": noul})
+                self.assertEqual(rep["rows"], [{"text": "hi", "_expect": {"refund": True}}])
+        many = ["q%d" % i for i in range(workbench.MAX_QUESTIONS)]
+        header = ",".join(["row"] + many + ["label:" + q for q in many])
+        self.assertEqual(len(csvimport.parse(header + "\nhi\n")[1]), 1 + 2 * workbench.MAX_QUESTIONS)
 
     def test_a_row_column_beside_other_state_is_an_ordinary_field(self):
         rep = csvimport.convert("row,text\n1,hello\n", QUESTIONS)

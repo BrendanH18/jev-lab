@@ -534,6 +534,17 @@ def row_test(row: Any) -> bool:
     return True
 
 
+def run_tuning_rows(client: JevClient, dataset: dict, questions: Dict[str, dict], model: str) -> dict:
+    """run_bulk over a saved dataset's tuning rows, with each result's "index" its row's position in the dataset, as
+    Bulk numbers the rows once the dataset is loaded, rather than its position among the tuning rows."""
+    rows = dataset["rows"]
+    positions = [i for i, row in enumerate(rows) if not (isinstance(row, dict) and row.get(TEST_KEY) is True)]
+    bulk = run_bulk(client, [rows[i] for i in positions], questions, model=model)
+    for result in bulk["results"]:
+        result["index"] = positions[result["index"]]
+    return bulk
+
+
 def tuning_rows(dataset: dict) -> List[Any]:
     """A saved dataset's rows that tuning reads: every row but its test rows. A check reruns these, as its gate was
     tuned on them, so a check's report never shows a test row's answers."""
@@ -929,6 +940,10 @@ def load_sample_rows() -> List[dict]:
     return parse_rows((SAMPLES_DIR / "tickets.jsonl").read_text())
 
 
+# A label or test-marker key where JSON text can hold one: at the start of a line or after {, [ or ,.
+_MARK_KEY = re.compile(r'(?:^|[{\[,])\s*"(?:%s|%s)"\s*:' % (LABEL_KEY, TEST_KEY))
+
+
 def parse_rows(text: str) -> List[Any]:
     """One row per nonempty line. A line that is a JSON object becomes that object; others stay text.
 
@@ -936,7 +951,7 @@ def parse_rows(text: str) -> List[Any]:
     would also break inside a JSON string at characters such as U+2028 that JSON leaves unescaped.
     """
     rows: List[Any] = []
-    for line in text.split("\n"):
+    for number, line in enumerate(text.split("\n"), 1):
         # A pasted UTF-8 BOM must not turn a labeled object into plain model input.
         line = line.lstrip().lstrip("\ufeff").strip()
         if not line:
@@ -949,6 +964,13 @@ def parse_rows(text: str) -> List[Any]:
             if isinstance(value, dict):
                 rows.append(value)
                 continue
+        if _MARK_KEY.search(line):
+            # As text it would take its labels or test marker to the model: a JSON array's row line and its comma,
+            # or a pretty-printed array's "_expect": {...} line.
+            raise WorkbenchError(
+                "Line %d holds labels or a test marker but is not one JSON object. Put one object on each line "
+                "with no comma after it, or paste a valid JSON array." % number
+            )
         rows.append(line)
     return rows
 

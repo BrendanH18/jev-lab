@@ -28,9 +28,9 @@ import json
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
-from .workbench import LABEL_KEY, MAX_BULK_ROWS, MAX_DATASET_CHARS, WorkbenchError, validate_questions
+from .workbench import LABEL_KEY, MAX_BULK_ROWS, MAX_DATASET_CHARS, MAX_QUESTIONS, WorkbenchError, validate_questions
 
-MAX_COLUMNS = 100
+MAX_COLUMNS = 1 + 2 * MAX_QUESTIONS  # Bulk's Download CSV: the row, then an answer and a label column per question
 SAMPLES = 3  # sample values shown per column
 LABEL_PREFIXES = ("label:", "expect:", "_expect.")
 ROW_COLUMN = "row"
@@ -82,22 +82,33 @@ def _delimiter(text: str) -> str:
     return best if counts[best] else ","
 
 
-def _header(names: List[str]) -> List[str]:
+class Header(list):
+    """Column names as parse() returns them. `repeats` maps each name _header() gave a repeated heading to the
+    heading it repeats, so a genuine label:refund_2 column is told apart from a second label:refund."""
+
+    repeats: Dict[str, str]
+
+
+def _header(names: List[str]) -> Header:
     """Trimmed column names, with a name for blank ones and a suffix for repeats, so every column is addressable."""
-    out: List[str] = []
+    out = Header()
+    out.repeats = {}
     seen = set()
     for i, raw in enumerate(names):
         base = raw.strip() or "column_%d" % (i + 1)
         name, n = base, 2
         while name in seen:
             name, n = "%s_%d" % (base, n), n + 1
+        if name != base:
+            out.repeats[name] = base
         seen.add(name)
         out.append(name)
     return out
 
 
 def parse(text: Any) -> Tuple[str, List[str], List[List[str]]]:
-    """(delimiter, column names, data rows). Rows are padded or cut to the header's width; blank lines are dropped."""
+    """(delimiter, column names, data rows). Rows are padded or cut to the header's width, except that a one-column
+    file keeps each row whole; blank lines are dropped."""
     if not isinstance(text, str):
         raise WorkbenchError("text must be the CSV as a string")
     if len(text) > MAX_DATASET_CHARS:
@@ -117,6 +128,8 @@ def parse(text: Any) -> Tuple[str, List[str], List[List[str]]]:
         raise WorkbenchError("At most %d columns" % MAX_COLUMNS)
     names = _header(lines[0])
     width = len(names)
+    if width == 1:  # with no separator in the header, a comma in a row is part of its text: keep the row whole
+        return delimiter, names, [[delimiter.join(r)] for r in lines[1:]]
     rows = [(r + [""] * width)[:width] for r in lines[1:]]
     return delimiter, names, rows
 
@@ -138,7 +151,7 @@ def _question(name: Optional[str], questions: Dict[str, dict]) -> Optional[str]:
 
 
 def _base(name: str, earlier: List[str]) -> str:
-    """The header a repeated column had before _header() added its suffix."""
+    """The header a repeated column had before _header() added its suffix, guessed when the names do not say."""
     head, _, n = name.rpartition("_")
     return head if n.isdigit() and head in earlier else name
 
@@ -146,7 +159,11 @@ def _base(name: str, earlier: List[str]) -> str:
 def suggest(names: List[str], questions: Dict[str, dict]) -> Dict[str, str]:
     """A use for every column, from its name alone. A repeated header is read as the header it repeats, so a second
     label column for a question is skipped rather than shown to the model."""
-    bases = [_base(n, names[:i]) for i, n in enumerate(names)]
+    repeats = getattr(names, "repeats", None)
+    if repeats is None:
+        bases = [_base(n, names[:i]) for i, n in enumerate(names)]
+    else:
+        bases = [repeats.get(n, n) for n in names]
     prefixed = {_question(_label_target(n), questions) for n in bases} - {None}
     roles = {}
     for name, base in zip(names, bases):
