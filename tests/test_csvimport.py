@@ -187,6 +187,17 @@ class ConvertTests(unittest.TestCase):
             ],
         )
 
+    def test_a_download_round_trips_numbered_questions_and_the_most_questions(self):
+        # Download CSV has a label: column per question; label:refund_2 is refund_2's column, not a repeat of refund's.
+        noul = {"type": "noul", "instructions": "Refund?"}
+        text = "row,refund,refund_2,label:refund,label:refund_2\nCharged twice,yes,no,,no\n"
+        rep = csvimport.convert(text, {"refund": noul, "refund_2": noul})
+        self.assertEqual(uses(rep)["label:refund_2"], "label:refund_2")
+        self.assertEqual(rep["rows"], [{"text": "Charged twice", "_expect": {"refund_2": False}}])
+        many = ["q%d" % i for i in range(workbench.MAX_QUESTIONS)]
+        header = ",".join(["row"] + many + ["label:" + q for q in many])
+        self.assertEqual(len(csvimport.parse(header + "\nhi\n")[1]), 1 + 2 * workbench.MAX_QUESTIONS)
+
     def test_a_row_column_beside_other_state_is_an_ordinary_field(self):
         rep = csvimport.convert("row,text\n1,hello\n", QUESTIONS)
         self.assertEqual(rep["rows"], [{"row": "1", "text": "hello"}])

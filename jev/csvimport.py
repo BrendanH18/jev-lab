@@ -28,9 +28,9 @@ import json
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
-from .workbench import LABEL_KEY, MAX_BULK_ROWS, MAX_DATASET_CHARS, WorkbenchError, validate_questions
+from .workbench import LABEL_KEY, MAX_BULK_ROWS, MAX_DATASET_CHARS, MAX_QUESTIONS, WorkbenchError, validate_questions
 
-MAX_COLUMNS = 100
+MAX_COLUMNS = 1 + 2 * MAX_QUESTIONS  # Bulk's Download CSV: the row, then an answer and a label column per question
 SAMPLES = 3  # sample values shown per column
 LABEL_PREFIXES = ("label:", "expect:", "_expect.")
 ROW_COLUMN = "row"
@@ -140,16 +140,19 @@ def _question(name: Optional[str], questions: Dict[str, dict]) -> Optional[str]:
     return folded[0] if len(folded) == 1 else None
 
 
-def _base(name: str, earlier: List[str]) -> str:
-    """The header a repeated column had before _header() added its suffix."""
+def _base(name: str, earlier: List[str], questions: Dict[str, dict]) -> str:
+    """The header a repeated column had before _header() added its suffix. A name that itself names a question, such
+    as label:refund_2 beside label:refund, is that question's column, not a repeat."""
     head, _, n = name.rpartition("_")
+    if _question(_label_target(name), questions) or _question(name, questions):
+        return name
     return head if n.isdigit() and head in earlier else name
 
 
 def suggest(names: List[str], questions: Dict[str, dict]) -> Dict[str, str]:
     """A use for every column, from its name alone. A repeated header is read as the header it repeats, so a second
     label column for a question is skipped rather than shown to the model."""
-    bases = [_base(n, names[:i]) for i, n in enumerate(names)]
+    bases = [_base(n, names[:i], questions) for i, n in enumerate(names)]
     prefixed = {_question(_label_target(n), questions) for n in bases} - {None}
     roles = {}
     for name, base in zip(names, bases):

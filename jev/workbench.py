@@ -940,6 +940,9 @@ def load_sample_rows() -> List[dict]:
     return parse_rows((SAMPLES_DIR / "tickets.jsonl").read_text())
 
 
+_MARK_KEY = re.compile(r'"(?:%s|%s)"\s*:' % (LABEL_KEY, TEST_KEY))  # a label or test-marker key in JSON text
+
+
 def parse_rows(text: str) -> List[Any]:
     """One row per nonempty line. A line that is a JSON object becomes that object; others stay text.
 
@@ -960,7 +963,7 @@ def parse_rows(text: str) -> List[Any]:
             if isinstance(value, dict):
                 rows.append(value)
                 continue
-        if line.startswith(("{", "[")) and ('"%s"' % LABEL_KEY in line or '"%s"' % TEST_KEY in line):
+        if line.startswith(("{", "[")) and _MARK_KEY.search(line):
             # As text it would take its labels or test marker to the model: a JSON array row line and its comma.
             raise WorkbenchError(
                 "Line %d holds labels or a test marker but is not one JSON object. Put one object on each line "
