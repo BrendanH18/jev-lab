@@ -963,8 +963,9 @@ def parse_rows(text: str) -> List[Any]:
             if isinstance(value, dict):
                 rows.append(value)
                 continue
-        if line.startswith(("{", "[")) and _MARK_KEY.search(line):
-            # As text it would take its labels or test marker to the model: a JSON array row line and its comma.
+        if _MARK_KEY.search(line):
+            # As text it would take its labels or test marker to the model: a JSON array's row line and its comma,
+            # or a pretty-printed array's "_expect": {...} line.
             raise WorkbenchError(
                 "Line %d holds labels or a test marker but is not one JSON object. Put one object on each line "
                 "with no comma after it, or paste a valid JSON array." % number

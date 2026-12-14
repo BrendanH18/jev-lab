@@ -320,6 +320,9 @@ class BulkLabelTests(unittest.TestCase):
         with self.assertRaisesRegex(workbench.WorkbenchError, "Line 1 holds labels"):
             workbench.parse_rows('[{"text": "hi", "_expect": {"refund": true}},]')
         self.assertEqual(workbench.parse_rows('[ERROR] Unknown field "_test"'), ['[ERROR] Unknown field "_test"'])
+        pretty = '[\n  {\n    "text": "refund",\n    "_expect": {"refund": true}\n  },\n]'
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Line 4 holds labels"):
+            workbench.parse_rows(pretty)
 
     def test_sample_labels_fit_the_sample_questions(self):
         sample = workbench.load_sample_rows()
