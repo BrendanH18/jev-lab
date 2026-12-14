@@ -84,7 +84,9 @@ AMOUNT_RE = re.compile(
     re.IGNORECASE,
 )
 TIME_RE = re.compile(
-    r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b([01]?\d|2[0-3]):([0-5]\d)\b|\b(noon|midday)\b", re.IGNORECASE
+    # 12-hour times take "2:30 pm", "2.30pm" and "2:30 p.m."; a stray "30" in "10.30am" must not read as 6 am.
+    r"\b(\d{1,2})(?:[:.]([0-5]\d))?\s*([ap])\.?m\b\.?|\b([01]?\d|2[0-3]):([0-5]\d)\b|\b(noon|midday)\b",
+    re.IGNORECASE,
 )
 
 
@@ -113,8 +115,10 @@ def find_times(text: str) -> List[dict]:
         if m.group(6):
             hh, mm = 12, 0
         elif m.group(3):
+            if not 1 <= int(m.group(1)) <= 12:  # "13pm" is no time
+                continue
             hh, mm = int(m.group(1)) % 12, int(m.group(2) or 0)
-            if m.group(3).lower() == "pm":
+            if m.group(3).lower() == "p":
                 hh += 12
         else:
             hh, mm = int(m.group(4)), int(m.group(5))

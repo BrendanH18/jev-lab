@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Dispatch and Autopilot read "2:30 p.m.", "10.30am" and "1.30pm" as 14:30, 10:30 and 13:30. Before, they offered
+  02:30, 06:00 and 18:00 as the written time, and "13pm" as 13:00.
+- In Claims, the **Ask for another photo below P** cut can no longer sit above **Damage visible at P ≥**: moving one
+  slider past the other moves both, as Reviews does for P1 and P2. Crossed cuts approved a claim while hiding its
+  damage box as "no damage".
+- Bulk's **Download CSV** has a `label:<question>` column for every question, blank where unlabeled. Importing that
+  file again used to read a question's answer column as its labels when no row had a label for it yet.
+- A one-column CSV keeps each row whole. Before, Import CSV cut a row such as `I was charged twice, please refund`
+  at its first comma without saying so.
+- A rows-box line that holds `_expect` or `_test` but isn't valid JSON, such as a row of a JSON array with a
+  trailing comma, is refused before any call. As a text row, its labels and test marker reached the model.
+- A saved check's mistakes and an upgrade's changed rows give the row number Bulk shows once the dataset is
+  loaded. With a test split, they counted only the rows the check sends.
+- Compare's cascade code for a Box question reads `first.boxes[...]` and gates on its confidence. It read
+  `first.scores[...]`, which fails for a Box.
+
 - Dataset delete, history restore and bundle replacement are now tested to refuse a revision another
   tab has replaced, with the check made under the dataset update lock and the file and its history
   left unchanged. CSV import and picture upload are tested never to touch a saved dataset.

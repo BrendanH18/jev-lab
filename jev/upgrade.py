@@ -245,7 +245,7 @@ def prepare(dataset_id: str, candidate: Any, *, preview_revision: Any = None) ->
 def run(client: JevClient, dataset_id: str, candidate: Any, *, preview_revision: Any = None) -> dict:
     """Ask the check's tuned-on version and `candidate` every row of the dataset, and say whether the check can move."""
     dataset, check, current, candidate, questions = prepare(dataset_id, candidate, preview_revision=preview_revision)
-    ran = {"current": workbench.run_bulk(client, workbench.tuning_rows(dataset), questions, model=current)}
+    ran = {"current": workbench.run_tuning_rows(client, dataset, questions, current)}
     if ran["current"]["stopped"]:  # a missing key or the budget: the candidate would stop too
         ran["candidate"] = {
             "results": [],
@@ -257,7 +257,7 @@ def run(client: JevClient, dataset_id: str, candidate: Any, *, preview_revision:
             "wall_ms": 0.0,
         }
     else:
-        ran["candidate"] = workbench.run_bulk(client, workbench.tuning_rows(dataset), questions, model=candidate)
+        ran["candidate"] = workbench.run_tuning_rows(client, dataset, questions, candidate)
     report = compare(ran["current"], ran["candidate"], check)
     sides = {"current": _side(ran["current"], current), "candidate": _side(ran["candidate"], candidate)}
     notes: List[str] = []

@@ -389,7 +389,7 @@ def run(client: JevClient, dataset_id: str, model: Optional[str] = None, *, prev
     model: ask this model instead of the one the check names, to see whether the gate holds on it."""
     dataset, check = load(dataset_id, preview_revision=preview_revision)
     asked = asked_model(check, model)
-    bulk = workbench.run_bulk(client, workbench.tuning_rows(dataset), dataset["questions"], model=asked)
+    bulk = workbench.run_tuning_rows(client, dataset, dataset["questions"], asked)
     done = [r for r in bulk["results"] if "answers" in r]
     latencies = [r["meta"]["latency_ms"] for r in done]
     report = evaluate(bulk["results"], check, bulk["stopped"])

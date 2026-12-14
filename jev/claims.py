@@ -145,9 +145,12 @@ def order_facts(world: World, order_id: str) -> dict:
 def _num(policy: Optional[dict], key: str) -> float:
     value = (policy or {}).get(key, DEFAULT_POLICY[key])
     try:
-        return float(value)
+        value = float(value)
     except (TypeError, ValueError):
-        return DEFAULT_POLICY[key]
+        value = DEFAULT_POLICY[key]
+    if key == "damage_no":  # never above damage_yes, so an approved photo is never also one that shows no damage
+        value = min(value, _num(policy, "damage_yes"))
+    return value
 
 
 def evidence(answers: Dict[str, dict]) -> dict:

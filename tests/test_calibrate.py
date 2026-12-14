@@ -309,6 +309,15 @@ class BulkLabelTests(unittest.TestCase):
         # Only "\n" ends a row, so a JSON line holding an unescaped U+2028 stays one row.
         self.assertEqual(workbench.parse_rows('{"text": "a\u2028b"}\r\nnext'), [{"text": "a\u2028b"}, "next"])
 
+    def test_a_labeled_line_that_is_not_json_is_refused_before_any_call(self):
+        # A JSON array with a trailing comma fails JSON.parse, so the browser sends its lines as text rows.
+        text = '[\n{"text": "refund", "_expect": {"refund": true}, "_test": true},\n{"text": "hi"},\n]'
+        client = FakeClient()
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Line 2 holds labels"):
+            workbench.run_bulk(client, workbench.parse_rows(text), {"refund": {"type": "noul", "instructions": "?"}})
+        self.assertEqual(client.calls, [])
+        self.assertEqual(workbench.parse_rows('{"text": "hi"},\n{not json'), ['{"text": "hi"},', "{not json"])
+
     def test_sample_labels_fit_the_sample_questions(self):
         sample = workbench.load_sample_rows()
         self.assertEqual(len(sample), 40)

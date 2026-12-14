@@ -133,6 +133,15 @@ class ClaimsTests(unittest.TestCase):
         transit, _ = self.run_claim(GOOD, order="A-1043")
         self.assertEqual(transit["verdict"]["decision"], "reject")
 
+    def test_a_retake_cut_above_the_damage_cut_never_hides_an_approved_box(self):
+        # Before the clamp, damage_no 0.95 over damage_yes 0.70 approved the claim and hid its box as "no damage".
+        out, client = self.run_claim(GOOD)
+        again = claims.redecide(out["answers"], out["facts"], {"damage_yes": 0.7, "damage_no": 0.95})
+        self.assertEqual(again["verdict"]["decision"], "approve")
+        self.assertTrue(again["location"]["shown"], again["location"].get("reason"))
+        self.assertEqual((again["policy"]["damage_yes"], again["policy"]["damage_no"]), (0.7, 0.7))
+        self.assertEqual(len(client.calls), 1)
+
     def test_policy_changes_reuse_the_answers(self):
         out, client = self.run_claim(GOOD, order="A-1042")
         again = claims.redecide(out["answers"], out["facts"], {"auto_limit_usd": 300})

@@ -97,7 +97,8 @@ def _header(names: List[str]) -> List[str]:
 
 
 def parse(text: Any) -> Tuple[str, List[str], List[List[str]]]:
-    """(delimiter, column names, data rows). Rows are padded or cut to the header's width; blank lines are dropped."""
+    """(delimiter, column names, data rows). Rows are padded or cut to the header's width, except that a one-column
+    file keeps each row whole; blank lines are dropped."""
     if not isinstance(text, str):
         raise WorkbenchError("text must be the CSV as a string")
     if len(text) > MAX_DATASET_CHARS:
@@ -117,6 +118,8 @@ def parse(text: Any) -> Tuple[str, List[str], List[List[str]]]:
         raise WorkbenchError("At most %d columns" % MAX_COLUMNS)
     names = _header(lines[0])
     width = len(names)
+    if width == 1:  # with no separator in the header, a comma in a row is part of its text: keep the row whole
+        return delimiter, names, [[delimiter.join(r)] for r in lines[1:]]
     rows = [(r + [""] * width)[:width] for r in lines[1:]]
     return delimiter, names, rows
 

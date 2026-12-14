@@ -38,6 +38,12 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(csvimport.parse('"a,b";c\n1;2')[1], ["a,b", "c"])  # a comma inside quotes does not count
         self.assertEqual(csvimport.parse("text\nhello")[0], ",")
 
+    def test_a_one_column_file_keeps_unquoted_commas(self):
+        # With no separator in the header, a row's commas are its text; cutting at the first lost the rest silently.
+        rep = csvimport.convert("text\nI was charged twice, please refund\n")
+        self.assertEqual(rep["rows"], [{"text": "I was charged twice, please refund"}])
+        self.assertEqual(csvimport.parse('text\n"a, b"\n')[2], [["a, b"]])
+
     def test_literal_punctuation_in_unquoted_headings(self):
         parsed = csvimport.parse('id;size 6", width, depth\n1;small')
         self.assertEqual(parsed, (";", ["id", 'size 6", width, depth'], [["1", "small"]]))
