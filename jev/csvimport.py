@@ -82,15 +82,25 @@ def _delimiter(text: str) -> str:
     return best if counts[best] else ","
 
 
-def _header(names: List[str]) -> List[str]:
+class Header(list):
+    """Column names as parse() returns them. `repeats` maps each name _header() gave a repeated heading to the
+    heading it repeats, so a genuine label:refund_2 column is told apart from a second label:refund."""
+
+    repeats: Dict[str, str]
+
+
+def _header(names: List[str]) -> Header:
     """Trimmed column names, with a name for blank ones and a suffix for repeats, so every column is addressable."""
-    out: List[str] = []
+    out = Header()
+    out.repeats = {}
     seen = set()
     for i, raw in enumerate(names):
         base = raw.strip() or "column_%d" % (i + 1)
         name, n = base, 2
         while name in seen:
             name, n = "%s_%d" % (base, n), n + 1
+        if name != base:
+            out.repeats[name] = base
         seen.add(name)
         out.append(name)
     return out
@@ -140,19 +150,20 @@ def _question(name: Optional[str], questions: Dict[str, dict]) -> Optional[str]:
     return folded[0] if len(folded) == 1 else None
 
 
-def _base(name: str, earlier: List[str], questions: Dict[str, dict]) -> str:
-    """The header a repeated column had before _header() added its suffix. A name that itself names a question, such
-    as label:refund_2 beside label:refund, is that question's column, not a repeat."""
+def _base(name: str, earlier: List[str]) -> str:
+    """The header a repeated column had before _header() added its suffix, guessed when the names do not say."""
     head, _, n = name.rpartition("_")
-    if _question(_label_target(name), questions) or _question(name, questions):
-        return name
     return head if n.isdigit() and head in earlier else name
 
 
 def suggest(names: List[str], questions: Dict[str, dict]) -> Dict[str, str]:
     """A use for every column, from its name alone. A repeated header is read as the header it repeats, so a second
     label column for a question is skipped rather than shown to the model."""
-    bases = [_base(n, names[:i], questions) for i, n in enumerate(names)]
+    repeats = getattr(names, "repeats", None)
+    if repeats is None:
+        bases = [_base(n, names[:i]) for i, n in enumerate(names)]
+    else:
+        bases = [repeats.get(n, n) for n in names]
     prefixed = {_question(_label_target(n), questions) for n in bases} - {None}
     roles = {}
     for name, base in zip(names, bases):

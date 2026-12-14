@@ -940,7 +940,8 @@ def load_sample_rows() -> List[dict]:
     return parse_rows((SAMPLES_DIR / "tickets.jsonl").read_text())
 
 
-_MARK_KEY = re.compile(r'"(?:%s|%s)"\s*:' % (LABEL_KEY, TEST_KEY))  # a label or test-marker key in JSON text
+# A label or test-marker key where JSON text can hold one: at the start of a line or after {, [ or ,.
+_MARK_KEY = re.compile(r'(?:^|[{\[,])\s*"(?:%s|%s)"\s*:' % (LABEL_KEY, TEST_KEY))
 
 
 def parse_rows(text: str) -> List[Any]:

@@ -194,6 +194,10 @@ class ConvertTests(unittest.TestCase):
         rep = csvimport.convert(text, {"refund": noul, "refund_2": noul})
         self.assertEqual(uses(rep)["label:refund_2"], "label:refund_2")
         self.assertEqual(rep["rows"], [{"text": "Charged twice", "_expect": {"refund_2": False}}])
+        for repeated in ("text,label:refund,label:refund\nhi,yes,no\n", "text,refund,refund\nhi,yes,no\n"):
+            with self.subTest(repeated=repeated):  # a repeated heading stays a repeat, though refund_2 is a question
+                rep = csvimport.convert(repeated, {"refund": noul, "refund_2": noul})
+                self.assertEqual(rep["rows"], [{"text": "hi", "_expect": {"refund": True}}])
         many = ["q%d" % i for i in range(workbench.MAX_QUESTIONS)]
         header = ",".join(["row"] + many + ["label:" + q for q in many])
         self.assertEqual(len(csvimport.parse(header + "\nhi\n")[1]), 1 + 2 * workbench.MAX_QUESTIONS)
