@@ -85,7 +85,7 @@ AMOUNT_RE = re.compile(
 )
 TIME_RE = re.compile(
     # 12-hour times take "2:30 pm", "2.30pm" and "2:30 p.m."; a stray "30" in "10.30am" must not read as 6 am.
-    r"\b(\d{1,2})(?:[:.]([0-5]\d))?\s*([ap])\.?m\b\.?|\b([01]?\d|2[0-3]):([0-5]\d)\b|\b(noon|midday)\b",
+    r"\b(\d{1,2})(?:[:.]([0-5]\d))?\s*([ap])(?:\.m\b\.?|m\b)|\b([01]?\d|2[0-3]):([0-5]\d)\b|\b(noon|midday)\b",
     re.IGNORECASE,
 )
 

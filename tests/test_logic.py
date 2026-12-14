@@ -116,6 +116,7 @@ class CandidateTests(unittest.TestCase):
         for text, keys in cases.items():
             with self.subTest(text=text):
                 self.assertEqual([t["key"] for t in dispatch.find_times(text)], keys)
+        self.assertEqual([t["text"] for t in dispatch.find_times("Move it to 3pm. Or 4 p.m.")], ["3pm", "4 p.m."])
 
 
 class DispatchTests(unittest.TestCase):

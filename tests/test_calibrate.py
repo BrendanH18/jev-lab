@@ -317,6 +317,8 @@ class BulkLabelTests(unittest.TestCase):
             workbench.run_bulk(client, workbench.parse_rows(text), {"refund": {"type": "noul", "instructions": "?"}})
         self.assertEqual(client.calls, [])
         self.assertEqual(workbench.parse_rows('{"text": "hi"},\n{not json'), ['{"text": "hi"},', "{not json"])
+        with self.assertRaisesRegex(workbench.WorkbenchError, "Line 1 holds labels"):
+            workbench.parse_rows('[{"text": "hi", "_expect": {"refund": true}},]')
 
     def test_sample_labels_fit_the_sample_questions(self):
         sample = workbench.load_sample_rows()

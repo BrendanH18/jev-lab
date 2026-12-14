@@ -960,12 +960,12 @@ def parse_rows(text: str) -> List[Any]:
             if isinstance(value, dict):
                 rows.append(value)
                 continue
-            if '"%s"' % LABEL_KEY in line or '"%s"' % TEST_KEY in line:
-                # As text it would take its labels or test marker to the model: a JSON array row line and its comma.
-                raise WorkbenchError(
-                    "Line %d holds labels or a test marker but is not one JSON object. Put one object on each line "
-                    "with no comma after it, or paste a valid JSON array." % number
-                )
+        if line.startswith(("{", "[")) and ('"%s"' % LABEL_KEY in line or '"%s"' % TEST_KEY in line):
+            # As text it would take its labels or test marker to the model: a JSON array row line and its comma.
+            raise WorkbenchError(
+                "Line %d holds labels or a test marker but is not one JSON object. Put one object on each line "
+                "with no comma after it, or paste a valid JSON array." % number
+            )
         rows.append(line)
     return rows
 
