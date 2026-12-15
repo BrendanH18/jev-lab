@@ -278,6 +278,11 @@ configuration, including check changes, dataset replacement/deletion and history
 `jev/agreement.py` compares a second person's blind labels with a dataset's labels offline
 and writes the human settlements.
 
+The blind sample draws from every labeled row, held-out rows included (owner decision, 2026-12-14,
+keeping #44's choice). Agreement is a human-only measure that never reaches the model or tuning,
+the second labeler sees inputs only, and settlements that correct a held-out label make the test
+split more accurate.
+
 Agreement session recovery contains human second labels and explicit settlements only, bound to
 the saved dataset/schema and original blind sample. Restore does not reveal saved labels until
 Compare. Guard unsaved agreement edits before leaving or replacing their saved configuration.
