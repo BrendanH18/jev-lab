@@ -321,6 +321,47 @@ test("retry selection stays with its original run and drops successful positions
   assert.deepEqual(controls.estimate().indices, [1, 2]);
 });
 
+test("a redraw before the summary's toggle event keeps the retry chooser as the page shows it", () => {
+  const controls = retryControlsHarness();
+  const chooser = () => controls.find((node) => node.tag === "details");
+  // A click on the summary opens or closes the shown element at once; its toggle event comes a task later.
+  const click = (node) => Object.assign(node, { isConnected: true, open: !node.attrs.open });
+  let shown = chooser();
+  assert.equal(shown.attrs.open, false);
+  click(shown);
+  shown = chooser();
+  assert.equal(shown.attrs.open, true);
+  assert.equal(chooser().attrs.open, true); // and later redraws keep it
+  click(chooser());
+  assert.equal(chooser().attrs.open, false);
+  // A new run's chooser starts closed, even while the previous run's chooser shows open.
+  click(chooser());
+  controls.state.bulk.runRequest = request();
+  assert.equal(chooser().attrs.open, false);
+});
+
+test("a status refresh redraws the retry chooser only when the session model changes", () => {
+  const body = source.match(/function onBulkRetryStatus\(\) \{[\s\S]*?\n\}/)[0];
+  let model = "jev-1.14.0";
+  let redraws = 0;
+  const onStatus = new Function(
+    "currentStatus",
+    "updateBulkRetry",
+    `let bulkRetryModel = "jev-1.14.0"; ${body}; return onBulkRetryStatus;`,
+  )(
+    () => ({ model, spend: { live_calls: redraws } }),
+    () => {
+      redraws += 1;
+    },
+  );
+  onStatus(); // every request refreshes the status
+  assert.equal(redraws, 0);
+  model = "jev-1.13.0";
+  onStatus();
+  onStatus();
+  assert.equal(redraws, 1);
+});
+
 test("the actual request snapshot detaches nested rows and ordered questions from editor mutations", () => {
   const original = request();
   const state = { bulk: { rowsText: original.rowsText, source: original.source, dataset: { id: null } } };

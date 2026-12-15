@@ -96,8 +96,15 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   await expect(draft).toHaveValue("no");
   expect(calls).toHaveLength(3);
 
-  await table.getByText("Choose retry rows · 2 selected", { exact: true }).click();
+  // The spend preview moves the chooser down a line when it arrives, so wait for it before pressing.
+  await expect(table.getByText(/^2 calls · ≤ /)).toBeVisible();
+  // Every request refreshes the status a moment later. A refresh while the mouse button is down keeps the click.
+  await table.getByText("Choose retry rows · 2 selected", { exact: true }).hover();
+  await page.mouse.down();
+  await page.evaluate(() => import("/js/common.js").then(({ refreshStatus }) => refreshStatus()));
+  await page.mouse.up();
   const filter = table.getByRole("combobox", { name: "Retry row filter" });
+  await expect(filter).toBeVisible();
   await filter.focus();
   await filter.selectOption("failed");
   await expect(filter).toBeFocused();
