@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Exported gate scripts (`gate.py` and `gate.mjs`) stop at a line that holds `_expect` or `_test` but isn't one JSON
+  object, such as a row of a JSON array with its trailing comma, and name the line before anything reaches the model.
+  Bulk already refuses such a line. The scripts sent it as text, labels and test marker included.
+- An exported Python gate reads its rows as UTF-8 whatever the system locale. On Windows, `python gate.py < rows.jsonl`
+  sent accented text garbled, and a labeled first row that started with a byte order mark went to the model as text
+  with its labels. Re-export existing gates to pick up both fixes.
+- In **Compare new rows**, **Worth labeling** rows, **Label new traffic** cards and `scripts/check.py --drift` number
+  each row as pasted. When test rows were left out, they counted only the rows sent, so "new row 1" could mean row 4.
+- In Bulk, **Choose retry rows** no longer closes by itself, and clicks on the retry controls are no longer lost, when
+  the page refreshes its status in the background. Every request refreshes the status a moment later, and each refresh
+  rebuilt the retry controls, so a click at that moment did nothing or closed the chooser again.
+- Shield refuses signal weights or policy values that aren't numbers with a 400 naming the field, before any model
+  call. Before, the call was paid for and then failed with a server error, or a `true` or `NaN` value was scored.
+- Claims refuses a policy that isn't an object with a 400 before checking a claim, instead of a server error after
+  the paid call.
+- A quoted `.env` value may be followed by a comment, as in `TYPESAFE_API_KEY="…" # work account`, and a tab before
+  `#` starts a comment. Before, the key kept its quotes and failed with 401.
+- The server answers a session token with non-ASCII characters with 403, and a deeply nested request body with 400.
+  Before, the first dropped the connection and the second returned a server error.
+- Play's 20th answer reads "No. That was your last question." and shows its yes or no colour. It read "No That was
+  your last question." and was coloured "maybe".
+
 - Dispatch and Autopilot read "2:30 p.m.", "10.30am" and "1.30pm" as 14:30, 10:30 and 13:30. Before, they offered
   02:30, 06:00 and 18:00 as the written time, and "13pm" as 13:00.
 - In Claims, the **Ask for another photo below P** cut can no longer sit above **Damage visible at P ≥**: moving one
