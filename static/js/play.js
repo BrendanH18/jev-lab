@@ -85,8 +85,10 @@ async function updateGame(action, payload) {
 function toneFor(turn) {
   if (turn.kind === "win") return "win";
   if (turn.kind === "invalid" || turn.kind === "guess") return "";
-  if (turn.reply === "Yes" || turn.reply === "Probably") return "yes";
-  if (turn.reply === "No" || turn.reply === "Probably not") return "no";
+  // The last turn's reply goes on with "That was your last question."; the answer is the part before it.
+  const answer = turn.reply.split(".")[0];
+  if (answer === "Yes" || answer === "Probably") return "yes";
+  if (answer === "No" || answer === "Probably not") return "no";
   return "maybe";
 }
 

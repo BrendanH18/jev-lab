@@ -17,6 +17,27 @@ class ParseTests(unittest.TestCase):
         text = "# comment\nexport TYPESAFE_API_KEY='abc'\nOTHER=\"x y\"\nPORT=9000 # trailing\n\nBAD LINE\n"
         self.assertEqual(envfile.parse(text), {"TYPESAFE_API_KEY": "abc", "OTHER": "x y", "PORT": "9000"})
 
+    def test_comment_after_a_quoted_value_or_a_tab(self):
+        text = (
+            'TYPESAFE_API_KEY="sk-test-1" # work account\n'
+            "TYPESAFE_DEFAULT_MODEL='jev-1.14.0'  # pinned\n"
+            "JEV_LAB_BUDGET_USD=0.50\t# keep it small\n"
+            'NOTE="a # b"\n'
+            "HASH=abc#def\n"
+            'ODD="a" "b"\n'
+        )
+        self.assertEqual(
+            envfile.parse(text),
+            {
+                "TYPESAFE_API_KEY": "sk-test-1",
+                "TYPESAFE_DEFAULT_MODEL": "jev-1.14.0",
+                "JEV_LAB_BUDGET_USD": "0.50",
+                "NOTE": "a # b",
+                "HASH": "abc#def",
+                "ODD": 'a" "b',
+            },
+        )
+
 
 class WriteTests(unittest.TestCase):
     def setUp(self):

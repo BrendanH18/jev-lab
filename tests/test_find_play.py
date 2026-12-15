@@ -144,6 +144,22 @@ class PlayTests(unittest.TestCase):
         g2 = games.give_up(games.new()["id"])
         self.assertEqual(g2["secret"], "owl")
 
+    def test_last_question_note_follows_a_full_stop(self):
+        cases = {
+            "an answer": ({"is_yes_no_question": 0.9, "answer_is_yes": 0.05}, "No"),
+            "a wrong guess": ({"names_a_guess": 0.9, "guess_matches": 0.05}, "No, it isn't that."),
+        }
+        for label, (picks, reply) in cases.items():
+            with self.subTest(label):
+                games = play.Games(
+                    FakeClient(lambda s, q, picks=picks: picks), words=[{"word": "owl", "category": "animal"}]
+                )
+                g = games.new()
+                for i in range(play.MAX_TURNS):
+                    g = games.ask(g["id"], "question %d" % i)
+                self.assertEqual(g["turns"][-2]["reply"], reply)
+                self.assertEqual(g["turns"][-1]["reply"], reply.rstrip(".") + ". That was your last question.")
+
     def test_word_list_loads(self):
         words = play.load_words()
         self.assertGreater(len(words), 50)

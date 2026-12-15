@@ -62,6 +62,15 @@ class RequestTests(unittest.TestCase):
             self.check(Sec_Fetch_Site="same-origin", X_Jev_Token="nope", Content_Type="application/json"), "token"
         )
 
+    def test_non_ascii_token_is_refused_not_raised(self):
+        # http.server decodes header bytes as Latin-1, so a raw byte such as 0xe9 arrives as "é".
+        for supplied in (TOKEN + "\xe9", "\xe9" * len(TOKEN), "t0ken-abç"):
+            with self.subTest(supplied=supplied):
+                self.assertEqual(
+                    self.check(Sec_Fetch_Site="same-origin", X_Jev_Token=supplied, Content_Type="application/json"),
+                    "token",
+                )
+
     def test_form_content_type_is_refused(self):
         self.assertEqual(
             self.check(

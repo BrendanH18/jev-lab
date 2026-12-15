@@ -18,6 +18,10 @@ from typing import Dict, List, Optional
 
 KEY_NAME = "TYPESAFE_API_KEY"
 _LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+# A quoted value, optionally followed by a comment: KEY="value" # note. The quotes are not part of the value.
+_QUOTED = re.compile(r"""(["'])(.*?)\1(?:\s+#.*)?""")
+# A comment after an unquoted value starts at a space or tab followed by "#".
+_COMMENT = re.compile(r"\s#")
 
 
 class EnvFileError(Exception):
@@ -33,10 +37,11 @@ def parse(text: str) -> Dict[str, str]:
         if not m:
             continue
         value = m.group(2)
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        elif " #" in value:
-            value = value.split(" #", 1)[0].rstrip()
+        quoted = _QUOTED.fullmatch(value)
+        if quoted:
+            value = quoted.group(2)
+        else:
+            value = _COMMENT.split(value, 1)[0].rstrip()
         values[m.group(1)] = value
     return values
 

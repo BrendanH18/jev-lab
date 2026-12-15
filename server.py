@@ -247,13 +247,25 @@ class _IncompleteShieldResponse(JevError):
         self.meta = meta
 
 
+def _shield_numbers(body: dict, name: str):
+    """Shield's weights or policy as sent: absent, or an object of finite numbers. Checked before any call."""
+    value = body.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise BadRequest("%s must be an object" % name)
+    for key, number in value.items():
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+            raise BadRequest("%s.%s must be a number" % (name, key))
+    return value
+
+
 def api_shield(body):
     message = body.get("message") or {}
     if not (message.get("body") or message.get("subject")):
         raise BadRequest("message.body is required")
-    policy = body.get("policy")
-    if policy is not None and not isinstance(policy, dict):
-        raise BadRequest("policy must be an object")
+    policy = _shield_numbers(body, "policy")
+    weights = _shield_numbers(body, "weights")
     vendors = dispatch_world.state["vendors"]
     questions = shield.questions(vendors)
     result = client.system_one(shield.state_for(message), questions)
@@ -267,7 +279,7 @@ def api_shield(body):
         "trace": result.trace(),
         "answers": answers,
         "fact": fact,
-        "verdict": shield.verdict(answers, fact, body.get("weights"), policy),
+        "verdict": shield.verdict(answers, fact, weights, policy),
     }
 
 
@@ -524,12 +536,21 @@ def api_claims_setup(_body):
     }
 
 
+def _claims_policy(body: dict):
+    """Claims coerces each policy value, but the policy itself must be an object. Checked before any call."""
+    policy = body.get("policy")
+    if policy is not None and not isinstance(policy, dict):
+        raise BadRequest("policy must be an object")
+    return policy
+
+
 def api_claims_check(body):
     order = str(body.get("order") or "")
     if order not in dispatch_world.state["orders"]:
         raise BadRequest("Choose an order.")
+    policy = _claims_policy(body)
     image = images.parse_upload(body.get("image") or {})
-    return claims.check(client, dispatch_world, order, str(body.get("note") or ""), image, body.get("policy"))
+    return claims.check(client, dispatch_world, order, str(body.get("note") or ""), image, policy)
 
 
 def api_claims_decide(body):
@@ -538,8 +559,9 @@ def api_claims_decide(body):
     answers, facts = body.get("answers"), body.get("facts")
     if not isinstance(answers, dict) or not isinstance(facts, dict):
         raise BadRequest("answers and facts must be objects")
+    policy = _claims_policy(body)
     try:
-        out = claims.redecide(answers, facts, body.get("policy"))
+        out = claims.redecide(answers, facts, policy)
     except (KeyError, TypeError, ValueError) as err:
         raise BadRequest("Invalid claim answers: %s" % err) from err
     out["compute_ms"] = round((time.perf_counter() - started) * 1000, 3)
@@ -1405,7 +1427,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise BadRequest("Incomplete request body")
                 try:
                     body = json.loads(raw_body.decode()) if length else {}
-                except ValueError as err:
+                except (ValueError, RecursionError) as err:
                     raise BadRequest("Body must be valid JSON: %s" % err) from err
                 if not isinstance(body, dict):
                     raise BadRequest("Body must be a JSON object")
