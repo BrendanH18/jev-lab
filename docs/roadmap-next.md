@@ -25,7 +25,8 @@ Measured on `main` at `131cf78` with `wc -l`, `ls` and `git grep`, and updated o
 startup measurement, the four new browser specs, the guide's docs-label test and the guide trim, and on
 2026-12-10 for four more browser specs. The table was remeasured on 2026-12-12 at `82391d1`
 with the guideline and settlement revision checks and the reference-value audit in the working tree,
-and again on 2026-12-13 after the `common.js` split, the stale-tab route tests and the guide trim.
+again on 2026-12-13 after the `common.js` split, the stale-tab route tests and the guide trim, and the test
+counts on 2026-12-14 after the second bug sweep.
 
 | Item | Value |
 | --- | --- |
@@ -34,11 +35,11 @@ and again on 2026-12-13 after the `common.js` split, the stale-tab route tests a
 | Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07); 18 files since `settings.js` (2026-12-13) |
 | `AGENTS.md` | 240 lines; target ≤250 |
 | Browser specs | 36 spec files in `tests/browser` (2026-12-13) |
-| Node test files | 73 in `tests/js` (2026-12-13) |
+| Node test files | 74 in `tests/js` (2026-12-14) |
 | `docs/workbench.md` | 1,519 lines (2,058 on 2026-12-04) |
-| Python test modules / `def test_` | 56 / 927 |
+| Python test modules / `def test_` | 56 / 941 (2026-12-14) |
 | Python modules in `jev/` | 60 |
-| Open issues and pull requests (`gh`) | none listed on 2026-12-12 |
+| Open issues and pull requests (`gh`) | none listed on 2026-12-14 |
 | Git tags | `v0.3.0` at `e04b26d` |
 
 The startup figure comes from `workbench-startup.spec.mjs`, run on Boat on 2026-12-07.

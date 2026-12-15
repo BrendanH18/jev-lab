@@ -449,6 +449,9 @@ class LabelingTests(Temp):
         self.assertEqual(report["new"]["rows"], 1)
         self.assertEqual(report["labeling"]["items"][0]["row"], {"text": "tech available"})
         self.assertEqual(len(fake.calls), 13)
+        # Rows are numbered as pasted, so the 4th pasted row is new row 4 even with 3 test rows left out.
+        self.assertEqual((report["labeling"]["items"][0]["index"], report["labeling"]["items"][0]["line"]), (3, 4))
+        self.assertEqual([t["index"] for t in report["thin"]], [3])
         self.assertTrue(all("held" not in state["text"] and "marked" not in state["text"] for state, _ in fake.calls))
         self.assertIn("3 of the new rows are test rows", " ".join(report["notes"]))
         with self.assertRaisesRegex(WorkbenchError, "Every new row is a test row"):
@@ -595,6 +598,14 @@ class ScriptTests(Temp):
         self.assertIn("11 dataset rows and 12 new rows", out.splitlines()[0])
         self.assertIn("3 of the new rows are test rows", out)
         self.assertIn("23 live calls", out)
+
+    def test_worth_labeling_rows_are_numbered_as_pasted(self):
+        dataset = workbench.load_dataset("tickets")
+        dataset["rows"][0]["_test"] = True
+        workbench.write_dataset(dataset)
+        new = self.rows_file(["billing 0", '{"text": "billing marked", "_test": true}', "tech new"])
+        code, out = self.main("tickets", "tickets", "--drift", new, client=self.configured())
+        self.assertIn("worth labeling, new row 3 (", out)
 
     def test_exit_status_follows_the_comparison(self):
         same = self.rows_file(["billing again %d" % i for i in range(12)])

@@ -176,7 +176,9 @@ class Games:
         game["traces"].append(result.trace())
         if not game["over"] and len(game["turns"]) >= MAX_TURNS:
             game["over"] = True
-            game["turns"][-1]["reply"] += " That was your last question."
+            # Answers such as "Yes" carry no full stop; guesses and hints already end with one.
+            reply = turn["reply"] if turn["reply"].endswith(".") else turn["reply"] + "."
+            turn["reply"] = reply + " That was your last question."
         return self.public(game)
 
     def give_up(self, game_id: str) -> dict:

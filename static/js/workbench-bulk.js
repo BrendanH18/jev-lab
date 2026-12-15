@@ -261,6 +261,16 @@ function currentBulkRetryPlan() {
 }
 
 let bulkRetryListening = false;
+// Every request refreshes the status a moment later (common.js), and the retry plan reads only its model. Redraw the
+// chooser only when that changes: a redraw while the mouse button is down on one of its controls drops the click.
+let bulkRetryModel;
+function onBulkRetryStatus() {
+  const model = currentStatus()?.model;
+  if (model === bulkRetryModel) return;
+  bulkRetryModel = model;
+  updateBulkRetry();
+}
+
 function updateBulkRetry() {
   const host = $("#bulk-retry");
   if (!host) return;
@@ -277,6 +287,9 @@ function bulkRetryControls() {
   const plan = currentBulkRetryPlan();
   if (!bulkRetryRows(W.bulk.result).length) return [];
   const selection = bulkRetrySelection();
+  // A click on the summary opens or closes the chooser at once, but its toggle event comes a task later. A redraw in
+  // between keeps the chooser as the page shows it instead of undoing the click.
+  if (selection?.details?.isConnected) selection.open = selection.details.open;
   const visible = bulkRetryRows(W.bulk.result, selection?.filter);
   const changeShown = (checked) => {
     for (const row of visible)
@@ -284,6 +297,105 @@ function bulkRetryControls() {
       else selection.selected.delete(row.index);
     updateBulkRetry();
   };
+  const chooser = selection
+    ? h(
+        "details",
+        {
+          open: selection.open,
+          style: { flexBasis: "100%" },
+          ontoggle: (e) => {
+            if (e.target.isConnected) selection.open = e.target.open;
+          },
+        },
+        h("summary", { id: "bulk-retry-summary" }, `Choose retry rows · ${plan.indices.length} selected`),
+        h(
+          "div",
+          { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
+          h(
+            "div",
+            { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
+            h(
+              "label",
+              {},
+              "Show ",
+              h(
+                "select",
+                {
+                  class: "input",
+                  id: "bulk-retry-filter",
+                  "aria-label": "Retry row filter",
+                  disabled: W.bulk.running,
+                  onchange: (e) => {
+                    selection.filter = e.target.value;
+                    updateBulkRetry();
+                  },
+                },
+                [
+                  ["all", "All unanswered"],
+                  ["failed", "Failed"],
+                  ["skipped", "Skipped"],
+                ].map(([value, label]) => h("option", { value, selected: selection.filter === value }, label)),
+              ),
+            ),
+            h(
+              "button",
+              {
+                class: "btn sm ghost",
+                id: "bulk-retry-select-shown",
+                disabled: W.bulk.running || !visible.length,
+                onclick: () => changeShown(true),
+              },
+              "Select shown",
+            ),
+            h(
+              "button",
+              {
+                class: "btn sm ghost",
+                id: "bulk-retry-clear-shown",
+                disabled: W.bulk.running || !visible.length,
+                onclick: () => changeShown(false),
+              },
+              "Clear shown",
+            ),
+            h(
+              "span",
+              { class: "faint", style: { fontSize: "12px" } },
+              "Filters keep your selection; the retry includes selected rows in every filter.",
+            ),
+          ),
+          h(
+            "div",
+            { class: "grid", id: "bulk-retry-list", style: { gap: "6px", maxHeight: "260px", overflow: "auto" } },
+            visible.length
+              ? visible.map((row) =>
+                  h(
+                    "label",
+                    { style: { display: "flex", gap: "8px", alignItems: "start", fontSize: "12px" } },
+                    h("input", {
+                      type: "checkbox",
+                      id: `bulk-retry-row-${row.index}`,
+                      checked: selection.selected.has(row.index),
+                      disabled: W.bulk.running,
+                      "aria-label": `Retry row ${row.index + 1}`,
+                      onchange: (e) => {
+                        if (e.target.checked) selection.selected.add(row.index);
+                        else selection.selected.delete(row.index);
+                        updateBulkRetry();
+                      },
+                    }),
+                    h(
+                      "span",
+                      {},
+                      `Row ${row.index + 1} · ${row.error ? "Failed" : "Skipped"}${isTest(row) ? " · test" : ""} · ${rowText(row.row)}`,
+                    ),
+                  ),
+                )
+              : h("span", { class: "faint" }, "No unanswered rows match this filter."),
+          ),
+        ),
+      )
+    : null;
+  if (selection) selection.details = chooser;
   return [
     h(
       "button",
@@ -297,110 +409,14 @@ function bulkRetryControls() {
       plan.reason ||
         "Only selected unanswered rows make new calls. Successful answers and your labels stay in this page; totals include every attempt.",
     ),
-    selection
-      ? h(
-          "details",
-          {
-            open: selection.open,
-            style: { flexBasis: "100%" },
-            ontoggle: (e) => {
-              if (e.target.isConnected) selection.open = e.target.open;
-            },
-          },
-          h("summary", { id: "bulk-retry-summary" }, `Choose retry rows · ${plan.indices.length} selected`),
-          h(
-            "div",
-            { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
-            h(
-              "div",
-              { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
-              h(
-                "label",
-                {},
-                "Show ",
-                h(
-                  "select",
-                  {
-                    class: "input",
-                    id: "bulk-retry-filter",
-                    "aria-label": "Retry row filter",
-                    disabled: W.bulk.running,
-                    onchange: (e) => {
-                      selection.filter = e.target.value;
-                      updateBulkRetry();
-                    },
-                  },
-                  [
-                    ["all", "All unanswered"],
-                    ["failed", "Failed"],
-                    ["skipped", "Skipped"],
-                  ].map(([value, label]) => h("option", { value, selected: selection.filter === value }, label)),
-                ),
-              ),
-              h(
-                "button",
-                {
-                  class: "btn sm ghost",
-                  id: "bulk-retry-select-shown",
-                  disabled: W.bulk.running || !visible.length,
-                  onclick: () => changeShown(true),
-                },
-                "Select shown",
-              ),
-              h(
-                "button",
-                {
-                  class: "btn sm ghost",
-                  id: "bulk-retry-clear-shown",
-                  disabled: W.bulk.running || !visible.length,
-                  onclick: () => changeShown(false),
-                },
-                "Clear shown",
-              ),
-              h(
-                "span",
-                { class: "faint", style: { fontSize: "12px" } },
-                "Filters keep your selection; the retry includes selected rows in every filter.",
-              ),
-            ),
-            h(
-              "div",
-              { class: "grid", id: "bulk-retry-list", style: { gap: "6px", maxHeight: "260px", overflow: "auto" } },
-              visible.length
-                ? visible.map((row) =>
-                    h(
-                      "label",
-                      { style: { display: "flex", gap: "8px", alignItems: "start", fontSize: "12px" } },
-                      h("input", {
-                        type: "checkbox",
-                        id: `bulk-retry-row-${row.index}`,
-                        checked: selection.selected.has(row.index),
-                        disabled: W.bulk.running,
-                        "aria-label": `Retry row ${row.index + 1}`,
-                        onchange: (e) => {
-                          if (e.target.checked) selection.selected.add(row.index);
-                          else selection.selected.delete(row.index);
-                          updateBulkRetry();
-                        },
-                      }),
-                      h(
-                        "span",
-                        {},
-                        `Row ${row.index + 1} · ${row.error ? "Failed" : "Skipped"}${isTest(row) ? " · test" : ""} · ${rowText(row.row)}`,
-                      ),
-                    ),
-                  )
-                : h("span", { class: "faint" }, "No unanswered rows match this filter."),
-            ),
-          ),
-        )
-      : null,
+    chooser,
   ];
 }
 
 export function renderBulk() {
   if (!bulkRetryListening) {
-    window.addEventListener("jev:status", updateBulkRetry);
+    bulkRetryModel = currentStatus()?.model;
+    window.addEventListener("jev:status", onBulkRetryStatus);
     bulkRetryListening = true;
   }
   const b = W.bulk;

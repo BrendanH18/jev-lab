@@ -74,7 +74,8 @@ def check_request(
     if origin == "null":
         return "origin"
     supplied = headers.get(TOKEN_HEADER) or ""
-    if not supplied or not secrets.compare_digest(supplied, token):
+    # compare_digest raises on non-ASCII text; the token is ASCII, so such a header can never match.
+    if not supplied or not supplied.isascii() or not secrets.compare_digest(supplied, token):
         return "token"
     if has_body and not (headers.get("Content-Type") or "").lower().startswith("application/json"):
         return "content-type"

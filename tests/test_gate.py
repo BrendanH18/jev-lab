@@ -668,6 +668,68 @@ assert.equal(unsure.route, "review");
             all(json.loads(line)["provenance"] == gate.provenance(QUESTIONS, GATES, model="jev-1.14.0") for line in out)
         )
 
+    def scripts(self, exported, answers):
+        """The exported files ready to run as scripts against the stand-in SDKs: [(name, argv)], Node when present."""
+        (self.tmp / "typesafe_sdk.py").write_text(FAKE_SDK)
+        (self.tmp / "gate.py").write_text(exported["python"])
+        (self.tmp / "answers.json").write_text(json.dumps(answers))
+        out = [("python", [sys.executable, "gate.py"])]
+        if shutil.which("node"):
+            package = self.tmp / "node_modules" / "@typesafe-ai" / "sdk"
+            package.mkdir(parents=True, exist_ok=True)
+            (package / "package.json").write_text(json.dumps({"type": "module", "main": "index.mjs"}))
+            (package / "index.mjs").write_text(FAKE_JS_SDK)
+            (self.tmp / "gate.mjs").write_text(exported["javascript"])
+            out.append(("javascript", ["node", "gate.mjs"]))
+        return out
+
+    def run_script(self, argv, rows, **env):
+        """(exit status, stdout lines, stderr, states the model was sent) for one script run over rows (bytes)."""
+        states = self.tmp / "states.jsonl"
+        states.unlink(missing_ok=True)
+        env = dict(
+            os.environ,
+            FAKE_ANSWERS=str(self.tmp / "answers.json"),
+            FAKE_STATES=str(states),
+            PYTHONPATH=str(self.tmp),
+            **env,
+        )
+        done = subprocess.run(argv, input=rows, capture_output=True, env=env, cwd=self.tmp)
+        sent = [json.loads(line) for line in states.read_text(encoding="utf-8").splitlines()] if states.exists() else []
+        return done.returncode, done.stdout.decode("utf-8").splitlines(), done.stderr.decode("utf-8", "replace"), sent
+
+    def test_scripts_refuse_a_labeled_line_that_is_not_one_json_object(self):
+        # The third line is a row of a JSON array, with its comma. As text, its labels and test marker reached the model.
+        rows = (
+            '{"text": "First", "_expect": {"is_urgent": true}}\n'
+            'My "_expect" note is prose, not a key\n'
+            '{"text": "Refund please", "_expect": {"is_urgent": true}, "_test": true},\n'
+            '{"text": "Never sent"}\n'
+        )
+        with self.assertRaisesRegex(workbench.WorkbenchError, "^Line 3 holds labels or a test marker"):
+            workbench.parse_rows(rows)  # Bulk refuses the same line
+        exported = gate.export(QUESTIONS, GATES, "confidence", "jev-1.14.0")
+        for name, argv in self.scripts(exported, CASES[:5]):
+            with self.subTest(script=name):
+                code, out, err, sent = self.run_script(argv, rows.encode("utf-8"))
+                self.assertEqual(sent, [{"text": "First"}, {"text": 'My "_expect" note is prose, not a key'}])
+                self.assertEqual([json.loads(line)["row"] for line in out], sent)
+                self.assertEqual(code, 1, err)
+                self.assertIn("Line 3 holds labels or a test marker but is not one JSON object", err)
+                code, out, err, sent = self.run_script(argv, b'[{"text": "In an array", "_test": true}]\n')
+                self.assertEqual((sent, out, code), ([], [], 1), err)
+                self.assertIn("Line 1 holds labels or a test marker", err)
+
+    def test_python_script_reads_utf8_rows_whatever_the_locale(self):
+        # Windows reads redirected input in its ANSI code page unless told otherwise, as PYTHONIOENCODING does here.
+        rows = '\ufeff{"text": "Café crème", "_expect": {"is_urgent": true}}\nNaïve question about the órder\n'
+        exported = gate.export(QUESTIONS, GATES, "confidence", "jev-1.14.0")
+        [(_, argv), *_] = self.scripts(exported, CASES[:2])
+        code, out, err, sent = self.run_script(argv, rows.encode("utf-8"), PYTHONIOENCODING="cp1252")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sent, [{"text": "Café crème"}, {"text": "Naïve question about the órder"}])
+        self.assertEqual([json.loads(line)["row"] for line in out], sent)
+
     def test_python_with_the_real_sdk(self):
         sent = []
 

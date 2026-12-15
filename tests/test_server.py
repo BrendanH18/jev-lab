@@ -551,6 +551,14 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(headers["Connection"], "close")
         self.assertEqual(json.loads(body)["reason"], "token")
 
+    def test_non_ascii_session_token_gets_a_403_response(self):
+        # http.client sends the header as Latin-1 bytes, which the server decodes back to "é".
+        status, _, body = self.request(
+            "POST", "/api/workbench/export", "{}", self.post_headers(**{"X-Jev-Token": "\xe9" * 8})
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["reason"], "token")
+
     def test_invalid_content_lengths_are_rejected_without_reading_body(self):
         for length in ("not-a-number", "-1"):
             with self.subTest(length=length):
@@ -594,8 +602,9 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["error"], "Body must be a JSON object")
 
     def test_invalid_json_bodies_are_rejected(self):
-        for body in ("{", b"\xff"):
-            with self.subTest(body=body):
+        # A body nested deeper than the JSON decoder recurses is invalid input, not a server error.
+        for label, body in (("unfinished", "{"), ("not UTF-8", b"\xff"), ("nested too deep", "[" * 100_000)):
+            with self.subTest(body=label):
                 status, _, response = self.request("POST", "/api/workbench/export", body, self.post_headers())
                 self.assertEqual(status, 400)
                 self.assertTrue(
@@ -1022,6 +1031,38 @@ class HttpTests(unittest.TestCase):
             batch = server.api_shield_batch({"messages": [message], "policy": ["invalid"]})
             self.assertEqual(batch["results"], [{"id": "a", "error": "policy must be an object", "status": 400}])
             client.system_one.assert_not_called()
+
+    def test_malformed_shield_weights_and_claims_policy_fail_before_model_calls(self):
+        message = {"id": "a", "subject": "One", "body": "Hello"}
+        client = FakeClient()
+        shield_cases = (
+            ({"weights": ["pressure"]}, "weights must be an object"),
+            ({"weights": {"pressure": "high"}}, "weights.pressure must be a number"),
+            ({"weights": {"pressure": True}}, "weights.pressure must be a number"),
+            ({"policy": {"review_at": None}}, "policy.review_at must be a number"),
+            ({"policy": {"quarantine_at": float("nan")}}, "policy.quarantine_at must be a number"),
+        )
+        claim = {"order": "A-1041", "image": {"sample": "torn-bag"}, "note": "The bag arrived torn"}
+        answers = fake_answers(server.claims.questions(with_box=False))
+        decided = {"answers": answers, "facts": server.claims.order_facts(server.dispatch_world, "A-1041")}
+        with patch.object(server, "client", client):
+            for settings, error in shield_cases:
+                with self.subTest(settings=settings):
+                    # Over HTTP: a 400 with the reason, where the paid call used to end in a 500.
+                    status, _, response = self.request(
+                        "POST", "/api/shield", json.dumps(dict(settings, message=message)), self.post_headers()
+                    )
+                    self.assertEqual((status, json.loads(response)["error"]), (400, error))
+                    batch = server.api_shield_batch(dict(settings, messages=[message]))
+                    self.assertEqual(batch["results"], [{"id": "a", "error": error, "status": 400}])
+            for policy in (["damage_yes"], "strict"):
+                with self.subTest(policy=policy):
+                    for path, body in (("/api/claims/check", claim), ("/api/claims/decide", decided)):
+                        status, _, response = self.request(
+                            "POST", path, json.dumps(dict(body, policy=policy)), self.post_headers()
+                        )
+                        self.assertEqual((status, json.loads(response)["error"]), (400, "policy must be an object"))
+        self.assertEqual(client.calls, [])
 
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
         def reset_world(state, questions):
