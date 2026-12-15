@@ -708,19 +708,26 @@ def _incomplete(bulk: dict, what: str) -> List[str]:
     return out
 
 
-def prepare(dataset_id: str, rows: Any, model: Optional[str] = None, *, preview_revision: Any = None) -> tuple:
-    """(dataset, check, new rows to send, new rows left out as test rows, questions, model asked) for a drift run.
-    The run sends the dataset's tuning rows, then these new rows, one call per row each."""
+def _prepare(dataset_id: str, rows: Any, model: Optional[str], preview_revision: Any) -> tuple:
+    """prepare, then the position of each row sent among the pasted new rows."""
     dataset, check = checks.load(dataset_id, preview_revision=preview_revision)
     fresh = new_rows(rows)
     held_keys = {driftsession.input_key(row) for row in dataset["rows"] if workbench.row_test(row)}
-    available = [row for row in fresh if not workbench.row_test(row) and driftsession.input_key(row) not in held_keys]
-    held_out = len(fresh) - len(available)
-    fresh = available  # an unmarked copy of a saved test row must not reveal its answer either
+    positions = [
+        i for i, row in enumerate(fresh) if not workbench.row_test(row) and driftsession.input_key(row) not in held_keys
+    ]
+    held_out = len(fresh) - len(positions)
+    fresh = [fresh[i] for i in positions]  # an unmarked copy of a saved test row must not reveal its answer either
     if not fresh:
         raise WorkbenchError("Every new row is a test row. Test rows are left out, so their answers stay hidden.")
     questions = workbench.bulk_questions(dataset["questions"])
-    return dataset, check, fresh, held_out, questions, checks.asked_model(check, model)
+    return dataset, check, fresh, held_out, questions, checks.asked_model(check, model), positions
+
+
+def prepare(dataset_id: str, rows: Any, model: Optional[str] = None, *, preview_revision: Any = None) -> tuple:
+    """(dataset, check, new rows to send, new rows left out as test rows, questions, model asked) for a drift run.
+    The run sends the dataset's tuning rows, then these new rows, one call per row each."""
+    return _prepare(dataset_id, rows, model, preview_revision)[:6]
 
 
 def run(
@@ -729,9 +736,7 @@ def run(
     """Send the saved dataset's rows, then the new rows, to the model with the dataset's questions, and compare
     them through its check's gate. The dataset run is also judged as a check run is, so the report says whether
     the gate still holds on the rows it was tuned on. model: ask this model instead of the one the check names."""
-    dataset, check, fresh, held_out, questions, asked = prepare(
-        dataset_id, rows, model, preview_revision=preview_revision
-    )
+    dataset, check, fresh, held_out, questions, asked, positions = _prepare(dataset_id, rows, model, preview_revision)
     ref = workbench.run_bulk(client, workbench.tuning_rows(dataset), questions, model=asked)
     if ref["stopped"]:  # a missing key or the budget: the new rows would stop too
         new = {
@@ -745,6 +750,8 @@ def run(
         }
     else:
         new = workbench.run_bulk(client, fresh, questions, model=asked)
+        for result in new["results"]:  # number new rows as pasted, counting the test rows left out
+            result["index"] = positions[result["index"]]
     report = compare(ref["results"], new["results"], check, questions, dataset)
     problems = _incomplete(ref, "dataset rows") + ([] if ref["stopped"] else _incomplete(new, "new rows"))
     if problems:
