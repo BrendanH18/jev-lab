@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { startBrowserApp, servedPath } from "./app.mjs";
 
 const calls = [];
 let app;
@@ -32,7 +32,7 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   context.on("page", watchErrors);
   const copiesModule = "/js/workbench-review-copies.js";
   const requests = [];
-  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  page.on("request", (request) => requests.push(servedPath(request.url())));
 
   // Set up the saved check and use its exported provenance in the synthetic decisions file.
   const workbench = `${app.base}/workbench#bulk`;

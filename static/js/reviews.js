@@ -49,7 +49,7 @@ const PRIORITY_TONE = { P1: "critical", P2: "warning", P3: "" };
 const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
 
 async function boot() {
-  await initChrome("/reviews");
+  await initChrome();
   installPalette();
   S.setup = await api("/api/reviews/setup");
   S.policy = { ...S.setup.policy };

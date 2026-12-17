@@ -307,7 +307,7 @@ function renderResult() {
   );
 }
 async function boot() {
-  await initChrome("/counter");
+  await initChrome();
   installPalette();
   S.setup = await api("/api/counter/setup");
   S.policy = { ...S.setup.policy };

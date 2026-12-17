@@ -51,7 +51,8 @@
     .ledger .bad { background: var(--critical-soft); }
     @media (max-width: 1240px) { .main-grid { grid-template-columns: minmax(0, 1fr); } }
     @media (max-width: 980px) { .flow-head { display: none; } .row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 720px) { .score-grid, .row { grid-template-columns: minmax(0, 1fr); } .tiles { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 980px) { .tiles { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 720px) { .score-grid, .row { grid-template-columns: minmax(0, 1fr); } }
   </style>
 </head>
 <body>
@@ -60,7 +61,7 @@
       <div>
         <div class="eyebrow">App 3 · Autopilot = Shield + Dispatch</div>
         <h1>An inbox that handles itself without getting scammed</h1>
-        <p class="lede">Every email gets <b>one</b> Jev call that asks Shield's questions and Dispatch's questions together. Shield's verdict decides whether an action is allowed, and Shield's sender checks feed Dispatch's permission rules. The right-hand column uses the same answers to show what Dispatch would have done alone, with no idea who sent the email, so the comparison costs nothing extra. When an email has a photo attached, Claims' photo questions join the same call, and a damage refund goes through only if the photo shows the damage.</p>
+        <p class="lede">Every email gets <b>one</b> Jev call that asks Shield's and Dispatch's questions together, so Shield's verdict decides whether an action is allowed. The right-hand column shows what Dispatch would have done alone, from the same answers.</p>
       </div>
       <div style="flex:1"></div>
       <div class="controls">
@@ -70,7 +71,7 @@
       </div>
     </div>
 
-    <div class="grid score-grid" id="scores" style="margin-bottom:16px"></div>
+    <div class="grid score-grid" id="scores" style="margin-bottom:16px; min-height:100px"></div>
 
     <div class="grid main-grid">
       <section class="flow">

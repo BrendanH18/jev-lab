@@ -186,7 +186,7 @@ export async function exportGate(body, title) {
     const out = await api("/api/workbench/gate/export", body);
     W.bulk.gateExport = { out, title, tab: W.bulk.gateExport?.tab || "python" };
     render();
-    $("#gate-export")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#gate-export")?.scrollIntoView({ block: "start" });
   } catch (e) {
     handleError(e);
   }

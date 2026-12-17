@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { startBrowserApp } from "./app.mjs";
+import { startBrowserApp, servedPath } from "./app.mjs";
 
 const calls = [];
 let app;
@@ -200,7 +200,7 @@ test("Reviews to Workbench produces a runnable gate and CI check", async ({ cont
   await expect(dataset.getByText("loaded", { exact: true })).toBeVisible();
   const ruleEffects = "**/js/workbench-policy-rule-effects.js";
   const requests = [];
-  workbench.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  workbench.on("request", (request) => requests.push(servedPath(request.url())));
   await run.click();
   const policy = workbench.locator("#policy");
   await expect(policy.getByRole("heading", { name: "Policy", exact: true })).toBeVisible();

@@ -85,6 +85,17 @@ function renderPalette(commands, mac, close) {
         : h("div", { class: "empty" }, "No command matches."),
     );
   }
+  function highlight(next) {
+    for (const [at, on] of [
+      [index, false],
+      [next, true],
+    ]) {
+      list.children[at].classList.toggle("active", on);
+      list.children[at].setAttribute("aria-selected", String(on));
+    }
+    index = next;
+    list.children[next].scrollIntoView({ block: "nearest" });
+  }
   const input = h("input", {
     class: "input",
     type: "search",
@@ -101,8 +112,7 @@ function renderPalette(commands, mac, close) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         if (results.length) {
-          index = (index + (event.key === "ArrowDown" ? 1 : results.length - 1)) % results.length;
-          fill();
+          highlight((index + (event.key === "ArrowDown" ? 1 : results.length - 1)) % results.length);
         }
       } else if (event.key === "Enter") {
         event.preventDefault();
@@ -197,7 +207,7 @@ function renderKeyboardHelp(commands, mac, close) {
 
 const macKeyboard = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 
-// Install after the top bar is drawn. Escape and focus return are handled by the shared layer stack.
+// Escape and focus return are handled by the shared layer stack.
 export function installPalette({ mac = macKeyboard() } = {}) {
   if (installed) return installed;
   let close = null;
@@ -261,20 +271,7 @@ export function installPalette({ mac = macKeyboard() } = {}) {
       runCommand(command);
     }
   });
-  $(".topbar .spacer")?.after(
-    h(
-      "button",
-      {
-        class: "btn sm ghost palette-button",
-        type: "button",
-        title: "Command palette (Ctrl or Cmd + K)",
-        "aria-haspopup": "dialog",
-        onclick: open,
-      },
-      icon("search"),
-      "Commands",
-    ),
-  );
+  $(".palette-button").addEventListener("click", open);
   installed = { open, close: () => close?.(), openHelp };
   return installed;
 }

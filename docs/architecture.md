@@ -20,7 +20,11 @@ flowchart LR
 ```
 
 [`server.py`](../server.py) defines page mappings, JSON routes, key onboarding, and the HTTP
-handler. Served pages receive a per-process token. [`static/js/common.js`](../static/js/common.js)
+handler. `render_page` sends each page with what its first paint needs: a per-process token, the connection
+status, the top bar ([`static/partials/topbar.html`](../static/partials/topbar.html)), the stored theme and
+preload links for the modules it imports. Scripts and styles are requested under `/v/<asset version>/`. The
+version changes when a file in `static/js` or `static/css` does, so browsers keep those files until then.
+[`static/js/common.js`](../static/js/common.js)
 adds that token to requests, builds shared UI elements, and renders model answers and traces.
 [`static/js/settings.js`](../static/js/settings.js) holds the API key and safety dialog, which
 `common.js` re-exports as `openSettings`. The trace drawer's **Open in Workbench** passes the

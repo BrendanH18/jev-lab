@@ -92,7 +92,7 @@ function nextQueueRow(id, direction = 1) {
   q.nextLine = item.line;
   render();
   const card = document.getElementById(`queue-${id}-${item.line}`);
-  card?.scrollIntoView({ block: "center", behavior: "smooth" });
+  card?.scrollIntoView({ block: "center" });
   (card?.querySelector(".label-sel.open") || card)?.focus({ preventScroll: true });
 }
 
@@ -1106,7 +1106,7 @@ function focusReviewCopy(id, line) {
   queue.nextLine = line;
   render();
   const card = document.getElementById(cardId);
-  card?.scrollIntoView({ block: "center", behavior: "smooth" });
+  card?.scrollIntoView({ block: "center" });
   (card?.querySelector(".label-sel.open") || card?.querySelector("select:not(:disabled)") || card)?.focus({
     preventScroll: true,
   });

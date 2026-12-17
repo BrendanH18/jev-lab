@@ -52,7 +52,7 @@ const KIND_LABELS = {
 };
 
 async function boot() {
-  await initChrome("/claims");
+  await initChrome();
   installPalette();
   S.setup = await api("/api/claims/setup");
   S.policy = { ...S.setup.policy };

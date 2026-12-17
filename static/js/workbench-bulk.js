@@ -483,7 +483,7 @@ export function renderBulk() {
               onclick: () => {
                 b.csv.open = !b.csv.open;
                 render();
-                if (b.csv.open) $("#csv-import")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                if (b.csv.open) $("#csv-import")?.scrollIntoView({ block: "start" });
               },
             },
             "Import CSV",
@@ -679,10 +679,7 @@ async function runBulk() {
       await Promise.all([recalibrate(), repolicy(), loadPictureUrls(b.result.results)]);
       if (b.result.stopped) toast(b.result.stopped, "error");
       render();
-      ($(W.advanced ? "#calibrate" : "#policy") || $("#bulk-table"))?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      ($(W.advanced ? "#calibrate" : "#policy") || $("#bulk-table"))?.scrollIntoView({ block: "start" });
     } catch (e) {
       handleError(e);
       render();

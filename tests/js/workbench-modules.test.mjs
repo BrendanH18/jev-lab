@@ -227,14 +227,14 @@ test("a Workbench module imports every name it uses from another Workbench modul
 });
 
 test("every Workbench module can load first without touching an import at load time", () => {
-  // A small stand-in for the browser globals the page's modules reach for while booting; fetch never answers, so
+  // A small stand-in for the browser globals and the served page the modules reach for while booting; fetch never answers, so
   // boot() waits forever and the process exits once the modules have evaluated.
   const stub = `
-    class El { constructor() { this.style = {}; } setAttribute() {} addEventListener() {} append() {} prepend() {}
+    class El { constructor() { this.style = {}; this.classList = { toggle() {} }; this.textContent = "{}"; } setAttribute() {} addEventListener() {} append() {} prepend() {}
       replaceChildren() {} querySelector() { return null; } querySelectorAll() { return []; } }
     globalThis.Node = El;
     globalThis.document = { body: new El(), createElement: () => new El(), createElementNS: () => new El(),
-      createTextNode: () => new El(), querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
+      createTextNode: () => new El(), querySelector: () => new El(), querySelectorAll: () => [], addEventListener() {} };
     globalThis.window = { addEventListener() {}, scrollTo() {} };
     globalThis.location = { hash: "", pathname: "/workbench" };
     globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };

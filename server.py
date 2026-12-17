@@ -10,16 +10,20 @@ by jev/security.py so that other websites cannot drive this server or spend your
 
 from __future__ import annotations
 
+import base64
+import functools
 import hashlib
 import json
 import math
 import mimetypes
 import os
+import re
 import sys
 import threading
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlparse
 
 from jev import (
@@ -104,6 +108,8 @@ SESSION_TOKEN = security.new_token()
 _approved_lock = threading.RLock()
 _dispatch_generation = security.new_token()
 _approved_plans: dict = {}
+GIT_CHECK_SECONDS = 60
+_git_checked: tuple | None = None
 
 
 class BadRequest(Exception):
@@ -113,13 +119,33 @@ class BadRequest(Exception):
 # --- status and key management ------------------------------------------------------------
 
 
+def _git_checks() -> tuple[list, bool]:
+    """The `.env` preflight and whether this is a git checkout, for display. Each takes several git processes, and every
+    page and every POST asks for the status, so the answer is kept until a file git reads here changes, for at most
+    GIT_CHECK_SECONDS. Saving a key runs its own preflight (jev/envfile.py) and never trusts this one."""
+    global _git_checked
+    stamps = []
+    for name in ("", ".gitignore", ".git", ".git/index", ".git/info/exclude"):
+        try:
+            stamps.append(os.stat(PROJECT_ROOT / name).st_mtime_ns)
+        except OSError:
+            stamps.append(None)
+    key = (PROJECT_ROOT, *stamps)
+    known = _git_checked
+    if known and known[0] == key and time.monotonic() - known[1] < GIT_CHECK_SECONDS:
+        return known[2]
+    result = (envfile.preflight(PROJECT_ROOT), envfile.in_git_repo(PROJECT_ROOT))
+    _git_checked = (key, time.monotonic(), result)
+    return result
+
+
 def env_status() -> dict:
-    problems = envfile.preflight(PROJECT_ROOT)
+    problems, git_repo = _git_checks()
     return {
         "path": ".env",
         "exists": settings.env_file.exists(),
         "perms_ok": envfile.permissions_ok(settings.env_file),
-        "git_repo": envfile.in_git_repo(PROJECT_ROOT),
+        "git_repo": git_repo,
         "problems": problems,
         "can_save": not problems,
     }
@@ -1351,15 +1377,74 @@ ROUTES = {
     ("POST", "/api/workbench/compare/score"): api_wb_compare_score,
 }
 
+# Shows a stored light or dark choice before the first paint; static/js/chrome.js (THEME_KEY) owns it from there. It is
+# the only inline script, and the policy below names it by its hash.
+THEME_SCRIPT = (
+    'try{const t=localStorage.getItem("jev:theme");'
+    'if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch{}'
+)
 CSP = (
-    "default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; "
+    "default-src 'self'; script-src 'self' 'sha256-%s'; connect-src 'self'; img-src 'self' data:; "
     "style-src 'self' 'unsafe-inline'; font-src 'none'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-)
+) % base64.b64encode(hashlib.sha256(THEME_SCRIPT.encode()).digest()).decode()
+
+# Scripts and styles are requested under /v/<asset version>/, so a browser keeps them without asking again. Modules
+# import each other by relative path, which keeps a page's whole import graph on the version the page was served with.
+VERSIONED_ASSET = re.compile(r"/v/([0-9a-f]{16})(/(?:js|css)/.+)")
+
+
+def asset_version() -> str:
+    """Changes whenever a file in static/js or static/css is added, removed or edited."""
+    files = []
+    for folder in ("css", "js"):
+        with os.scandir(STATIC / folder) as entries:
+            files += [(folder, e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in entries if e.is_file()]
+    return hashlib.sha256(repr(sorted(files)).encode()).hexdigest()[:16]
+
+
+STATIC_IMPORT = re.compile(r'^(?:import|export)\b[^;"]*"\./([\w-]+\.js)";', re.MULTILINE)
+
+
+@functools.lru_cache(maxsize=32)
+def module_graph(folder: Path, entry: str, _version: str) -> tuple:
+    """Every module `entry` imports at load, directly or not, so the page can ask for all of them at once instead of
+    finding each level after parsing the one above."""
+    found = [entry]
+    for name in found:
+        found += [m for m in STATIC_IMPORT.findall((folder / name).read_text(encoding="utf-8")) if m not in found]
+    return tuple(dict.fromkeys(found[1:]))
+
+
+def render_page(path: str) -> bytes:
+    """A page with everything its first paint needs: the top bar, the stored theme, the session token and the status."""
+    html = (STATIC / PAGES[path]).read_text(encoding="utf-8")
+    bar = (STATIC / "partials" / "topbar.html").read_text(encoding="utf-8")
+    bar = bar.replace('<a href="%s"' % path, '<a href="%s" aria-current="page"' % path)
+    demo = re.search(r'<a href="%s" aria-current="page" class="demo"><b>(.*?)</b>' % re.escape(path), bar)
+    if demo:
+        bar = bar.replace(">Demos</button>", ' class="current"><span>Demos / </span>%s</button>' % demo[1])
+    version = asset_version()
+    entry = re.search(r'<script type="module" src="/js/([\w-]+\.js)"', html)
+    modules = module_graph(STATIC / "js", entry[1], version) if entry else ()
+    head = (
+        '<meta name="jev-csrf" content="%s">\n<script type="application/json" id="jev-status">%s</script>\n%s</head>'
+    ) % (
+        SESSION_TOKEN,
+        json.dumps(api_status({})).replace("<", "\\u003c"),
+        "".join('<link rel="modulepreload" href="/js/%s">\n' % name for name in modules),
+    )
+    # The theme script goes ahead of the stylesheet, because a script after one waits for it.
+    html = html.replace("<head>", "<head>\n<script>%s</script>" % THEME_SCRIPT, 1)
+    html = html.replace("</head>", head, 1).replace("<body>", "<body>\n" + bar, 1)
+    return re.sub(r'\b(href|src)="/(css|js)/', r'\1="/v/%s/\2/' % version, html).encode()
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # Headers and body are two small writes. On a kept-alive connection Nagle's algorithm holds the second until the
+    # browser's delayed acknowledgement of the first, which added about 40 ms to every request.
+    disable_nagle_algorithm = True
     server_version = "JevLab/" + VERSION
     port = 8321
 
@@ -1368,7 +1453,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         sys.stderr.write("  %s  %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
 
-    def _send(self, status, payload, content_type="application/json", *, etag=None):
+    def _send(self, status, payload, content_type="application/json", *, etag=None, immutable=False):
         data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         self.send_response(status)
         if status != 304:
@@ -1378,7 +1463,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
         if etag:
             self.send_header("ETag", etag)
-        self.send_header("Cache-Control", "no-cache" if etag else "no-store")
+        cache = "private, max-age=31536000, immutable" if immutable else "no-cache" if etag else "no-store"
+        self.send_header("Cache-Control", cache)
         if self.close_connection:
             self.send_header("Connection", "close")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1469,9 +1555,12 @@ class Handler(BaseHTTPRequestHandler):
         if method != "GET":
             return self._send(404, {"error": "Not found"})
         if path in PAGES:
-            html = (STATIC / PAGES[path]).read_text()
-            html = html.replace("</head>", '<meta name="jev-csrf" content="%s">\n</head>' % SESSION_TOKEN, 1)
-            return self._send(200, html.encode(), "text/html; charset=utf-8")
+            return self._send(200, render_page(path), "text/html; charset=utf-8")
+        versioned = VERSIONED_ASSET.fullmatch(path)
+        # A page older than the last edit gets today's file, which its browser must not keep under the old version.
+        immutable = bool(versioned) and versioned[1] == asset_version()
+        if versioned:
+            path = versioned[2]
         static_root = os.path.realpath(STATIC)
         file = os.path.realpath(os.path.join(static_root, path.lstrip("/")))
         # Resolve symlinks before checking containment; the separator excludes sibling prefixes.
@@ -1492,8 +1581,8 @@ class Handler(BaseHTTPRequestHandler):
         condition = ",".join(self.headers.get_all("If-None-Match", ()))
         tags = (tag.strip().removeprefix("W/") for tag in condition.split(","))
         if condition.strip() == "*" or etag in tags:
-            return self._send(304, b"", etag=etag)
-        self._send(200, data, ctype, etag=etag)
+            return self._send(304, b"", etag=etag, immutable=immutable)
+        self._send(200, data, ctype, etag=etag, immutable=immutable)
 
     def do_GET(self):
         self._handle("GET")

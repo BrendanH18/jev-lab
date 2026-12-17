@@ -11,6 +11,8 @@
 // uses and little more: elements with attributes, classes, style, focus, events with capture and bubbling, and
 // querySelector(All) with tag, .class, #id, [attr], [attr="value"], :not(...) and descendant selectors.
 
+import { readFileSync } from "node:fs";
+
 const VOID = new Set(["#text", "#html"]);
 
 export class FakeNode {
@@ -196,6 +198,22 @@ export class FakeNode {
 
 const descendants = (node) =>
   node.children.flatMap((child) => (VOID.has(child.tag) ? [] : [child, ...descendants(child)]));
+
+// The nodes of static/partials/topbar.html: well-formed tags with quoted or bare attributes, and text.
+function parseHtml(html, doc) {
+  const root = new FakeNode("#root", doc);
+  let at = root;
+  for (const [, close, tag, attrs, selfClosed, text] of html.matchAll(/<(\/?)([a-z]+)([^>]*?)(\/?)>|([^<]+)/g)) {
+    if (close) at = at.parentNode;
+    else if (tag) {
+      const node = new FakeNode(tag, doc);
+      for (const [, name, value] of attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) node.setAttribute(name, value ?? "");
+      at.append(node);
+      if (!selfClosed) at = node;
+    } else if (text.trim()) at.append(text);
+  }
+  return [...root.children];
+}
 
 // ---------- selectors ----------
 
@@ -420,6 +438,12 @@ export function installBrowser(options = {}) {
     for (const timer of due) timer.fn();
   };
   state.button = (label) => doc.querySelectorAll("button").find((node) => node.textContent.trim() === label) || null;
+  // What server.py sends with every page: the top bar and the connection status.
+  body.append(...parseHtml(readFileSync(new URL("../../static/partials/topbar.html", import.meta.url), "utf8"), doc));
+  const status = doc.createElement("script");
+  status.id = "jev-status";
+  status.textContent = JSON.stringify(state.status);
+  head.append(status);
   browser = state;
   return state;
 }
@@ -433,7 +457,7 @@ export async function loadChrome(options = {}) {
   return { browser: state, common, palette, chrome };
 }
 
-// Runs initChrome once per process (it adds the skip link and the top bar) and returns what loadChrome returns.
+// Runs initChrome once per process and returns what loadChrome returns.
 let started = null;
 export async function startChrome(options = {}) {
   const loaded = await loadChrome(options);
@@ -442,7 +466,7 @@ export async function startChrome(options = {}) {
     main.className = "page";
     main.append(loaded.browser.document.createElement("h1"));
     loaded.browser.body.append(main);
-    started = loaded.common.initChrome(loaded.browser.location.pathname);
+    started = loaded.common.initChrome();
   }
   await started;
   return loaded;

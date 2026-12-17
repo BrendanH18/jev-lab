@@ -326,7 +326,7 @@ function nextPreparedLabel(direction = 1) {
   state.status = "incomplete";
   render();
   const target = $(`#prelabel-row-${item.index}`);
-  target?.scrollIntoView({ behavior: "smooth", block: "center" });
+  target?.scrollIntoView({ block: "center" });
   (target?.querySelector("select:not(:disabled)") || target)?.focus({ preventScroll: true });
 }
 

@@ -4,6 +4,9 @@ import http from "node:http";
 import { createInterface } from "node:readline";
 import zlib from "node:zlib";
 
+// The path of a request as files are named: scripts and styles are served under /v/<asset version>/.
+export const servedPath = (url) => new URL(url).pathname.replace(/^\/v\/[0-9a-f]+(?=\/)/, "");
+
 // Build one fake model answer per question. `picks` overrides the Choice option a question id answers with
 // (the first option otherwise), `score` is the Score level and `noul` the Noul probability. Specs pass the
 // defaults their flow expects and adjust the returned answers for the rows they test.

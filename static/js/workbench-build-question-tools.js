@@ -348,7 +348,7 @@ export function navigateBuildQuestion(index, instructions = false) {
   if (instructions) buildEditState().collapsed.delete(row);
   render();
   const card = $(`.build-question-card[data-question-index="${index}"]`);
-  card?.scrollIntoView({ behavior: "smooth", block: "center" });
+  card?.scrollIntoView({ block: "center" });
   (instructions ? card?.querySelector("textarea") : card?.querySelector("input"))?.focus({ preventScroll: true });
 }
 
