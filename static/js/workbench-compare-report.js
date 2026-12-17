@@ -447,7 +447,7 @@ function agreementBlock(res) {
     c.qid = qid;
     await rescoreCompare();
     render();
-    $("#compare-rows")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#compare-rows")?.scrollIntoView({ block: "start" });
   };
   const notes = moved.map((a) =>
     a.changed

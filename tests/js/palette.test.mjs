@@ -465,14 +465,35 @@ test("theme_picker", () => {
   common.setTheme("system");
 });
 
-test("aria_current", () => {
-  const nav = b.find("nav.nav");
-  assert.equal(nav.getAttribute("aria-label"), "Demos");
-  const links = nav.querySelectorAll("a");
-  assert.equal(links.length, 10);
-  assert.deepEqual(
-    links.filter((link) => link.getAttribute("aria-current") === "page").map((link) => link.textContent),
-    ["Claims"],
-  );
-  assert.ok(links.find((link) => link.textContent === "Claims").classList.contains("active"));
+test("the top bar links every page the palette can open, and its dialogs close the Demos menu", () => {
+  const links = b.findAll(".topbar a").map((link) => link.getAttribute("href"));
+  assert.deepEqual([...links].sort(), chrome.NAV_LINKS.map(([path]) => path).sort());
+  for (const link of b.findAll(".demo")) {
+    const [, label] = chrome.NAV_LINKS.find(([path]) => path === link.getAttribute("href"));
+    assert.equal(link.children[0].textContent, label);
+  }
+  const menu = b.find("#demos-menu");
+  let closed = 0;
+  menu.hidePopover = () => closed++;
+  installed.open();
+  assert.equal(closed, 1);
+  b.key("Escape");
+  delete menu.hidePopover;
+});
+
+test("the page's own status fills the pill without a request", () => {
+  const pill = b.find("#key-pill");
+  assert.equal(pill.disabled, false);
+  assert.ok(pill.classList.contains("ok"));
+  assert.match(pill.textContent, /jev-1\.14\.0/);
+});
+
+test("arrow keys keep the highlighted command in view", () => {
+  installed.open();
+  b.key("ArrowUp");
+  const options = b.findAll('[role="option"]');
+  assert.equal(options.at(-1).getAttribute("aria-selected"), "true");
+  assert.equal(b.findAll('[aria-selected="true"]').length, 1);
+  assert.equal(options.at(-1).scrolled, 1);
+  b.key("Escape");
 });

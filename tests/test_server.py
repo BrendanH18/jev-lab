@@ -2,6 +2,8 @@
 
 import http.client
 import json
+import os
+import re
 import socket
 import tempfile
 import threading
@@ -458,6 +460,65 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIn("charset=utf-8", headers["Content-Type"])
                 self.assertTrue(body)
+
+    def test_pages_arrive_with_their_top_bar_and_status(self):
+        for path, label in (("/", None), ("/claims", "Claims"), ("/workbench", None)):
+            with self.subTest(path=path):
+                page = self.request("GET", path)[2].decode()
+                self.assertEqual(page.count('<header class="topbar">'), 1)
+                self.assertEqual(re.findall(r'<a href="([^"]+)" aria-current="page"', page), [path])
+                self.assertEqual("<span>Demos / </span>%s</button>" % label in page, label is not None)
+                inline = re.search(r'<script type="application/json" id="jev-status">(.*?)</script>', page)[1]
+                self.assertEqual(json.loads(inline), server.api_status({}))
+
+    def test_inline_status_cannot_close_its_script_element(self):
+        with patch.object(server, "api_status", return_value={"model": "</script><b>x"}):
+            page = server.render_page("/").decode()
+        self.assertNotIn("</script><b>x", page)
+        self.assertIn(r"\u003c/script>\u003cb>x", page)
+
+    def test_versioned_assets_are_kept_by_the_browser_until_a_file_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            static = Path(folder)
+            (static / "css").mkdir()
+            (static / "js").mkdir()
+            (static / "secret.txt").write_text("not versioned")
+            script = static / "js" / "a.js"
+            script.write_text("1;")
+            with patch.object(server, "STATIC", static):
+                version = server.asset_version()
+                status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
+                self.assertEqual((status, body), (200, b"1;"))
+                self.assertEqual(headers["Cache-Control"], "private, max-age=31536000, immutable")
+                self.assertEqual(self.request("GET", "/v/%s/secret.txt" % version)[0], 404)
+                self.assertEqual(self.request("GET", "/v/%s/js/../../server.py" % version)[0], 404)
+
+                script.write_text("changed;")
+                self.assertNotEqual(server.asset_version(), version)
+                status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
+                self.assertEqual((status, body), (200, b"changed;"))
+                self.assertEqual(headers["Cache-Control"], "no-cache", "an old page must not keep the new file")
+
+    def test_status_reuses_git_checks_until_gitignore_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            ignore = root / ".gitignore"
+            ignore.write_text("")
+            with (
+                patch.object(server, "PROJECT_ROOT", root),
+                patch.object(server, "_git_checked", None),
+                patch.object(server.envfile, "preflight", wraps=server.envfile.preflight) as preflight,
+            ):
+                self.assertFalse(server.env_status()["can_save"])
+                self.assertFalse(server.env_status()["can_save"])
+                self.assertEqual(preflight.call_count, 1)
+                ignore.write_text(".env\n")
+                os.utime(ignore, (1, 1))
+                self.assertTrue(server.env_status()["can_save"])
+                self.assertEqual(preflight.call_count, 2)
+
+    def test_responses_are_sent_without_waiting_for_an_acknowledgement(self):
+        self.assertTrue(server.Handler.disable_nagle_algorithm)
 
     def test_static_assets_revalidate_on_a_persistent_http11_connection(self):
         with tempfile.TemporaryDirectory() as folder:

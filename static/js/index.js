@@ -21,7 +21,7 @@ let examples = [];
 
 async function boot() {
   $$(".ic[data-i]").forEach((el) => el.append(icon(el.dataset.i)));
-  const status = await initChrome("/");
+  const status = await initChrome();
   installPalette();
   const input = $("#play-text");
   try {

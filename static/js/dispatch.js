@@ -32,7 +32,7 @@ const TOOL_PREFIX = {
 const MISSING_VALUES = new Set(["not_identified", "not_stated"]);
 
 async function boot() {
-  await initChrome("/dispatch");
+  await initChrome();
   installPalette();
   mount("#cmd-icon", icon("bolt"));
   mount("#reset-icon", icon("reset"));

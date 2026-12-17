@@ -65,7 +65,7 @@ const draft = {
 };
 
 async function boot() {
-  await initChrome("/shield");
+  await initChrome();
   installPalette();
   const { inbox } = await api("/api/scenarios");
   S.inbox = inbox;

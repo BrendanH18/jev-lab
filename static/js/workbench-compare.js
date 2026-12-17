@@ -544,7 +544,7 @@ async function runCompare() {
     c.running = false;
     render();
   }
-  if (done && W.tab === "compare") $("#compare-report")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (done && W.tab === "compare") $("#compare-report")?.scrollIntoView({ block: "start" });
 }
 
 async function retryCompare() {

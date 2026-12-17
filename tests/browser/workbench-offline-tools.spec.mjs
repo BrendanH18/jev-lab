@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { startBrowserApp, servedPath } from "./app.mjs";
 
 let app;
 let calls = 0;
@@ -19,7 +19,7 @@ test.afterAll(async () => {
 function deferredRequests(page) {
   const modules = [];
   page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
+    const path = servedPath(request.url());
     if (path.endsWith(".js")) modules.push(path);
   });
   return modules;

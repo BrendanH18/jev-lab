@@ -505,7 +505,7 @@ async function compareAgreement(id, text = null) {
   }
   a.busy = false;
   render();
-  $(`#agree-${CSS.escape(id)}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  $(`#agree-${CSS.escape(id)}`)?.scrollIntoView({ block: "nearest" });
 }
 
 const kappaText = (k) => (k === null || k === undefined ? "—" : k.toFixed(2));

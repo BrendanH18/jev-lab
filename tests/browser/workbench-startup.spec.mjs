@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { startBrowserApp, servedPath } from "./app.mjs";
 
 test("Workbench stays within its startup JavaScript budget", async ({ page }) => {
   const app = await startBrowserApp(() => [500, {}]);
@@ -29,7 +29,7 @@ test("Build defers its result tools until an editor action needs them", async ({
   });
   try {
     const requests = [];
-    page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+    page.on("request", (request) => requests.push(servedPath(request.url())));
     await page.goto(`${app.base}/workbench`);
     const editor = page.getByRole("textbox", { name: "Request state" });
     await editor.fill('{"review":"Great coffee"}');
@@ -102,7 +102,7 @@ test("Build and Compare share rows without loading the Bulk panel", async ({ pag
   });
   try {
     const requests = [];
-    page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+    page.on("request", (request) => requests.push(servedPath(request.url())));
     const bulkModule = "/js/workbench-bulk.js";
     await page.route(`**${bulkModule}`, async (route) => {
       await bulkReady;
@@ -168,7 +168,7 @@ test("Build defers advanced panels and keeps its edits while Tests loads", async
   });
   try {
     const requests = [];
-    page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+    page.on("request", (request) => requests.push(servedPath(request.url())));
     let releaseItems;
     const itemsReady = new Promise((resolve) => {
       releaseItems = resolve;

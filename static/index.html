@@ -26,8 +26,8 @@
     .feature .ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); }
     .apps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .apps .app:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
-    .app { display: grid; gap: 10px; padding: 22px; text-decoration: none; transition: border-color 0.2s, transform 0.2s; align-content: start; }
-    .app:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); transform: translateY(-2px); }
+    .app { display: grid; gap: 10px; padding: 22px; text-decoration: none; align-content: start; }
+    .app:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
     .app h3 { font-size: 19px; }
     .app .num { font: 600 11px var(--mono); color: var(--faint); letter-spacing: 0.1em; text-align: left; }
     .app ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: grid; gap: 4px; }

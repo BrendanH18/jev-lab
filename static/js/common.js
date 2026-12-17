@@ -1,12 +1,11 @@
 // Shared helpers for the Jev Lab pages: API calls (with the session token), formatting, DOM
-// building, probability bars, the request inspector, the status pill, and the top bar.
+// building, probability bars, the request inspector, and the status pill in the top bar.
 // The parts of the chrome that need no DOM (nav links, theme preference, layers, Tab wrap) live in chrome.js, and
 // the API key & safety dialog lives in settings.js (re-exported here as openSettings).
 
 import {
   FOCUSABLE,
   MAIN_ID,
-  NAV_LINKS,
   THEME_KEY,
   applyTheme,
   createLayers,
@@ -216,7 +215,8 @@ export async function copyText(text) {
 
 // ---------- theme ----------
 // System, light or dark, shown through data-theme on <html> (app.css) and remembered in localStorage under
-// THEME_KEY, which holds only that word. Applied as this module loads, before the page draws its content.
+// THEME_KEY, which holds only that word. The page's inline script
+// (server.py THEME_SCRIPT) has already applied a stored choice, before the first paint.
 function themeStore() {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;
@@ -268,6 +268,7 @@ export function openLayer(name, close) {
       true,
     );
   }
+  $("#demos-menu")?.hidePopover?.(); // it would stay above the dialog, in the browser's top layer
   const opener = document.activeElement || null;
   const release = layers.open(name, close);
   return () => {
@@ -729,11 +730,10 @@ function renderPill() {
   const parts = status.configured
     ? [
         h("span", { class: "dot" }),
-        `${status.model}`,
-        h("span", { class: "sep" }),
-        `${usd(s.spent_usd)} · ${num(s.live_calls)} live`,
+        h("span", { class: "wide" }, status.model),
+        h("span", { class: "spent", title: `${num(s.live_calls)} live calls` }, usd(s.spent_usd)),
       ]
-    : [h("span", { class: "dot" }), "Connect API key"];
+    : [h("span", { class: "dot" }), h("span", {}, "Connect", h("span", { class: "wide" }, " API key"))];
   mount(pill, ...parts);
 }
 // The settings dialog (settings.js) publishes the status that a key or model change returns.
@@ -752,67 +752,26 @@ export function focusMain() {
   return true;
 }
 
-export async function initChrome(active) {
-  // The skip link is the first thing Tab reaches. It focuses <main> itself instead of following its href, so the
-  // location hash (the Workbench's tab) is left alone.
+// The server sends the top bar (static/partials/topbar.html) and the connection status with the page, so nothing
+// here waits for a request. This wires up the parts of the bar that need JavaScript.
+export async function initChrome() {
   const main = $("main");
   if (main) {
     if (!main.id) main.id = MAIN_ID;
     main.setAttribute("tabindex", "-1");
   }
-  const skip = h(
-    "a",
-    {
-      class: "skip-link",
-      href: `#${main?.id || MAIN_ID}`,
-      onclick: (e) => {
-        e.preventDefault();
-        focusMain();
-      },
-    },
-    "Skip to content",
-  );
-  const keyPill = h(
-    "button",
-    {
-      id: "key-pill",
-      class: "key-pill",
-      disabled: true,
-      onclick: () => openSettings(),
-      title: "API key and spend settings",
-    },
-    h("span", { class: "dot" }),
-    "Checking…",
-  );
-  const bar = h(
-    "header",
-    { class: "topbar" },
-    h(
-      "a",
-      { class: "brand", href: "/" },
-      h("span", { class: "brand-mark" }, "J"),
-      "Jev Lab",
-      h("small", {}, "TypeSafe System One"),
-    ),
-    h(
-      "nav",
-      { class: "nav", "aria-label": "Demos" },
-      NAV_LINKS.map(([href, label]) =>
-        h(
-          "a",
-          { href, class: href === active ? "active" : "", "aria-current": href === active ? "page" : null },
-          label,
-        ),
-      ),
-    ),
-    h("div", { class: "spacer" }),
-    keyPill,
-  );
-  document.body.prepend(skip, bar);
+  // The skip link focuses <main> itself instead of following its href, so the location hash (the Workbench's tab) is
+  // left alone.
+  $(".skip-link").addEventListener("click", (e) => {
+    e.preventDefault();
+    focusMain();
+  });
   toastHost();
-  const initial = await refreshStatus();
+  setStatus(JSON.parse($("#jev-status").textContent));
+  const keyPill = $("#key-pill");
+  keyPill.addEventListener("click", () => openSettings());
   keyPill.disabled = false;
-  return initial;
+  return status;
 }
 
 export function handleError(e) {

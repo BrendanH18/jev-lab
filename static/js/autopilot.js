@@ -35,7 +35,7 @@ const SIGNAL_SHORT = {
 };
 
 async function boot() {
-  await initChrome("/autopilot");
+  await initChrome();
   installPalette();
   $$("icon-slot").forEach((el) => el.replaceWith(icon(el.dataset.i)));
   mount("#run", icon("play"), "Run the inbox");
@@ -111,12 +111,8 @@ async function runAll() {
     for (let m = nextMessage(); m; m = nextMessage()) {
       await processOne(m);
       calls++;
-      await new Promise((r) => setTimeout(r, 250)); // pause briefly so you can follow along
     }
-    if (calls)
-      toast(
-        `Processed ${calls} emails with ${calls} Jev calls in ${ms(performance.now() - started)} (including animation pauses)`,
-      );
+    if (calls) toast(`Processed ${calls} emails with ${calls} Jev calls in ${ms(performance.now() - started)}`);
   } catch (e) {
     await handleInboxError(e);
   } finally {

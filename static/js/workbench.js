@@ -96,7 +96,7 @@ let sectionTarget = null;
 
 // ---------- boot ----------
 async function boot() {
-  await initChrome("/workbench");
+  await initChrome();
   installPalette();
   const [ex, sample, pics, sets] = await Promise.all([
     api("/api/workbench/examples"),
@@ -528,7 +528,6 @@ function renderView() {
       const headerHeight = $(".topbar")?.getBoundingClientRect().height ?? 0;
       window.scrollTo({
         top: window.scrollY + section.getBoundingClientRect().top - headerHeight,
-        behavior: "smooth",
       });
     }
   }

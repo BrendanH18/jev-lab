@@ -20,7 +20,7 @@ const S = { text: "", queries: [], editing: false, result: null, focus: 0, revis
 const MAX_Q = 8;
 
 async function boot() {
-  await initChrome("/find");
+  await initChrome();
   installPalette();
   mount("#q-add", icon("plus"), "Add question");
   mount("#search", icon("search"), "Search");

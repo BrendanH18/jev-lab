@@ -12,7 +12,7 @@ const SUGGESTIONS = [
 ];
 
 async function boot() {
-  await initChrome("/play");
+  await initChrome();
   installPalette();
   await newGame();
 }

@@ -50,8 +50,9 @@ The server binds to `127.0.0.1`. [`jev/security.py`](jev/security.py) and
 4. JSON content-type checks on nonempty POST bodies and a 12 MiB request-body limit, which leaves
    room for a few base64-encoded photos.
 5. A Content Security Policy restricting scripts, external stylesheets, and API connections to the
-   application's origin. The UI uses system fonts, so the policy blocks font downloads. Responses
-   also use `nosniff`, `no-store`, and a no-referrer policy.
+   application's origin. The one inline script, which applies the stored theme before the first
+   paint, is allowed by its hash. The UI uses system fonts, so the policy blocks font downloads.
+   Responses also use `nosniff` and a no-referrer policy, and pages and API answers use `no-store`.
 6. Static-file resolution confined to the `static/` directory, including resolved symlink targets.
 
 GET requests require an allowed Host but do not require a session token. The server does not send

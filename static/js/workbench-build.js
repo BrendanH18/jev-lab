@@ -247,7 +247,7 @@ async function checkQuestions({ scroll = true } = {}) {
     if (context !== buildContext()) return;
     W.lint = report;
     render();
-    if (scroll) $("#lint")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (scroll) $("#lint")?.scrollIntoView({ block: "start" });
   } catch (e) {
     handleError(e);
   }
@@ -269,7 +269,7 @@ async function exportCode() {
     if (context !== buildContext()) return;
     W.exported = exported;
     render();
-    $("#export")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#export")?.scrollIntoView({ block: "start" });
   } catch (e) {
     handleError(e);
     if (e.status === 400) void refreshStatus();
@@ -348,7 +348,7 @@ export function loadInto(
   resetBuildQuestionCleanup();
   buildBaseline = buildContext();
   render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0 });
   return true;
 }
 

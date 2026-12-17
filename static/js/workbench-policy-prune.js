@@ -271,7 +271,7 @@ function compareWithout(drop) {
   W.tab = "compare";
   location.hash = "compare";
   render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0 });
   toast(
     `A asks the request Bulk ran; B leaves out ${gone.join(", ")}. Run both to see whether the other answers move.`,
   );

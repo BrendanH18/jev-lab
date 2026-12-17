@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Pages open and respond much faster. Every response on a reused connection waited about 40 ms for an acknowledgement;
+  it is now sent at once. Pages arrive with their top bar and connection status, so nothing jumps while scripts load,
+  and browsers keep scripts and styles until a file changes. Status requests no longer start git processes each time.
+- The top bar has a **Demos** menu that describes each demo, with Workbench beside it, and stays on one line on a phone.
+  The spend figure's tooltip has the live call count. Workbench's Basic and Advanced switch moved beside the title.
+- The interface is plainer: no background grid, blur, panel shadows or smooth scrolling, shorter page introductions,
+  and transitions of 0.15 s or less. Autopilot no longer pauses between emails when it runs the inbox.
+- The arrow keys in the command palette keep the highlighted command in view.
 - Exported gate scripts (`gate.py` and `gate.mjs`) stop at a line that holds `_expect` or `_test` but isn't one JSON
   object, such as a row of a JSON array with its trailing comma, and name the line before anything reaches the model.
   Bulk already refuses such a line. The scripts sent it as text, labels and test marker included.
