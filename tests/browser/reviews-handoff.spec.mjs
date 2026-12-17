@@ -1,39 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { startBrowserApp, servedPath } from "./app.mjs";
+import { runPython, servedPath, startBrowserApp, watchErrors } from "./app.mjs";
 
 const calls = [];
 let app;
 let topics = new Map();
 const heldReviews = new Set();
-
-function runPython(args, input) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "uv",
-      ["run", "--offline", "--locked", "python", ...args],
-      {
-        env: {
-          ...process.env,
-          TYPESAFE_API_KEY: "sk-browser-test",
-          TYPESAFE_BASE_URL: app.stubUrl,
-          JEV_LAB_BUDGET_USD: "2",
-          JEV_LAB_RPM: "120",
-          NO_PROXY: "127.0.0.1",
-          no_proxy: "127.0.0.1",
-        },
-        timeout: 15_000,
-      },
-      (error, stdout, stderr) => {
-        if (error && typeof error.code !== "number") reject(error);
-        else resolve({ code: error?.code ?? 0, stdout, stderr });
-      },
-    );
-    child.stdin.on("error", reject);
-    child.stdin.end(input);
-  });
-}
 
 test.beforeAll(async () => {
   app = await startBrowserApp((request) => {
@@ -73,15 +45,8 @@ test.afterAll(async () => {
 });
 
 test("Reviews to Workbench produces a runnable gate and CI check", async ({ context, page, request }, testInfo) => {
-  const errors = [];
-  const watchErrors = (tab) => {
-    tab.on("pageerror", (error) => errors.push(error.message));
-    tab.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
-    });
-  };
-  watchErrors(page);
-  context.on("page", watchErrors);
+  const errors = watchErrors(page);
+  context.on("page", (tab) => watchErrors(tab, errors));
 
   await page.goto(`${app.base}/reviews`);
   const token = await page.locator('meta[name="jev-csrf"]').getAttribute("content");
@@ -256,7 +221,7 @@ test("Reviews to Workbench produces a runnable gate and CI check", async ({ cont
   await test.step("The downloaded gate routes the sample rows against the loopback model", async () => {
     heldReviews.add(inputs[3].review.text);
     const start = calls.length;
-    const result = await runPython([gatePath], `${rows}\n`);
+    const result = await runPython(app, [gatePath], { input: `${rows}\n` });
     expect(result.code, result.stderr).toBe(0);
     const decisions = result.stdout
       .trim()
@@ -282,7 +247,7 @@ test("Reviews to Workbench produces a runnable gate and CI check", async ({ cont
     ]) {
       for (const { review } of hold) heldReviews.add(review.text);
       const start = calls.length;
-      const result = await runPython(checkArgs);
+      const result = await runPython(app, checkArgs);
       expect(result.code, result.stderr || result.stdout).toBe(code);
       expect(JSON.parse(result.stdout)).toMatchObject({
         status,

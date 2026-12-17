@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp, servedPath } from "./app.mjs";
+import { servedPath, startBrowserApp, watchErrors } from "./app.mjs";
 
 const calls = [];
 let app;
@@ -21,15 +21,8 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   page,
   request,
 }) => {
-  const errors = [];
-  const watchErrors = (tab) => {
-    tab.on("pageerror", (error) => errors.push(error.message));
-    tab.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
-    });
-  };
-  watchErrors(page);
-  context.on("page", watchErrors);
+  const errors = watchErrors(page);
+  context.on("page", (tab) => watchErrors(tab, errors));
   const copiesModule = "/js/workbench-review-copies.js";
   const requests = [];
   page.on("request", (request) => requests.push(servedPath(request.url())));

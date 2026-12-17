@@ -83,6 +83,41 @@ export function renderTests() {
         options.map(([value, text]) => h("option", { value, selected: testView[field] === value }, text)),
       ),
     );
+  // Typing filters in place: the panel is not rebuilt, so the field keeps its focus and cursor.
+  const typed = (field) => (event) => {
+    testView[field] = event.target.value;
+    refreshTestVisibility();
+  };
+  const searchFilter = (id, field, placeholder, label = placeholder) =>
+    h("input", {
+      id: `saved-test-${id}`,
+      class: "input",
+      type: "search",
+      value: testView[field],
+      placeholder,
+      "aria-label": label,
+      oninput: typed(field),
+    });
+  const numberFilter =
+    (style) =>
+    ([label, field]) =>
+      h(
+        "label",
+        { class: "faint" },
+        label,
+        " ",
+        h("input", {
+          id: `saved-test-number-${field}`,
+          class: "input sm",
+          type: "number",
+          min: 0,
+          step: /Cost|Latency/.test(field) ? "any" : 1,
+          value: testView[field],
+          "aria-label": label,
+          style,
+          oninput: typed(field),
+        }),
+      );
   const byId = new Map((res?.runs || []).map((run) => [run.id, run]));
   const failed = unsuccessfulTestIds();
   const unrun = W.items.filter((item) => !byId.has(item.id)).map((item) => item.id);
@@ -163,42 +198,9 @@ export function renderTests() {
             )
           : null,
         search,
-        h("input", {
-          id: "saved-test-exclude",
-          class: "input",
-          type: "search",
-          value: testView.exclude,
-          placeholder: "Exclude matching tests",
-          "aria-label": "Exclude saved tests",
-          oninput: (event) => {
-            testView.exclude = event.target.value;
-            refreshTestVisibility();
-          },
-        }),
-        h("input", {
-          id: "saved-test-id-prefix",
-          class: "input",
-          type: "search",
-          value: testView.idPrefix,
-          placeholder: "Test ID starts with",
-          "aria-label": "Test ID prefix",
-          oninput: (event) => {
-            testView.idPrefix = event.target.value;
-            refreshTestVisibility();
-          },
-        }),
-        h("input", {
-          id: "saved-test-question-id",
-          class: "input",
-          type: "search",
-          value: testView.questionId,
-          placeholder: "Find a question ID",
-          "aria-label": "Test question ID",
-          oninput: (event) => {
-            testView.questionId = event.target.value;
-            refreshTestVisibility();
-          },
-        }),
+        searchFilter("exclude", "exclude", "Exclude matching tests", "Exclude saved tests"),
+        searchFilter("id-prefix", "idPrefix", "Test ID starts with", "Test ID prefix"),
+        searchFilter("question-id", "questionId", "Find a question ID", "Test question ID"),
         h(
           "div",
           { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
@@ -305,28 +307,7 @@ export function renderTests() {
             ["Maximum test expectations", "maxExpectations"],
             ["Minimum test pictures", "minImages"],
             ["Maximum test pictures", "maxImages"],
-          ].map(([label, field]) =>
-            h(
-              "label",
-              { class: "faint" },
-              label,
-              " ",
-              h("input", {
-                id: `saved-test-number-${field}`,
-                class: "input sm",
-                type: "number",
-                min: 0,
-                step: 1,
-                value: testView[field],
-                "aria-label": label,
-                style: { width: "90px" },
-                oninput: (event) => {
-                  testView[field] = event.target.value;
-                  refreshTestVisibility();
-                },
-              }),
-            ),
-          ),
+          ].map(numberFilter({ width: "90px" })),
           filter("Test selection", "selection", [
             ["all", "All tests"],
             ["selected", "Selected tests"],
@@ -362,23 +343,8 @@ export function renderTests() {
               { class: "faint" },
               "Authored counts describe the saved requests. Measurement filters use the latest current session call only; unknown values never satisfy a numeric bound.",
             ),
-            [
-              ["Test name starts with", "namePrefix"],
-              ["Test ID ends with", "idSuffix"],
-            ].map(([label, field]) =>
-              h("input", {
-                id: `saved-test-text-${field}`,
-                class: "input",
-                type: "search",
-                "aria-label": label,
-                placeholder: label,
-                value: testView[field],
-                oninput: (event) => {
-                  testView[field] = event.target.value;
-                  refreshTestVisibility();
-                },
-              }),
-            ),
+            searchFilter("text-namePrefix", "namePrefix", "Test name starts with"),
+            searchFilter("text-idSuffix", "idSuffix", "Test ID ends with"),
             filter("Question ID matching", "questionMatch", [
               ["contains", "Contains text"],
               ["exact", "Exact ID"],
@@ -404,27 +370,7 @@ export function renderTests() {
               ["Maximum observed latency ms", "maxLatency"],
               ["Minimum observed spend USD", "minCost"],
               ["Maximum observed spend USD", "maxCost"],
-            ].map(([label, field]) =>
-              h(
-                "label",
-                { class: "faint" },
-                label,
-                " ",
-                h("input", {
-                  id: `saved-test-number-${field}`,
-                  class: "input sm",
-                  type: "number",
-                  min: 0,
-                  step: /Cost|Latency/.test(field) ? "any" : 1,
-                  "aria-label": label,
-                  value: testView[field],
-                  oninput: (event) => {
-                    testView[field] = event.target.value;
-                    refreshTestVisibility();
-                  },
-                }),
-              ),
-            ),
+            ].map(numberFilter()),
             h(
               "div",
               { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
@@ -475,27 +421,7 @@ export function renderTests() {
               ["Maximum Score levels", "maxScoreLevels"],
               ["Minimum orphan expectations", "minOrphanExpectations"],
               ["Maximum orphan expectations", "maxOrphanExpectations"],
-            ].map(([label, field]) =>
-              h(
-                "label",
-                { class: "faint" },
-                label,
-                " ",
-                h("input", {
-                  id: `saved-test-number-${field}`,
-                  class: "input sm",
-                  type: "number",
-                  min: 0,
-                  step: 1,
-                  "aria-label": label,
-                  value: testView[field],
-                  oninput: (event) => {
-                    testView[field] = event.target.value;
-                    refreshTestVisibility();
-                  },
-                }),
-              ),
-            ),
+            ].map(numberFilter()),
             h(
               "p",
               { class: "faint", id: "saved-test-visible-inventory", "aria-live": "polite" },

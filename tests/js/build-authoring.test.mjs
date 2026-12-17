@@ -6,6 +6,7 @@ import {
   duplicateShownQuestions,
   moveEditorEntryTo,
 } from "../../static/js/build-editing.js";
+import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
 const body = (name) => source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0];
@@ -21,16 +22,6 @@ const question = (id = "q", type = "choice") => ({
   noulYes: "",
   noulNo: "",
 });
-const h = (tag, attrs = {}, ...children) => ({
-  tag,
-  attrs,
-  children: children.flat(Infinity).filter((v) => v != null),
-  addEventListener() {},
-});
-const descendants = (node) => [
-  node,
-  ...(node?.children || []).flatMap((child) => (typeof child === "object" ? descendants(child) : [])),
-];
 
 test("authoring filters combine without modifying questions or expectations", () => {
   const row = question(),

@@ -233,6 +233,20 @@ async function readQueue(id, file) {
   }
 }
 
+// The options of a label picker: no label yet, then every answer the question allows.
+export function labelOptions(question, current) {
+  return [
+    h("option", { value: "", selected: !current }, "—"),
+    queueClasses(question).map((c) =>
+      h(
+        "option",
+        { value: c, selected: c === current },
+        question.type === "score" ? `${c} · ${String(question.criteria[Number(c)] ?? "").slice(0, 32)}` : c,
+      ),
+    ),
+  ];
+}
+
 export function queueSelect(item, qid, question, onChange, disabled = false) {
   const current = labelText(item.labels[qid], question.type);
   const open = item.open.includes(qid) && !current;
@@ -244,14 +258,7 @@ export function queueSelect(item, qid, question, onChange, disabled = false) {
       "aria-label": `Label ${qid} for line ${item.line}`,
       "data-key": `queue-label-${item.line}-${qid}`,
     },
-    h("option", { value: "", selected: !current }, "—"),
-    queueClasses(question).map((c) =>
-      h(
-        "option",
-        { value: c, selected: c === current },
-        question.type === "score" ? `${c} · ${String(question.criteria[Number(c)] ?? "").slice(0, 32)}` : c,
-      ),
-    ),
+    labelOptions(question, current),
   );
   sel.addEventListener("change", () => {
     item.labels[qid] = labelValue(sel.value, question.type);

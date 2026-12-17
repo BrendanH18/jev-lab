@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Send review a short list: answer sets". Twenty synthetic Harbor Coffee Co. messages with
 // labels; the stub states each row's probabilities. The expected cut and intervals are computed here from the guide's
@@ -52,18 +52,7 @@ function conformalCut(coverage) {
   return k > scores.length ? null : 1 - scores[k - 1];
 }
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
-// The 95% Wilson interval as the panel shows it, "72%–100%".
-function wilson(correct, n) {
-  const z = 1.959964;
-  const p = correct / n;
-  const centre = p + (z * z) / (2 * n);
-  const spread = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
-  const denom = 1 + (z * z) / n;
-  const low = correct === 0 ? 0 : (centre - spread) / denom;
-  const high = correct === n ? 1 : (centre + spread) / denom;
-  return `${pct(low)}–${pct(high)}`;
-}
-const withWilson = (correct, n) => `${pct(correct / n, 1)} ${wilson(correct, n)}`;
+const withWilson = (correct, n) => `${pct(correct / n, 1)} ${wilsonText(correct, n)}`;
 
 const calls = [];
 let app;
@@ -91,18 +80,11 @@ test.afterAll(async () => {
 test("Answer sets fit the guide's cut, attach it to a saved check, and clear it when labels change", async ({
   page,
 }) => {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
 
   // A labeled Bulk run, saved as a dataset with its question so Policy can save a check.
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(QUESTIONS));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, QUESTIONS);
   const input = ROWS.map(([text, channel, label]) => JSON.stringify({ text, channel, _expect: { department: label } }));
   await page.locator("#bulk-rows").getByRole("textbox").fill(input.join("\n"));
   await page.getByRole("textbox", { name: "Dataset name" }).fill("Harbor answer sets");
@@ -147,7 +129,7 @@ test("Answer sets fit the guide's cut, attach it to a saved check, and clear it 
   await expect(panel.getByRole("row", { name: /^on these rows / }).getByRole("cell")).toHaveText([
     "on these rows",
     withWilson(19, 20),
-    `70% · ${pct(13 / 14, 1)} right ${wilson(13, 14)}`,
+    `70% · ${pct(13 / 14, 1)} right ${wilsonText(13, 14)}`,
     "6 short · 0 every option",
     "2.0 of 3 options",
   ]);

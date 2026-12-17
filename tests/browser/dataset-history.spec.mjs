@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { startBrowserApp, watchErrors } from "./app.mjs";
 
 const calls = [];
 let app;
@@ -16,11 +16,7 @@ test.afterAll(async () => {
 });
 
 test("restoring a replaced dataset reloads its original rows and human labels", async ({ page }) => {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
   const confirmations = [];
   page.on("dialog", async (dialog) => {
     confirmations.push(dialog.message());

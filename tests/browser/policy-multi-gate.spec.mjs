@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Gate several questions at once", "Do the gates earn their place?" and "Accuracy by slice".
 // Twenty-four synthetic Harbor Coffee Co. messages; the stub states each answer's confidence. Every expected number is
@@ -78,18 +78,7 @@ const SCORED = ROWS.filter((r) => r.label !== null); // labeled for every gated 
 const clears = (r, gates) => Object.entries(gates).every(([q, t]) => r.signals[q] + EPS >= t);
 
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
-// The 95% Wilson interval as the panel shows it, "78%–100%".
-function wilson(correct, n) {
-  const z = 1.959964;
-  const p = correct / n;
-  const centre = p + (z * z) / (2 * n);
-  const spread = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
-  const denom = 1 + (z * z) / n;
-  const low = correct === 0 ? 0 : (centre - spread) / denom;
-  const high = correct === n ? 1 : (centre + spread) / denom;
-  return `${pct(low)}–${pct(high)}`;
-}
-const withCI = (correct, n, digits = 1) => (n ? `${pct(correct / n, digits)} ${wilson(correct, n)}` : "—");
+const withCI = (correct, n, digits = 1) => (n ? `${pct(correct / n, digits)} ${wilsonText(correct, n)}` : "—");
 
 // The best thresholds on the 0.01 grid for one target: the most rows automated at that accuracy, each threshold
 // lowered as far as the target allows. Exhaustive, since this gate has two questions.
@@ -195,17 +184,10 @@ test.afterAll(async () => {
 });
 
 test("Policy gates two questions, tunes them, checks each gate, and slices accuracy by channel", async ({ page }) => {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
 
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(QUESTIONS));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, QUESTIONS);
   const input = ROWS.map((r) => JSON.stringify({ ...r.input, _expect: r.expect }));
   await page.locator("#bulk-rows").getByRole("textbox").fill(input.join("\n"));
   await page.locator("#bulk-run").click();
@@ -327,7 +309,7 @@ test("Policy gates two questions, tunes them, checks each gate, and slices accur
   await prune.getByRole("button", { name: "Check each gate", exact: true }).click();
   const base = bestGates(0.95);
   const baseText = `${base.auto} rows`;
-  const baseAcc = `${pct(base.good / base.auto, 1)} accurate ${wilson(base.good, base.auto)}`;
+  const baseAcc = `${pct(base.good / base.auto, 1)} accurate ${wilsonText(base.good, base.auto)}`;
   await expect(prune.locator("p").filter({ hasText: /^All 2 gates/ })).toHaveText(
     `All 2 gates, tuned for 95% accurate: automates ${base.auto} of ${SCORED.length} · ${pct(base.auto / SCORED.length)}, ${baseAcc}.`,
   );
@@ -349,7 +331,7 @@ test("Policy gates two questions, tunes them, checks each gate, and slices accur
       "department choice",
       share("department"),
       "95% accurate: not reached",
-      `${dropped.auto} rows · +${pts.toFixed(1)} pts automated ${pct(1, 1)} accurate ${wilson(dropped.auto, dropped.auto)} of ${ROWS.length} labeled rows, not ${SCORED.length}`,
+      `${dropped.auto} rows · +${pts.toFixed(1)} pts automated ${pct(1, 1)} accurate ${wilsonText(dropped.auto, dropped.auto)} of ${ROWS.length} labeled rows, not ${SCORED.length}`,
       "",
     ],
     { useInnerText: true },

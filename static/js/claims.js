@@ -23,6 +23,7 @@ import {
   toast,
 } from "./common.js";
 import { installPalette } from "./palette.js";
+import { policySliders } from "./policy-sliders.js";
 
 const S = {
   setup: null,
@@ -473,35 +474,13 @@ function renderModelNote() {
 
 // ---------- policy: re-decide without a call ----------
 function renderPolicy() {
-  const els = {};
-  const set = (key, value) => {
-    // in place, so a slider being dragged is not rebuilt under the pointer
-    S.policy[key] = value;
-    els[key].input.value = value;
-    els[key].out.textContent = els[key].fmt(value);
-  };
-  const slider = (key, label, min, max, step, fmt = (v) => v.toFixed(2)) => {
-    const out = h("output", {}, fmt(S.policy[key]));
-    const input = h("input", {
-      id: `claim-policy-${key}`,
-      type: "range",
-      min,
-      max,
-      step,
-      value: S.policy[key],
-      "aria-label": label,
-    });
-    els[key] = { input, out, fmt };
-    input.addEventListener("input", () => {
-      set(key, Number(input.value));
-      // The retake cut never sits above the damage cut (jev/claims.py enforces it too): moving one past the other
-      // moves both.
-      if (key === "damage_no" && S.policy.damage_no > S.policy.damage_yes) set("damage_yes", S.policy.damage_no);
-      if (key === "damage_yes" && S.policy.damage_yes < S.policy.damage_no) set("damage_no", S.policy.damage_yes);
-      policyChanged();
-    });
-    return h("div", { class: "slider" }, h("label", { class: "name", for: input.id }, label), input, out);
-  };
+  const slider = policySliders(S.policy, "claim-policy-", (key, set) => {
+    // The retake cut never sits above the damage cut (jev/claims.py enforces it too): moving one past the other
+    // moves both.
+    if (key === "damage_no" && S.policy.damage_no > S.policy.damage_yes) set("damage_yes", S.policy.damage_no);
+    if (key === "damage_yes" && S.policy.damage_yes < S.policy.damage_no) set("damage_no", S.policy.damage_yes);
+    policyChanged();
+  });
   mount(
     "#policy",
     h("div", { class: "section-label" }, "Photo thresholds"),

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jev.client import JevResult  # noqa: E402
+from jev.client import JevResult, SpendGuard  # noqa: E402
 
 
 def fake_answers(questions, picks=None):
@@ -60,3 +61,28 @@ class FakeClient:
             {"model": self.model, "answers": answers, "usage": {"input_tokens": self.input_tokens}},
             12.0,
         )
+
+
+def stub_server_client(test, server):
+    """Answer the server's model calls with fake answers for one test, below the real JevClient. Returns the list that
+    collects each request as it would have been sent."""
+    sent = []
+
+    def post(payload):
+        sent.append(payload)
+        return {
+            "model": "jev-1.14.0",
+            "answers": fake_answers(payload["questions"]),
+            "usage": {"input_tokens": 100},
+        }
+
+    for attr, value in (
+        ("_post_system_one", post),
+        ("_memory_key", "sk-test"),
+        ("guard", SpendGuard(budget_usd=100, rpm=1000)),
+    ):
+        patcher = patch.object(server.client, attr, value)
+        patcher.start()
+        test.addCleanup(patcher.stop)
+    test.addCleanup(server.autopilot.reset)
+    return sent

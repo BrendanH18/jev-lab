@@ -317,3 +317,14 @@ def convert(text: Any, questions: Any = None, columns: Any = None) -> dict:
         "labels": labels,
         "problems": problems,
     }
+
+
+def label_rows(text: Any, limit: int) -> List[List[str]]:
+    """The nonblank rows of a filled-in labels CSV that Jev Lab wrote, header first."""
+    if not isinstance(text, str) or not text.strip() or len(text) > limit:
+        raise WorkbenchError("Supply a nonempty labels CSV of at most %d characters" % limit)
+    try:
+        reader = csv.reader(io.StringIO(text.lstrip("\ufeff"), newline=""), delimiter=_delimiter(text), strict=True)
+        return [r for r in reader if any(c.strip() for c in r)]
+    except csv.Error as err:
+        raise WorkbenchError("Could not read the labels CSV: %s" % err) from err

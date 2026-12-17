@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { startBrowserApp, watchErrors } from "./app.mjs";
 
 const answered = "Please refund my duplicate charge.";
 const toRetry = "Could you send a replacement for my damaged bag?";
@@ -37,11 +37,7 @@ async function chooseRefundQuestion(page) {
 }
 
 test("Bulk retries only the selected unanswered row and keeps human labels and drafts", async ({ page }) => {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
 
   await page.goto(`${app.base}/workbench#build`);
   const basic = page.getByRole("button", { name: "Basic", exact: true });

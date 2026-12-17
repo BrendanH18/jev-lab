@@ -12,7 +12,7 @@ import { newQueue, queueForm, queueView, auditReport, confirmReviewDiscard } fro
 import { withCI } from "./workbench-evaluation-ui.js";
 import { attachedSetsPayload, attachedSetsText } from "./workbench-calibrate.js";
 import { activeGates, policyRules } from "./workbench-policy.js";
-import { CHECK_BADGE, sliceCheckReport, checkReport } from "./workbench-checks-report.js";
+import { CHECK_BADGE, checkReport, noteLines, reasonList, sliceCheckReport } from "./workbench-checks-report.js";
 
 // ---------- Checks ----------
 // A check (jev/checks.py) keeps Policy's gate with a saved dataset: the gated questions and thresholds, the model, and
@@ -88,9 +88,7 @@ export function checkItem(x) {
           ". Thresholds and rules still decide automation.",
         )
       : null,
-    (x.check_notes || []).map((note) =>
-      h("p", { class: "faint", style: { fontSize: "12.5px", margin: 0 } }, icon("eye"), " ", note),
-    ),
+    noteLines(x.check_notes),
     h(
       "div",
       { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
@@ -613,16 +611,8 @@ function upgradeReport(x, rep) {
           ),
         )
       : null,
-    rep.reasons.length
-      ? h(
-          "ul",
-          { class: "muted", style: { fontSize: "12.5px", margin: 0, paddingLeft: "18px" } },
-          rep.reasons.map((r) => h("li", {}, r)),
-        )
-      : null,
-    (rep.notes || []).map((note) =>
-      h("p", { class: "faint", style: { fontSize: "12.5px", margin: 0 } }, icon("eye"), " ", note),
-    ),
+    reasonList(rep.reasons),
+    noteLines(rep.notes),
     rep.proposals.saved || rep.proposals.retuned
       ? h(
           "div",

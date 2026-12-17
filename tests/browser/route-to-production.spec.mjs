@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { startBrowserApp } from "./app.mjs";
+import { runPython, startBrowserApp } from "./app.mjs";
 
 // The worked example in docs/workbench.md ("Run a saved check in your CI"). The numbers asserted here are the ones
 // the guide states, so change them together.
@@ -24,36 +23,8 @@ const calls = [];
 let app;
 let probabilities = new Map();
 
-function run(command, args, input) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      command,
-      args,
-      {
-        env: {
-          ...process.env,
-          TYPESAFE_API_KEY: "sk-browser-test",
-          TYPESAFE_BASE_URL: app.stubUrl,
-          JEV_LAB_BUDGET_USD: "2",
-          JEV_LAB_RPM: "120",
-          NO_PROXY: "127.0.0.1",
-          no_proxy: "127.0.0.1",
-        },
-        timeout: 30_000,
-      },
-      (error, stdout, stderr) => {
-        if (error && typeof error.code !== "number") reject(error);
-        else resolve({ code: error?.code ?? 0, stdout, stderr });
-      },
-    );
-    child.stdin.on("error", reject);
-    child.stdin.end(input);
-  });
-}
-
-const python = (args, input) => run("uv", ["run", "--offline", "--locked", "python", ...args], input);
 const checkId = "refund-requests";
-const checkScript = (...flags) => python(["tests/browser/run_check.py", app.workbenchDir, checkId, ...flags]);
+const checkScript = (...flags) => runPython(app, ["tests/browser/run_check.py", app.workbenchDir, checkId, ...flags]);
 
 test.beforeAll(async () => {
   app = await startBrowserApp((request) => {
@@ -113,7 +84,7 @@ test("Synthetic .example rows become a gate and a passing CI check", async ({ pa
     await expect(exported).toBeOK();
     const gatePath = testInfo.outputPath("gate.py");
     await writeFile(gatePath, (await exported.json()).python);
-    const result = await python([gatePath], text);
+    const result = await runPython(app, [gatePath], { input: text });
     expect(result.code, result.stderr).toBe(0);
     const routes = result.stdout
       .trim()

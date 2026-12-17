@@ -12,14 +12,12 @@ import hashlib
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import server  # noqa: E402
-from helpers import fake_answers  # noqa: E402
+from helpers import stub_server_client  # noqa: E402
 from jev import images, reviews, workbench  # noqa: E402
-from jev.client import SpendGuard  # noqa: E402
 from jev.scenarios import INBOX  # noqa: E402
 
 
@@ -38,25 +36,7 @@ def workbench_input(trace, uploads=()):
 
 class OpenInWorkbenchTests(unittest.TestCase):
     def setUp(self):
-        self.sent = []
-
-        def post(payload):
-            self.sent.append(payload)
-            return {
-                "model": "jev-1.14.0",
-                "answers": fake_answers(payload["questions"]),
-                "usage": {"input_tokens": 100},
-            }
-
-        for target, attr, value in (
-            (server.client, "_post_system_one", post),
-            (server.client, "_memory_key", "sk-test"),
-            (server.client, "guard", SpendGuard(budget_usd=100, rpm=1000)),
-        ):
-            patcher = patch.object(target, attr, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.addCleanup(server.autopilot.reset)
+        self.sent = stub_server_client(self, server)
 
     def assertRunsInWorkbench(self, trace, uploads=()):
         state, questions, specs = workbench_input(trace, uploads)

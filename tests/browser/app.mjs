@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import http from "node:http";
 import { createInterface } from "node:readline";
@@ -6,6 +6,72 @@ import zlib from "node:zlib";
 
 // The path of a request as files are named: scripts and styles are served under /v/<asset version>/.
 export const servedPath = (url) => new URL(url).pathname.replace(/^\/v\/[0-9a-f]+(?=\/)/, "");
+
+// Page errors and console errors from here on, for a spec to assert that none happened. Pass `errors` to collect
+// several tabs in one list.
+export function watchErrors(page, errors = []) {
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  return errors;
+}
+
+// From the Workbench's Build tab, replace the questions through Raw JSON and open Bulk. Resolves to the rows box.
+export async function openBulkWith(page, questions) {
+  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
+  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(questions));
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  return page.locator("#bulk-rows").getByRole("textbox");
+}
+
+// The 95% Wilson score interval as [low, high], worked from its formula rather than read from the app.
+export function wilson(correct, n) {
+  const z = 1.959964;
+  const p = correct / n;
+  const centre = p + (z * z) / (2 * n);
+  const spread = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
+  const denom = 1 + (z * z) / n;
+  return [correct === 0 ? 0 : (centre - spread) / denom, correct === n ? 1 : (centre + spread) / denom];
+}
+// The same interval as the panels show it, "65%–100%".
+export const wilsonText = (correct, n) =>
+  wilson(correct, n)
+    .map((v) => `${(v * 100).toFixed(0)}%`)
+    .join("–");
+
+// Run a command against the app's model stub, such as an exported gate or scripts/check.py. Resolves to its exit code
+// and output whatever the code is.
+export function runWithStub(app, command, args, { input, cwd, timeout = 30_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      command,
+      args,
+      {
+        cwd,
+        env: {
+          ...process.env,
+          TYPESAFE_API_KEY: "sk-browser-test",
+          TYPESAFE_BASE_URL: app.stubUrl,
+          JEV_LAB_BUDGET_USD: "2",
+          JEV_LAB_RPM: "120",
+          NO_PROXY: "127.0.0.1",
+          no_proxy: "127.0.0.1",
+        },
+        timeout,
+      },
+      (error, stdout, stderr) => {
+        if (error && typeof error.code !== "number") reject(error);
+        else resolve({ code: error?.code ?? 0, stdout, stderr });
+      },
+    );
+    child.stdin.on("error", reject);
+    child.stdin.end(input);
+  });
+}
+export const runPython = (app, args, options) =>
+  runWithStub(app, "uv", ["run", "--offline", "--locked", "python", ...args], options);
 
 // Build one fake model answer per question. `picks` overrides the Choice option a question id answers with
 // (the first option otherwise), `score` is the Score level and `noul` the Noul probability. Specs pass the

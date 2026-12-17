@@ -14,6 +14,7 @@ import {
   editorQuestionsMarkdown,
 } from "../../static/js/build-editing.js";
 
+import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
 const body = (name) => source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0];
@@ -29,19 +30,6 @@ const question = (id = "route", type = "choice") => ({
   noulYes: "Yes",
   noulNo: "No",
 });
-const h = (tag, attrs = {}, ...children) => ({
-  tag,
-  attrs,
-  children: children.flat(Infinity).filter((value) => value != null),
-  events: {},
-  addEventListener(name, fn) {
-    this.events[name] = fn;
-  },
-});
-const descendants = (node) => [
-  node,
-  ...(node?.children || []).flatMap((child) => (typeof child === "object" ? descendants(child) : [])),
-];
 
 test("advanced ID and line bounds combine with existing search while preserving all authored data", () => {
   const row = question("  Shield.route😀  "),

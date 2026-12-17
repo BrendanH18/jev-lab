@@ -5,10 +5,10 @@ import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { tuningResults, bulkQuestionsForResult } from "./workbench-bulk.js";
 import { rowText, setFitContext, syncAttachedSets } from "./workbench-bulk-inputs.js";
-import { boundSelect, interval, SIGNALS, withCI } from "./workbench-evaluation-ui.js";
+import { boundSelect, interval, questionSelect, SIGNALS, signalSelect, withCI } from "./workbench-evaluation-ui.js";
 import { rereview, reviewSoon } from "./workbench-labeling.js";
 import { costCalibrate, updateCalCost, clearHoldout, holdoutPanel } from "./workbench-costs.js";
-import { reslice, sliceSoon, sliceBody } from "./workbench-slices.js";
+import { sliceBody, sliceFieldSelect, sliceSoon } from "./workbench-slices.js";
 import {
   probabilityMapsPanel,
   ordinalBlock,
@@ -105,28 +105,8 @@ export function renderCalibrate() {
   const qids = Object.keys(bulkQuestionsForResult(b.result));
   if (!qids.length) return null;
   const labeled = labeledQids(b);
-  const qSel = h(
-    "select",
-    { class: "input", "aria-label": "Question to calibrate" },
-    qids.map((q) => h("option", { value: q, selected: q === c.qid }, labeled.has(q) ? q : `${q} (no labels)`)),
-  );
-  qSel.addEventListener("change", async () => {
-    c.qid = qSel.value;
-    await recalibrate();
-    render();
-  });
-  const sigSel = h(
-    "select",
-    { class: "input", "aria-label": "Signal to gate on" },
-    Object.entries(SIGNALS).map(([k, label]) =>
-      h("option", { value: k, selected: k === c.signal }, `gate on ${label}`),
-    ),
-  );
-  sigSel.addEventListener("change", async () => {
-    c.signal = sigSel.value;
-    await recalibrate();
-    render();
-  });
+  const qSel = questionSelect(c, qids, labeled, "Question to calibrate", recalibrate);
+  const sigSel = signalSelect(c, "Signal to gate on", recalibrate);
   const head = h(
     "div",
     { class: "panel-head" },
@@ -761,19 +741,7 @@ export function renderAnswerSets() {
 // on one kind of row even when it meets the target on average.
 function setSlices(rep) {
   if (!rep?.field) return null;
-  const sel = h(
-    "select",
-    { class: "input", "aria-label": "Field to slice by", style: { width: "auto" } },
-    rep.fields.map((f) =>
-      h("option", { value: f.name, selected: f.name === rep.field }, `${f.name} (${f.values} values)`),
-    ),
-  );
-  sel.addEventListener("change", () => {
-    W.bulk.slice.field = sel.value;
-    reslice("cal");
-    reslice("pol");
-    refreshSets();
-  });
+  const sel = sliceFieldSelect(rep);
   const cov = (v, lo, hi) => (v === null ? "—" : withCI(pct(v, 1), lo, hi));
   const row = (label, x, mark) =>
     h(

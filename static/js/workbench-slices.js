@@ -42,6 +42,24 @@ export async function reslice(kind) {
 }
 export const sliceSoon = { cal: debounce(() => reslice("cal"), 150), pol: debounce(() => reslice("pol"), 150) };
 
+// The row field both slice tables and the answer sets' coverage table read.
+export function sliceFieldSelect(rep) {
+  const sel = h(
+    "select",
+    { class: "input", "aria-label": "Field to slice by", style: { width: "auto" } },
+    rep.fields.map((f) =>
+      h("option", { value: f.name, selected: f.name === rep.field }, `${f.name} (${f.values} values)`),
+    ),
+  );
+  sel.addEventListener("change", () => {
+    W.bulk.slice.field = sel.value;
+    reslice("cal");
+    reslice("pol");
+    refreshSets();
+  });
+  return sel;
+}
+
 export function sliceBody(kind) {
   const b = W.bulk;
   const rep = b.slice[kind];
@@ -65,19 +83,7 @@ export function sliceBody(kind) {
       ),
     ];
   }
-  const sel = h(
-    "select",
-    { class: "input", "aria-label": "Field to slice by", style: { width: "auto" } },
-    rep.fields.map((f) =>
-      h("option", { value: f.name, selected: f.name === rep.field }, `${f.name} (${f.values} values)`),
-    ),
-  );
-  sel.addEventListener("change", () => {
-    b.slice.field = sel.value;
-    reslice("cal");
-    reslice("pol");
-    refreshSets();
-  });
+  const sel = sliceFieldSelect(rep);
   const o = rep.overall;
   const acc = (v, lo, hi) => (v === null ? "—" : withCI(pct(v, 1), lo, hi));
   const mark = (s) => {

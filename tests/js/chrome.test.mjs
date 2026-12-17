@@ -36,25 +36,7 @@ import {
   typingTarget,
   writeTheme,
 } from "../../static/js/chrome.js";
-
-class Storage {
-  constructor() {
-    this.map = new Map();
-    this.blocked = false;
-  }
-  getItem(key) {
-    if (this.blocked) throw new Error("SecurityError");
-    return this.map.has(key) ? this.map.get(key) : null;
-  }
-  setItem(key, value) {
-    if (this.blocked) throw new Error("QuotaExceededError");
-    this.map.set(key, String(value));
-  }
-  removeItem(key) {
-    if (this.blocked) throw new Error("SecurityError");
-    this.map.delete(key);
-  }
-}
+import { FakeStorage as Storage } from "./chrome-dom.mjs";
 
 class Root {
   constructor() {

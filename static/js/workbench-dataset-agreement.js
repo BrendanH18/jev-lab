@@ -20,7 +20,7 @@ import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { loadPictureUrls, rowText } from "./workbench-bulk-inputs.js";
 import { refreshLabeledRows } from "./workbench-datasets.js";
-import { queueClasses, shownAnswer } from "./workbench-review.js";
+import { labelOptions, queueClasses, shownAnswer } from "./workbench-review.js";
 import { withCI } from "./workbench-evaluation-ui.js";
 import { labelText, labelValue } from "./workbench-calibrate.js";
 
@@ -357,14 +357,7 @@ function agreeSampleView(x, a) {
               disabled: a.busy,
               "aria-label": `Second label for ${qid} on row ${item.number}`,
             },
-            h("option", { value: "", selected: !current }, "—"),
-            queueClasses(question).map((c) =>
-              h(
-                "option",
-                { value: c, selected: c === current },
-                question.type === "score" ? `${c} · ${String(question.criteria[Number(c)] ?? "").slice(0, 32)}` : c,
-              ),
-            ),
+            labelOptions(question, current),
           );
           sel.addEventListener("change", () => {
             changeSecondLabel(a, item.row_id, qid, labelValue(sel.value, question.type));

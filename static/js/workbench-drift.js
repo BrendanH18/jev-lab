@@ -9,7 +9,7 @@ import { loadPictureUrls, rowsPayload, rowText } from "./workbench-bulk-inputs.j
 import { refreshLabeledRows } from "./workbench-datasets.js";
 import { agreeQuestions } from "./workbench-dataset-agreement.js";
 import { runCheck } from "./workbench-checks.js";
-import { CHECK_BADGE } from "./workbench-checks-report.js";
+import { CHECK_BADGE, noteLines, reasonList } from "./workbench-checks-report.js";
 import { queueReady, queueSelect } from "./workbench-review.js";
 import { withCI } from "./workbench-evaluation-ui.js";
 
@@ -478,17 +478,8 @@ export function driftReport(x, run) {
         ),
       ),
     ),
-    rep.reasons.length || rep.check_reasons.length
-      ? h(
-          "ul",
-          { class: "muted", style: { fontSize: "12.5px", margin: 0, paddingLeft: "18px" } },
-          rep.check_reasons.map((r) => h("li", {}, `The check: ${r}`)),
-          rep.reasons.map((r) => h("li", {}, r)),
-        )
-      : null,
-    (rep.notes || []).map((note) =>
-      h("p", { class: "faint", style: { fontSize: "12.5px", margin: 0 } }, icon("eye"), " ", note),
-    ),
+    reasonList([...rep.check_reasons.map((r) => `The check: ${r}`), ...rep.reasons]),
+    noteLines(rep.notes),
     rep.thin.length
       ? h(
           "div",

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { renameEditorQuestion, duplicateChoiceOption, moveEditorEntryTo } from "../../static/js/build-editing.js";
 import { editorQuestionError } from "../../static/js/build-request.js";
 
+import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
 const body = (name) => source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0];
@@ -18,19 +19,6 @@ const question = (id = "route", type = "choice") => ({
   noulYes: "Yes",
   noulNo: "",
 });
-const h = (tag, attrs = {}, ...children) => ({
-  tag,
-  attrs,
-  children: children.flat(Infinity).filter((v) => v != null),
-  events: {},
-  addEventListener(name, fn) {
-    this.events[name] = fn;
-  },
-});
-const descendants = (node) => [
-  node,
-  ...(node?.children || []).flatMap((child) => (typeof child === "object" ? descendants(child) : [])),
-];
 
 test("safe rename moves only the original expectation and rejects conflicting identities", () => {
   const rows = [question(), question("other")],

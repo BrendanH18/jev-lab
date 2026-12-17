@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, startBrowserApp, watchErrors, wilson, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Keep a gate as a check" → "Require targets for a slice", and "Check on unseen rows" with
 // "Targets at 95% confidence" and the costs' lowest-cost row. Synthetic Harbor Coffee Co. tickets; the stub states
@@ -80,24 +80,7 @@ function probabilities(answer, p) {
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
 const money = (v) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// The 95% Wilson score interval.
-const Z = 1.959964;
 const EPS = 1e-9;
-function wilson(correct, n) {
-  const p = correct / n;
-  const z2 = Z * Z;
-  const centre = p + z2 / (2 * n);
-  const spread = Z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
-  const denom = 1 + z2 / n;
-  return [
-    correct === 0 ? 0 : Math.max(0, (centre - spread) / denom),
-    correct === n ? 1 : Math.min(1, (centre + spread) / denom),
-  ];
-}
-const interval = (correct, n) =>
-  wilson(correct, n)
-    .map((v) => pct(v))
-    .join("–");
 
 // Folds: identical inputs together, row counts balanced over five parts. Every input here is distinct, so the inputs,
 // ordered by the SHA-256 of their JSON (labels left out, keys sorted, as Python writes it), are dealt round the folds.
@@ -159,7 +142,7 @@ function holdoutRow(target, bound) {
       : "not reached",
     accuracy === null
       ? "automates none"
-      : `${pct(accuracy, 1)} accurate ${interval(goodOf(unseen), unseen.length)}automates ${pct(unseen.length / N)} (${unseen.length} of ${N})${below ? "Below target" : ""}`,
+      : `${pct(accuracy, 1)} accurate ${wilsonText(goodOf(unseen), unseen.length)}automates ${pct(unseen.length / N)} (${unseen.length} of ${N})${below ? "Below target" : ""}`,
     gap === null ? "—" : `${gap > 0 ? "−" : gap < 0 ? "+" : ""}${Math.abs(gap * 100).toFixed(1)} pts`,
     `${reached.length ? spreadText(reached) : "—"}${unreached ? `${unreached} of ${FOLDS} folds could not reach it` : ""}`,
   ];
@@ -235,19 +218,11 @@ test.beforeEach(() => {
 
 async function openBulk(page) {
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(QUESTIONS));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
-  return page.locator("#bulk-rows").getByRole("textbox");
+  return openBulkWith(page, QUESTIONS);
 }
 
 function watch(page) {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
   const dialogs = [];
   page.on("dialog", (dialog) => {
     dialogs.push(dialog.message());
@@ -357,7 +332,7 @@ test("slice targets in a saved check: a slice below its target fails it, and a s
     ).toEqual(tuning.map((r) => r.input.text).sort());
     await expect(report.locator(".badge").first()).toHaveText("Failed");
     const right = tuning.filter((r) => r.label === r.answer).length;
-    await expect(accuracyStat).toHaveText(`${pct(right / tuning.length, 1)} ${interval(right, tuning.length)} meets`);
+    await expect(accuracyStat).toHaveText(`${pct(right / tuning.length, 1)} ${wilsonText(right, tuning.length)} meets`);
     await expect(sliceRows.nth(0).getByRole("cell")).toHaveText([
       "channel = email5 rows · 5 labeled",
       "Passed",

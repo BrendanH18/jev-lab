@@ -16,6 +16,7 @@ import {
   toQuestions,
 } from "../../static/js/build-request.js";
 
+import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
 const body = (name, async = false) =>
@@ -32,19 +33,6 @@ const question = (id = "route", type = "choice") => ({
   noulYes: "",
   noulNo: "",
 });
-const h = (tag, attrs = {}, ...children) => ({
-  tag,
-  attrs,
-  children: children.flat(Infinity).filter((v) => v != null),
-  events: {},
-  addEventListener(name, fn) {
-    this.events[name] = fn;
-  },
-});
-const descendants = (node) => [
-  node,
-  ...(node?.children || []).flatMap((child) => (typeof child === "object" ? descendants(child) : [])),
-];
 
 test("duplicating a question picks a trim-safe unique id and copies independent criteria", () => {
   const row = question(),

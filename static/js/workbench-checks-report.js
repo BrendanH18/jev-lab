@@ -60,6 +60,21 @@ export function sliceCheckReport(rep) {
   );
 }
 
+// Why a report has its verdict, then what else to know when reading it.
+export function reasonList(reasons) {
+  if (!reasons.length) return null;
+  return h(
+    "ul",
+    { class: "muted", style: { fontSize: "12.5px", margin: 0, paddingLeft: "18px" } },
+    reasons.map((r) => h("li", {}, r)),
+  );
+}
+export function noteLines(notes) {
+  return (notes || []).map((note) =>
+    h("p", { class: "faint", style: { fontSize: "12.5px", margin: 0 } }, icon("eye"), " ", note),
+  );
+}
+
 export function checkReport(rep) {
   const [tone, ic, label] = CHECK_BADGE[rep.status];
   const t = rep.targets;
@@ -95,16 +110,8 @@ export function checkReport(rep) {
         )
       : null,
     sliceCheckReport(rep),
-    rep.reasons.length
-      ? h(
-          "ul",
-          { class: "muted", style: { fontSize: "12.5px", margin: 0, paddingLeft: "18px" } },
-          rep.reasons.map((r) => h("li", {}, r)),
-        )
-      : null,
-    (rep.notes || []).map((note) =>
-      h("p", { class: "faint", style: { fontSize: "12.5px", margin: 0 } }, icon("eye"), " ", note),
-    ),
+    reasonList(rep.reasons),
+    noteLines(rep.notes),
     rep.mistakes.length
       ? h(
           "div",
