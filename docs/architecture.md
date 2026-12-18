@@ -130,7 +130,7 @@ code compares them with the tone Jev reads from the words.
   `.history/` revisions are gitignored. Dataset files hold inputs, human labels, and configuration.
 - Bundled sample documents and rows live in `data/samples/`; the Bulk tickets in `tickets.jsonl`
   carry `_expect` labels for Calibrate. Sample pictures live in `static/img/samples/` and are drawn
-  by [`scripts/draw_samples.py`](../scripts/draw_samples.py). Screenshots live in `docs/screenshots/`.
+  by [`scripts/draw_samples.py`](../scripts/draw_samples.py). Screenshots live in `docs/screenshots/` as lossless WebP files.
 
 The HTTP server uses threads. Shield batch and Workbench evaluation use bounded thread pools;
 Workbench bulk concurrency is eight. A 401 or 402 stops either batch from starting further calls,

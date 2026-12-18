@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, runPython, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Check answers against each other". Sixteen synthetic Harbor Coffee Co. messages and the guide's
 // own three rules; the stub states every answer. Each expected number is counted by hand from the table below and the
@@ -93,48 +92,10 @@ const ROWS = RAW.map(([text, refund, department, urgent, level, labels], i) => {
 const BY_N = new Map(ROWS.map((r) => [r.n, r]));
 
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
-// The 95% Wilson interval as the panel shows it, "65%–100%".
-function wilson(correct, n) {
-  const z = 1.959964;
-  const p = correct / n;
-  const centre = p + (z * z) / (2 * n);
-  const spread = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
-  const denom = 1 + (z * z) / n;
-  const low = correct === 0 ? 0 : (centre - spread) / denom;
-  const high = correct === n ? 1 : (centre + spread) / denom;
-  return `${pct(low)}–${pct(high)}`;
-}
-const withCI = (correct, n, digits = 1) => `${pct(correct / n, digits)} ${wilson(correct, n)}`;
+const withCI = (correct, n, digits = 1) => `${pct(correct / n, digits)} ${wilsonText(correct, n)}`;
 
 const calls = [];
 let app;
-
-function python(args, input) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "uv",
-      ["run", "--offline", "--locked", "python", ...args],
-      {
-        env: {
-          ...process.env,
-          TYPESAFE_API_KEY: "sk-browser-test",
-          TYPESAFE_BASE_URL: app.stubUrl,
-          JEV_LAB_BUDGET_USD: "2",
-          JEV_LAB_RPM: "120",
-          NO_PROXY: "127.0.0.1",
-          no_proxy: "127.0.0.1",
-        },
-        timeout: 30_000,
-      },
-      (error, stdout, stderr) => {
-        if (error && typeof error.code !== "number") reject(error);
-        else resolve({ code: error?.code ?? 0, stdout, stderr });
-      },
-    );
-    child.stdin.on("error", reject);
-    child.stdin.end(input);
-  });
-}
 
 test.beforeAll(async () => {
   const byText = new Map(ROWS.map((r) => [r.input.text, r.answers]));
@@ -158,17 +119,10 @@ test.afterAll(async () => {
 test("Rules check a Bulk run's answers against each other, hold rows in Policy, and travel with the gate and the dataset", async ({
   page,
 }, testInfo) => {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
 
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(QUESTIONS));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, QUESTIONS);
   const rowsText = ROWS.map((r) => r.line).join("\n");
   await page.locator("#bulk-rows").getByRole("textbox").fill(rowsText);
   await page.locator("#bulk-run").click();
@@ -407,7 +361,13 @@ test("Rules check a Bulk run's answers against each other, hold rows in Policy, 
     });
     expect(saved.rules).toBe(RULES);
     const start = calls.length;
-    const result = await python(["tests/browser/run_check.py", app.workbenchDir, "harbor-rules", "--format", "json"]);
+    const result = await runPython(app, [
+      "tests/browser/run_check.py",
+      app.workbenchDir,
+      "harbor-rules",
+      "--format",
+      "json",
+    ]);
     expect(result.code, result.stderr || result.stdout).toBe(0);
     // The same seven rows as Policy: without the rules, fourteen would be automated and the accuracy target missed.
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -427,7 +387,7 @@ test("Rules check a Bulk run's answers against each other, hold rows in Policy, 
     await (await download).saveAs(gatePath);
 
     const start = calls.length;
-    const result = await python([gatePath], `${rowsText}\n`);
+    const result = await runPython(app, [gatePath], { input: `${rowsText}\n` });
     expect(result.code, result.stderr).toBe(0);
     const decisions = result.stdout
       .trim()

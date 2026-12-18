@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Check dataset health", "Label missing tuning rows before Bulk", "Write labeling guidelines" and
 // "Measure label agreement", followed as a user would on synthetic Harbor Coffee Co. rows. Expected coverage counts,
@@ -105,15 +105,6 @@ function kappa(list) {
   return (observed - chance) / (1 - chance);
 }
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
-// The 95% Wilson interval as the page shows it, "30%–90%".
-function wilson(k, n) {
-  const z = 1.959964;
-  const p = k / n;
-  const centre = p + (z * z) / (2 * n);
-  const spread = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
-  const denom = 1 + (z * z) / n;
-  return `${pct(k ? (centre - spread) / denom : 0)}–${pct(k === n ? 1 : (centre + spread) / denom)}`;
-}
 const shown = (v) => (typeof v === "boolean" ? (v ? "yes" : "no") : v);
 const cellsOf = (rows) => rows.evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((td) => td.textContent)));
 
@@ -148,21 +139,14 @@ test.afterAll(async () => {
 
 test("dataset health, pre-run labeling, guidelines and label agreement follow the guide", async ({ page }) => {
   test.setTimeout(120_000);
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
   page.on("dialog", (dialog) => dialog.accept()); // replacing the saved dataset and Bulk's input checks ask first
   const file = async () => JSON.parse(await readFile(`${app.workbenchDir}/datasets/harbor-label-health.json`, "utf8"));
   const rowsBox = page.locator("#bulk-rows").getByRole("textbox");
   const rowsInBox = async () => (await rowsBox.inputValue()).split("\n").map((line) => JSON.parse(line));
 
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(QUESTIONS));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, QUESTIONS);
   await rowsBox.fill(ROWS.map((row) => JSON.stringify(row)).join("\n"));
 
   // Check dataset health: duplicates, conflicts, tuning/test overlap and label coverage, by row number only.
@@ -358,7 +342,7 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
     Object.entries(labels).every(([qid, value]) => savedLabels(Number(n))[qid] === value),
   ).length;
   await expect(
-    dataset.getByText(`${rowsAgree} of ${drawn} · ${pct(rowsAgree / drawn, 1)} ${wilson(rowsAgree, drawn)}`, {
+    dataset.getByText(`${rowsAgree} of ${drawn} · ${pct(rowsAgree / drawn, 1)} ${wilsonText(rowsAgree, drawn)}`, {
       exact: true,
     }),
   ).toBeVisible();
@@ -376,7 +360,7 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
       return [
         qid,
         String(list.length),
-        `${same} · ${pct(same / list.length, 1)} ${wilson(same, list.length)}`,
+        `${same} · ${pct(same / list.length, 1)} ${wilsonText(same, list.length)}`,
         kappa(list).toFixed(2),
         `saved ${shown(differ[0][0])}, second ${shown(differ[0][1])} · 1 row`,
       ];

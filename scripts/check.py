@@ -447,6 +447,13 @@ def report_destination(path: str) -> Path:
     return destination
 
 
+def print_usage(usage: dict, started: float) -> None:
+    print(
+        "\n%d live calls · %d input tokens · $%.5f · %.1f s"
+        % (usage["live_calls"], usage["input_tokens"], usage["spent_usd"], time.perf_counter() - started)
+    )
+
+
 def write_report(path: str | None, data: dict | list[dict], *, plain_text: bool = True) -> bool:
     if path is None:
         return True
@@ -492,11 +499,7 @@ def run_upgrade(args, ids) -> int:
         print("\nStopped: %s" % err)
         reports.append({"verdict": "error", "reasons": [str(err)]})
     finally:
-        s = client.guard.snapshot()
-        print(
-            "\n%d live calls · %d input tokens · $%.5f · %.1f s"
-            % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)
-        )
+        print_usage(client.guard.snapshot(), started)
         report_written = write_report(args.out, reports)
     verdicts = [r["verdict"] for r in reports]
     if not report_written or "error" in verdicts:
@@ -629,11 +632,7 @@ def run_drift(args: argparse.Namespace, ids: list[str], with_checks: dict) -> in
     except (workbench.WorkbenchError, JevError) as err:
         print("\nStopped: %s" % err)
     finally:
-        s = client.guard.snapshot()
-        print(
-            "\n%d live calls · %d input tokens · $%.5f · %.1f s"
-            % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)
-        )
+        print_usage(client.guard.snapshot(), started)
         report_written = rep is not None and write_report(args.out, rep)
     if rep is None or not report_written or rep["status"] == "error" or rep["check_status"] == "error":
         return 2
@@ -769,10 +768,7 @@ def run_checks(args: argparse.Namespace, ids: list[str], with_checks: dict, clie
     finally:
         s = client.guard.snapshot()
         if plain_text:
-            print(
-                "\n%d live calls · %d input tokens · $%.5f · %.1f s"
-                % (s["live_calls"], s["input_tokens"], s["spent_usd"], time.perf_counter() - started)
-            )
+            print_usage(s, started)
         report_write_failed = not write_report(args.out, reports, plain_text=plain_text)
     statuses = [r["status"] for r in reports]
     passed = statuses.count("pass")

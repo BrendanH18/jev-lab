@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, startBrowserApp } from "./app.mjs";
 
 // docs/workbench.md, "Keep requests and inputs safe while iterating": Check Bulk inputs, Repair dataset labels and
 // Preview duplicate cleanup, followed as a user would on synthetic Harbor Coffee Co. rows. Every count below is worked
@@ -67,10 +67,7 @@ async function openBulk(page, questions, rows) {
     await (confirms.accept ? dialog.accept() : dialog.dismiss());
   });
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(questions));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, questions);
   const rowsBox = page.locator("#bulk-rows").getByRole("textbox");
   await rowsBox.fill(lines(rows));
   const rowsInBox = async () => (await rowsBox.inputValue()).split("\n").map((line) => JSON.parse(line));

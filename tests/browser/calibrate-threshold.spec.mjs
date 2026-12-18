@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, startBrowserApp, watchErrors, wilson, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Measure accuracy and choose a threshold", "Recalibrate probabilities", "Targets at 95% confidence"
 // and "Choose a threshold by cost". Forty synthetic Harbor Coffee Co. messages with labels; the stub states each row's
@@ -77,19 +77,8 @@ function probabilities(answer, p) {
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
 const money = (v) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// The 95% Wilson score interval, and the panel's "85% 74%–93%".
-const Z = 1.959964;
-function wilson(correct, n) {
-  const p = correct / n;
-  const centre = p + (Z * Z) / (2 * n);
-  const spread = Z * Math.sqrt((p * (1 - p)) / n + (Z * Z) / (4 * n * n));
-  const denom = 1 + (Z * Z) / n;
-  return [correct === 0 ? 0 : Math.max(0, (centre - spread) / denom), correct === n ? 1 : (centre + spread) / denom];
-}
-const withCI = (value, correct, n) =>
-  `${value} ${wilson(correct, n)
-    .map((v) => pct(v))
-    .join("–")}`;
+const Z = 1.959964; // the 95% Wilson interval's z
+const withCI = (value, correct, n) => `${value} ${wilsonText(correct, n)}`;
 
 // Rows at or above a threshold are automated. A row is right when the selected option equals its label.
 const scored = ROWS.map(([, label, answer, signal]) => ({ label, answer, signal, right: label === answer }));
@@ -217,11 +206,7 @@ test.afterAll(async () => {
 test("Calibrate measures accuracy, recalibrates, demands 95% confidence and prices thresholds as the guide says", async ({
   page,
 }) => {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
   const dialogs = [];
   page.on("dialog", (dialog) => {
     dialogs.push(dialog.message());
@@ -234,10 +219,7 @@ test("Calibrate measures accuracy, recalibrates, demands 95% confidence and pric
       .locator("b");
 
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(QUESTIONS));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, QUESTIONS);
   const rowsBox = page.locator("#bulk-rows").getByRole("textbox");
 
   await test.step("Measure accuracy and choose a threshold", async () => {

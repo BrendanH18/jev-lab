@@ -1,7 +1,7 @@
 // Two Workbench guide sections as a reader follows them (docs/workbench.md): "Preview the spend before a paid run"
 // and Compare's "Cascade".
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, startBrowserApp } from "./app.mjs";
 
 const UPPER_BOUND =
   "Upper bound, not a measured cost: the most each call can hold against the session budget. No model call was made to estimate it.";
@@ -16,10 +16,7 @@ const jsonRows = (rows) => rows.map((row) => JSON.stringify(row)).join("\n");
 // Replace Build's questions through Raw JSON, then open Bulk, which asks them of every row.
 async function buildQuestions(page, questions) {
   await page.getByRole("tab", { name: "Build", exact: true }).click();
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(questions));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, questions);
 }
 
 async function openCompare(page) {

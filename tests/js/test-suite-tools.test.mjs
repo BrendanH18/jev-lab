@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as tools from "../../static/js/test-selection.js";
-import { workbenchSource as source } from "./workbench-source.mjs";
+import { testsPanel } from "./tests-panel.mjs";
 
 const items = [
   {
@@ -72,8 +72,6 @@ test("metadata JSON contains counts and current observed summaries only", () => 
   assert.deepEqual(JSON.parse(tools.testMetadataJson([], results)), []);
 });
 
-const body = (name) =>
-  source.match(new RegExp(`(?:export )?(?:async )?function ${name}\\([^]*?\\n\\}`))[0].replace(/^export /, "");
 function harness() {
   const W = { items: structuredClone(items), runResults: structuredClone(results), testSearch: "Mixed" };
   const copies = [],
@@ -84,39 +82,16 @@ function harness() {
     children: children.flat(Infinity).filter(Boolean),
     click: () => {},
   });
-  const helpers = {
-    ...tools,
-    W,
-    h,
-    render: () => {},
-    estimateLine: () => null,
-    api: () => {},
-    icon: () => null,
-    copyText: (value) => copies.push(value),
-    statusBadge: () => null,
-    callStats: () => null,
-    ms: String,
-    usd: String,
-    downloadText: (filename, text, mime) => downloads.push({ filename, text, mime }),
-  };
-  return {
-    ...new Function(
-      ...Object.keys(helpers),
-      `
-    ${source.match(/^const testFilterDefaults\b[\s\S]*?;$/m)[0]}
-    ${source.match(/^const testView\b[\s\S]*?;$/m)[0]}
-    ${body("reconcileTests")}
-    ${body("shownTests")}
-    ${body("unsuccessfulTestIds")}
-    ${body("testCountText")}
-    ${body("downloadTestMetadata")}
-    ${body("renderTests")}
-    return { renderTests, testView, W };
-  `,
-    )(...Object.values(helpers)),
-    copies,
-    downloads,
-  };
+  const panel = testsPanel(
+    {
+      W,
+      h,
+      copyText: (value) => copies.push(value),
+      downloadText: (filename, text, mime) => downloads.push({ filename, text, mime }),
+    },
+    ["downloadTestMetadata"],
+  );
+  return { ...panel, copies, downloads };
 }
 const nodes = (node) => (typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : []);
 const button = (tree, label) => nodes(tree).find((node) => node.tag === "button" && node.children.includes(label));

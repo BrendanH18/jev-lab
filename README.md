@@ -16,7 +16,7 @@ JavaScript. There is no frontend build step, database, or embedding index.
 [Quick start](#quick-start) · [Demos](#explore-the-demos) · [Workbench](#build-with-the-workbench) ·
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-![Jev Lab dashboard and interactive playground](docs/screenshots/overview.png)
+![Jev Lab dashboard and interactive playground](docs/screenshots/overview.webp)
 
 ## Quick start
 
@@ -87,15 +87,15 @@ that may change. Box questions need Jev 1.14 or later, which the default `jev-la
 since October 14, 2026. If you pinned `jev-1.13.0`, choose `jev-latest` from the key menu in the top bar.
 The bundled sample pictures are simple drawings, so try your own photos too.
 
-![Autopilot comparing integrated handling with Dispatch alone](docs/screenshots/autopilot.png)
+![Autopilot comparing integrated handling with Dispatch alone](docs/screenshots/autopilot.webp)
 
 <details>
 <summary>More screenshots</summary>
 
-![Shield email screening and weighted verdict](docs/screenshots/shield.png)
-![Dispatch command planning and policy checks](docs/screenshots/dispatch.png)
-![Find handbook search results](docs/screenshots/find.png)
-![Workbench bulk classification](docs/screenshots/workbench-bulk.png)
+![Shield email screening and weighted verdict](docs/screenshots/shield.webp)
+![Dispatch command planning and policy checks](docs/screenshots/dispatch.webp)
+![Find handbook search results](docs/screenshots/find.webp)
+![Workbench bulk classification](docs/screenshots/workbench-bulk.webp)
 
 </details>
 
@@ -114,7 +114,7 @@ model version, and service conditions.
 <details>
 <summary>Workbench on a narrow screen</summary>
 
-![The Workbench guide expanded in the narrow Basic view](docs/screenshots/workbench-narrow.png)
+![The Workbench guide expanded in the narrow Basic view](docs/screenshots/workbench-narrow.webp)
 
 </details>
 

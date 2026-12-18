@@ -6,7 +6,15 @@ import { W, canon } from "./workbench-state.js";
 import { applyBuildQuestions, toQuestions } from "./workbench-build.js";
 import { navigateGuideStep, render } from "./workbench.js";
 import { loadPictureUrls, rowsPayload, rowText, syncAttachedSets } from "./workbench-bulk-inputs.js";
-import { svg, SIGNALS, boundSelect, interval, withCI } from "./workbench-evaluation-ui.js";
+import {
+  accuracyAxes,
+  boundSelect,
+  interval,
+  questionSelect,
+  signalSelect,
+  svg,
+  withCI,
+} from "./workbench-evaluation-ui.js";
 import { cascadeBlock } from "./workbench-compare-cascade.js";
 
 // Question ids both variants asked with the same type, in A's order.
@@ -254,28 +262,8 @@ export function renderCompareReport(compareRetryControls) {
   const res = c.result;
   const qids = cmpQuestions(res);
   const labeled = cmpLabeled(res);
-  const qSel = h(
-    "select",
-    { class: "input", "aria-label": "Question to compare" },
-    qids.map((q) => h("option", { value: q, selected: q === c.qid }, labeled.has(q) ? q : `${q} (no labels)`)),
-  );
-  qSel.addEventListener("change", async () => {
-    c.qid = qSel.value;
-    await rescoreCompare();
-    render();
-  });
-  const sigSel = h(
-    "select",
-    { class: "input", "aria-label": "Signal to gate on" },
-    Object.entries(SIGNALS).map(([k, label]) =>
-      h("option", { value: k, selected: k === c.signal }, `gate on ${label}`),
-    ),
-  );
-  sigSel.addEventListener("change", async () => {
-    c.signal = sigSel.value;
-    await rescoreCompare();
-    render();
-  });
+  const qSel = questionSelect(c, qids, labeled, "Question to compare", rescoreCompare);
+  const sigSel = signalSelect(c, "Signal to gate on", rescoreCompare);
   const rep = c.report;
   const hasLabels = rep && rep.variants.some((v) => v.labeled);
   const use = (i) => h("button", { class: "btn sm", onclick: () => cmpUseInBuild(i) }, `Use ${VARIANTS[i]} in Build`);
@@ -981,13 +969,7 @@ function cmpChart(rep) {
   const y = (v) => m.t + (1 - (v - y0) / (1 - y0)) * ih;
   const path = (pts) =>
     pts.map((p, i) => `${i ? "L" : "M"}${x(p.coverage).toFixed(1)},${y(p.accuracy).toFixed(1)}`).join("");
-  const grid = [y0, (y0 + 1) / 2, 1].map((v) => [
-    svg("line", { x1: m.l, x2: W_ - m.r, y1: y(v), y2: y(v), class: "cal-grid" }),
-    svg("text", { x: m.l - 8, y: y(v) + 3.5, "text-anchor": "end", class: "cal-axis" }, pct(v)),
-  ]);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((v) =>
-    svg("text", { x: x(v), y: H_ - m.b + 16, "text-anchor": "middle", class: "cal-axis" }, pct(v)),
-  );
+  const [grid, ticks] = accuracyAxes(W_, H_, m, x, y, y0);
   // Direct labels just past each line's end (every row automated), nudged apart when they would touch.
   const ends = curves.map((pts) => pts[pts.length - 1]);
   const ly = ends.map((p) => (p ? y(p.accuracy) : null));

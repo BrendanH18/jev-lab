@@ -120,10 +120,18 @@ def _box_area(box: dict) -> float:
     return (box["right"] - box["left"]) * (box["bottom"] - box["top"])
 
 
-def _boxes(entries: List[dict], questions: Dict[str, dict]) -> Iterator[Tuple[str, List[Tuple[int, Any]]]]:
+def _answered(
+    entries: List[dict], questions: Dict[str, dict], types: Tuple[str, ...]
+) -> Iterator[Tuple[str, dict, List[Tuple[int, Any]]]]:
+    """(question id, question, valid tuning labels) for each question of the given types."""
     for qid, question in questions.items():
-        if question["type"] == "box":
-            yield qid, _answers(entries, qid, question)
+        if question["type"] in types:
+            yield qid, question, _answers(entries, qid, question)
+
+
+def _boxes(entries: List[dict], questions: Dict[str, dict]) -> Iterator[Tuple[str, List[Tuple[int, Any]]]]:
+    for qid, _, answers in _answered(entries, questions, ("box",)):
+        yield qid, answers
 
 
 # ---------- coverage ----------
@@ -266,10 +274,7 @@ def labels_on_empty_inputs(rows: List[Any], questions: Dict[str, dict]) -> List[
 def single_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     entries = _entries(rows)
     out = []
-    for qid, question in questions.items():
-        if question["type"] not in ANSWER_TYPES:
-            continue
-        answers = _answers(entries, qid, question)
+    for qid, question, answers in _answered(entries, questions, ANSWER_TYPES):
         if len(answers) >= SINGLE_MIN and len(_counts(answers)) == 1:
             out.append(
                 {
@@ -284,10 +289,7 @@ def single_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
 def dominant_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     entries = _entries(rows)
     out = []
-    for qid, question in questions.items():
-        if question["type"] not in ANSWER_TYPES:
-            continue
-        answers = _answers(entries, qid, question)
+    for qid, question, answers in _answered(entries, questions, ANSWER_TYPES):
         counts = _counts(answers)
         top = max(counts.values()) if counts else 0
         if len(answers) >= DOMINANT_MIN and len(counts) > 1 and top >= DOMINANT_SHARE * len(answers):
@@ -305,10 +307,7 @@ def dominant_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
 def rare_answers(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     entries = _entries(rows)
     out = []
-    for qid, question in questions.items():
-        if question["type"] not in ANSWER_TYPES:
-            continue
-        answers = _answers(entries, qid, question)
+    for qid, question, answers in _answered(entries, questions, ANSWER_TYPES):
         counts = _counts(answers)
         rare = {key for key, count in counts.items() if count < RARE_BELOW}
         if len(answers) >= RARE_MIN_LABELS and rare:
@@ -331,10 +330,7 @@ def rare_answers(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
 def unused_choice_options(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     entries = _entries(rows)
     out = []
-    for qid, question in questions.items():
-        if question["type"] != "choice":
-            continue
-        answers = _answers(entries, qid, question)
+    for qid, question, answers in _answered(entries, questions, ("choice",)):
         options = list(question["criteria"])
         unused = [option for option in options if _key(option) not in _counts(answers)]
         if answers and len(answers) >= len(options) and unused:
@@ -358,10 +354,7 @@ def unused_choice_options(rows: List[Any], questions: Dict[str, dict]) -> List[d
 def score_level_gap(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     entries = _entries(rows)
     out = []
-    for qid, question in questions.items():
-        if question["type"] != "score":
-            continue
-        answers = _answers(entries, qid, question)
+    for qid, question, answers in _answered(entries, questions, ("score",)):
         used = {value for _, value in answers}
         if not used:
             continue

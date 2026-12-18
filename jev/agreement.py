@@ -183,17 +183,17 @@ def _from_csv(text: Any, questions: Dict[str, dict]) -> Tuple[List[dict], List[s
     return items, problems
 
 
+def _check_item(number: int, item: Any) -> None:
+    if not isinstance(item, dict) or not isinstance(item.get(ROW_ID), str) or not isinstance(item.get("labels"), dict):
+        raise WorkbenchError("Item %d needs its row_id and labels, keyed by question id" % number)
+
+
 def _from_items(items: Any, questions: Dict[str, dict]) -> Tuple[List[dict], List[str]]:
     if not isinstance(items, list):
         raise WorkbenchError("items must be a list of rows, each with its row_id and labels")
     out, problems = [], []
     for number, item in enumerate(items, 1):
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get(ROW_ID), str)
-            or not isinstance(item.get("labels"), dict)
-        ):
-            raise WorkbenchError("Item %d needs its row_id and labels, keyed by question id" % number)
+        _check_item(number, item)
         labels = {}
         for qid, value in item["labels"].items():
             if qid not in questions:
@@ -352,12 +352,7 @@ def settle(dataset_id: str, items: Any, *, expected_revision: Optional[str] = No
     rows = list(dataset["rows"])
     changed, touched = 0, set()
     for number, item in enumerate(items, 1):
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get(ROW_ID), str)
-            or not isinstance(item.get("labels"), dict)
-        ):
-            raise WorkbenchError("Item %d needs its row_id and labels, keyed by question id" % number)
+        _check_item(number, item)
         if item[ROW_ID] not in where:
             raise WorkbenchError("Item %d names a row the dataset no longer has. Compare the labels again." % number)
         for qid, value in item["labels"].items():

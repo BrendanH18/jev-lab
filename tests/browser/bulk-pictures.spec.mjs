@@ -1,11 +1,10 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, runWithStub, startBrowserApp, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Picture rows" and "Pictures in exported gates", followed as a user would on synthetic Harbor
 // Coffee Co. damage claims. Every picture is a bundled sample drawing or one drawn here. The loopback stub records each
@@ -92,20 +91,9 @@ const MEAN_OVERLAP = "0.52";
 const BOX_THRESHOLD = 0.65;
 const BOX_AUTOMATED = { rows: 3, right: 2 };
 
-// The 95% Wilson score interval, shown as the panels show it: "60% 23%–88%".
-const Z = 1.959964;
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
-function wilson(correct, n) {
-  const p = correct / n;
-  const centre = p + (Z * Z) / (2 * n);
-  const spread = Z * Math.sqrt((p * (1 - p)) / n + (Z * Z) / (4 * n * n));
-  const denom = 1 + (Z * Z) / n;
-  return [correct === 0 ? 0 : Math.max(0, (centre - spread) / denom), correct === n ? 1 : (centre + spread) / denom];
-}
-const withCI = (value, correct, n) =>
-  `${value} ${wilson(correct, n)
-    .map((v) => pct(v))
-    .join("–")}`;
+// A share with its 95% interval, as the panels show it: "60% 23%–88%".
+const withCI = (value, correct, n) => `${value} ${wilsonText(correct, n)}`;
 
 const sha16 = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
 // A JPEG's width and height, from its frame header (SOF0 to SOF2).
@@ -141,31 +129,8 @@ let app;
 
 // Run Python in the locked environment against the loopback stub, from `cwd`: an exported gate reads its pictures from
 // the working directory.
-function python(args, input, cwd) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "uv",
-      ["run", "--project", ROOT, "--offline", "--locked", "python", ...args],
-      {
-        cwd,
-        env: {
-          ...process.env,
-          TYPESAFE_API_KEY: "sk-browser-test",
-          TYPESAFE_BASE_URL: app.stubUrl,
-          NO_PROXY: "127.0.0.1",
-          no_proxy: "127.0.0.1",
-        },
-        timeout: 30_000,
-      },
-      (error, stdout, stderr) => {
-        if (error && typeof error.code !== "number") reject(error);
-        else resolve({ code: error?.code ?? 0, stdout, stderr });
-      },
-    );
-    child.stdin.on("error", reject);
-    child.stdin.end(input);
-  });
-}
+const python = (args, input, cwd) =>
+  runWithStub(app, "uv", ["run", "--project", ROOT, "--offline", "--locked", "python", ...args], { input, cwd });
 
 test.beforeAll(async () => {
   app = await startBrowserApp((request, { headers, parts }) => {
@@ -192,10 +157,7 @@ async function openBulk(page) {
     return dialog.accept();
   });
   await page.goto(`${app.base}/workbench#build`);
-  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
-  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(JSON.stringify(QUESTIONS));
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+  await openBulkWith(page, QUESTIONS);
   const rowsPanel = page.locator("#bulk-rows");
   return { dialogs, rowsPanel, rowsBox: rowsPanel.getByRole("textbox"), run: page.locator("#bulk-run") };
 }

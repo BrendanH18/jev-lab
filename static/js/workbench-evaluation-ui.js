@@ -28,6 +28,48 @@ export function boundSelect(state, onChange) {
   });
   return sel;
 }
+// The question a report reads. `labeled` holds the question ids that have labels.
+export function questionSelect(state, qids, labeled, name, onChange) {
+  const sel = h(
+    "select",
+    { class: "input", "aria-label": name },
+    qids.map((q) => h("option", { value: q, selected: q === state.qid }, labeled.has(q) ? q : `${q} (no labels)`)),
+  );
+  sel.addEventListener("change", async () => {
+    state.qid = sel.value;
+    await onChange();
+    render();
+  });
+  return sel;
+}
+// The answer signal a gate reads.
+export function signalSelect(state, name, onChange) {
+  const sel = h(
+    "select",
+    { class: "input", "aria-label": name },
+    Object.entries(SIGNALS).map(([k, label]) =>
+      h("option", { value: k, selected: k === state.signal }, `gate on ${label}`),
+    ),
+  );
+  sel.addEventListener("change", async () => {
+    state.signal = sel.value;
+    await onChange();
+    render();
+  });
+  return sel;
+}
+// The horizontal accuracy lines and the share labels under Compare's charts, for a chart W_ wide and H_ high with margins m.
+export function accuracyAxes(W_, H_, m, x, y, y0) {
+  return [
+    [y0, (y0 + 1) / 2, 1].map((v) => [
+      svg("line", { x1: m.l, x2: W_ - m.r, y1: y(v), y2: y(v), class: "cal-grid" }),
+      svg("text", { x: m.l - 8, y: y(v) + 3.5, "text-anchor": "end", class: "cal-axis" }, pct(v)),
+    ]),
+    [0, 0.25, 0.5, 0.75, 1].map((v) =>
+      svg("text", { x: x(v), y: H_ - m.b + 16, "text-anchor": "middle", class: "cal-axis" }, pct(v)),
+    ),
+  ];
+}
 // A 95% interval as "81–97%", or "" when there is nothing to measure.
 export const interval = (lo, hi) => (lo === null || lo === undefined ? "" : `${pct(lo)}–${pct(hi)}`);
 export const withCI = (value, lo, hi) =>

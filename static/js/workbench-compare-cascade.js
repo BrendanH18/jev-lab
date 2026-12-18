@@ -3,7 +3,7 @@ import { $, copyText, h, icon, mount, ms, pct, usd } from "./common.js";
 import { VARIANTS } from "./variants.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
-import { SIGNALS, svg } from "./workbench-evaluation-ui.js";
+import { accuracyAxes, SIGNALS, svg } from "./workbench-evaluation-ui.js";
 
 // Ask one variant first and the other only when the first is unsure. Both variants already answered every
 // scored row, so jev/compare.py reads each threshold's accuracy, cost, and latency from those answers.
@@ -251,13 +251,7 @@ function cascadeChart(cas, p) {
   const y0 = Math.max(0, Math.min(0.5, Math.floor(lowest * 10) / 10));
   const x = (v) => m.l + v * iw;
   const y = (v) => m.t + (1 - (v - y0) / (1 - y0)) * ih;
-  const grid = [y0, (y0 + 1) / 2, 1].map((v) => [
-    svg("line", { x1: m.l, x2: W_ - m.r, y1: y(v), y2: y(v), class: "cal-grid" }),
-    svg("text", { x: m.l - 8, y: y(v) + 3.5, "text-anchor": "end", class: "cal-axis" }, pct(v)),
-  ]);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((v) =>
-    svg("text", { x: x(v), y: H_ - m.b + 16, "text-anchor": "middle", class: "cal-axis" }, pct(v)),
-  );
+  const [grid, ticks] = accuracyAxes(W_, H_, m, x, y, y0);
   const d = pts.map((q, i) => `${i ? "L" : "M"}${x(q.share).toFixed(1)},${y(q.accuracy).toFixed(1)}`).join("");
   const [f, s] = [cas.first.toLowerCase(), cas.second.toLowerCase()];
   const right = p.share > 0.6;

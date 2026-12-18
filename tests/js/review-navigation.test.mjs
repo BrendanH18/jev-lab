@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { find, h, textOf } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const source = workbenchSource;
@@ -20,20 +21,6 @@ const row = (line, kind, value) => ({
   open: ["urgent"],
   provenance: { version: 1 },
 });
-
-function h(tag, attrs, ...children) {
-  return {
-    tag,
-    attrs,
-    children: children.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false),
-    addEventListener() {},
-  };
-}
-const textOf = (node) => (typeof node === "object" ? node.children.map(textOf).join(" ") : String(node));
-const find = (node, tag) =>
-  typeof node === "object"
-    ? [...(node.tag === tag ? [node] : []), ...node.children.flatMap((child) => find(child, tag))]
-    : [];
 
 test("kind and status filters preserve the queue and treat false and zero as ready labels", () => {
   const items = [row(1, "review", null), row(2, "audit", false), row(3, "audit", null), row(4, "review", 0)];
@@ -76,6 +63,7 @@ test("filtered view keeps blind audit answers hidden and Add counts all ready ro
     "queueVisible",
     "queueNextIncomplete",
     "queueSelect",
+    "labelOptions",
     "queueClasses",
     "shownAnswer",
     "labelText",

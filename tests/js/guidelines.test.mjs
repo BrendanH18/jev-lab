@@ -432,6 +432,7 @@ test("the Review queue shows guidelines beside its labels and hides matching exa
     "queueVisible",
     "queueNextIncomplete",
     "queueSelect",
+    "labelOptions",
     "queueClasses",
     "shownAnswer",
     "labelText",
@@ -483,7 +484,7 @@ test("Label agreement rows are blind: guidelines show, examples matching the row
       items: [{ row_id: "aaa", number: 1, row: { text: "The app crashes" }, questions: ["dept"] }],
     },
   };
-  const functions = ["agreeSampleView", "agreeQuestions", "queueClasses", "labelText", "labelValue"]
+  const functions = ["agreeSampleView", "agreeQuestions", "labelOptions", "queueClasses", "labelText", "labelValue"]
     .map(body)
     .join("\n");
   const view = new Function(
@@ -539,6 +540,7 @@ test("labeling views render unchanged when no guideline store is attached", () =
     "queueVisible",
     "queueNextIncomplete",
     "queueSelect",
+    "labelOptions",
     "queueClasses",
     "shownAnswer",
     "labelText",

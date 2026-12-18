@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as tools from "../../static/js/test-selection.js";
-import { workbenchSource as source } from "./workbench-source.mjs";
+import { testsPanel } from "./tests-panel.mjs";
 
 const items = [
   {
@@ -60,36 +60,10 @@ test("deselect and invert visible preserve hidden selections and ignore duplicat
   assert.deepEqual(selected, ["alpha", "beta", "deleted"]);
 });
 
-const body = (name) =>
-  source.match(new RegExp(`(?:export )?(?:async )?function ${name}\\([^]*?\\n\\}`))[0].replace(/^export /, "");
 function harness() {
   const W = { items, runResults: null, testSearch: "alpha" };
   const h = (tag, props, ...children) => ({ tag, props, children: children.flat(Infinity).filter(Boolean) });
-  const helpers = {
-    ...tools,
-    W,
-    h,
-    render: () => {},
-    ms: String,
-    usd: String,
-    estimateLine: () => null,
-    api: () => {},
-    icon: () => null,
-    downloadText: () => {},
-  };
-  return new Function(
-    ...Object.keys(helpers),
-    `
-    ${source.match(/^const testFilterDefaults\b[\s\S]*?;$/m)[0]}
-    ${source.match(/^const testView\b[\s\S]*?;$/m)[0]}
-    ${body("reconcileTests")}
-    ${body("shownTests")}
-    ${body("unsuccessfulTestIds")}
-    ${body("testCountText")}
-    ${body("renderTests")}
-    return { renderTests, testView, W };
-  `,
-  )(...Object.values(helpers));
+  return testsPanel({ W, h });
 }
 function nodes(node) {
   return typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : [];

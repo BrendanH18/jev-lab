@@ -364,18 +364,7 @@ def export_labels(dataset_id: str, items: Any) -> str:
 def import_labels(dataset_id: str, items: Any, text: Any) -> dict:
     """Preview labels against the current queue, changing no inputs, metadata, or saved dataset."""
     questions, checked, expected = _label_queue(dataset_id, items)
-    if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT_CHARS:
-        raise WorkbenchError("Supply a nonempty labels CSV of at most %d characters" % MAX_TEXT_CHARS)
-    try:
-        rows = [
-            r
-            for r in csv.reader(
-                io.StringIO(text.lstrip("\ufeff"), newline=""), delimiter=csvimport._delimiter(text), strict=True
-            )
-            if any(c.strip() for c in r)
-        ]
-    except csv.Error as err:
-        raise WorkbenchError("Could not read the labels CSV: %s" % err) from err
+    rows = csvimport.label_rows(text, MAX_TEXT_CHARS)
     names = ["row_id", "input"] + ["label:" + q for q in questions]
     header = rows[0] if rows else []
     if len(header) != len(names) or set(header) != set(names):

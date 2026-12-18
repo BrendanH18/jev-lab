@@ -232,7 +232,7 @@ test("upgrade sides keep unevaluable slice details visible even without overall 
     fail: ["critical", "", "Failed"],
     error: ["warning", "", "Not judged"],
   };
-  const funcs = ["sliceCheckReport", "upgradeReport"].map(body).join("\n");
+  const funcs = ["noteLines", "reasonList", "sliceCheckReport", "upgradeReport"].map(body).join("\n");
   const render = new Function(
     "h",
     "pct",

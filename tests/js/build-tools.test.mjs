@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { matchesEditorQuestion, editorCriterionCount } from "../../static/js/build-editing.js";
 import { editorQuestionError } from "../../static/js/build-request.js";
 
+import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
 const body = (name) => source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0];
@@ -19,19 +20,6 @@ const question = (id = "route", type = "choice") => ({
   noulYes: "Present",
   noulNo: "Absent",
 });
-const h = (tag, attrs = {}, ...children) => ({
-  tag,
-  attrs,
-  children: children.flat(Infinity).filter((v) => v != null),
-  events: {},
-  addEventListener(name, fn) {
-    this.events[name] = fn;
-  },
-});
-const descendants = (node) => [
-  node,
-  ...(node?.children || []).flatMap((child) => (typeof child === "object" ? descendants(child) : [])),
-];
 
 test("field-scoped searches and exclusions inspect only active authored fields", () => {
   const row = question();

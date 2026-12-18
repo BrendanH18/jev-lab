@@ -149,19 +149,7 @@ def import_labels(rows: Any, questions: Any, text: Any) -> dict:
     rows, asked = _source(rows, questions)
     context = _csv_context(rows, questions)
     # CSV doubles quotes in JSON inputs and adds per-row handoff columns.
-    limit = 3 * workbench.MAX_DATASET_CHARS
-    if not isinstance(text, str) or not text.strip() or len(text) > limit:
-        raise WorkbenchError("Supply a nonempty labels CSV of at most %d characters" % limit)
-    try:
-        parsed = [
-            r
-            for r in csv.reader(
-                io.StringIO(text.lstrip("\ufeff"), newline=""), delimiter=csvimport._delimiter(text), strict=True
-            )
-            if any(c.strip() for c in r)
-        ]
-    except csv.Error as err:
-        raise WorkbenchError("Could not read the labels CSV: %s" % err) from err
+    parsed = csvimport.label_rows(text, 3 * workbench.MAX_DATASET_CHARS)
     names = ["row_id", "input", "missing"] + ["label:" + qid for qid in asked]
     header = parsed[0] if parsed else []
     if len(header) != len(names) or set(header) != set(names):

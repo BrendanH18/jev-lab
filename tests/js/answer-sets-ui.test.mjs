@@ -106,6 +106,7 @@ test("review shortlists retain every label and audit shortlists stay hidden unti
     "labelText",
     "labelValue",
     "queueSelect",
+    "labelOptions",
     "queueView",
     "queueCsv",
     "agreeQuestions",

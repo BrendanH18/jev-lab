@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A checkout is about 30% smaller. Screenshots are lossless WebP files with the same pixels, an unused 1 MB icon is gone,
+  and repeated controls and test set-up share one copy. No feature, page or command changed.
 - Pages open and respond much faster. Every response on a reused connection waited about 40 ms for an acknowledgement;
   it is now sent at once. Pages arrive with their top bar and connection status, so nothing jumps while scripts load,
   and browsers keep scripts and styles until a file changes. Status requests no longer start git processes each time.
@@ -203,8 +205,8 @@ finding example requests. The original inventories are available in the correspo
   The handoff preserves original row positions, existing labels, pictures, and held-out markers.
   Applying labels and saving the resulting rows are separate actions.
 
-See the historical mobile screenshots for [Build](docs/screenshots/workbench-next100-mobile.png)
-and the [dataset catalog](docs/screenshots/workbench-next100-catalog-mobile.png).
+See the historical mobile screenshots for [Build](docs/screenshots/workbench-next100-mobile.webp)
+and the [dataset catalog](docs/screenshots/workbench-next100-catalog-mobile.webp).
 
 See the original changes in [#73](https://github.com/BrendanH18/jev-lab/pull/73),
 [#74](https://github.com/BrendanH18/jev-lab/pull/74),

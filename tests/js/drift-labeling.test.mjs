@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { find, h, textOf } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const source = workbenchSource;
@@ -28,20 +29,6 @@ const labeling = (items = [fresh(1)], room = 5) => ({
   counts: { eligible: items.length, queued: items.length, in_dataset: 0, repeated: 0, unsupported: 0 },
 });
 
-function h(tag, attrs, ...children) {
-  return {
-    tag,
-    attrs,
-    children: children.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false),
-    addEventListener() {},
-  };
-}
-const textOf = (node) => (typeof node === "object" ? node.children.map(textOf).join(" ") : String(node));
-const find = (node, tag) =>
-  typeof node === "object"
-    ? [...(node.tag === tag ? [node] : []), ...node.children.flatMap((child) => find(child, tag))]
-    : [];
-
 test("traffic labels start blank, show the full input and picture, and never suggest model answers", () => {
   const item = fresh(1, { topic: null, urgent: null });
   item.row.text = `${"Long original input. ".repeat(50)}UNTRUNCATED END`;
@@ -55,6 +42,7 @@ test("traffic labels start blank, show the full input and picture, and never sug
     "queueClasses",
     "queueReady",
     "queueSelect",
+    "labelOptions",
     "labelText",
     "labelValue",
   ]
@@ -140,6 +128,7 @@ test("the traffic queue shows complete Choice, Noul, and Score label definitions
     "queueClasses",
     "queueReady",
     "queueSelect",
+    "labelOptions",
     "labelText",
     "labelValue",
   ]

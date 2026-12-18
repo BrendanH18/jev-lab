@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as tools from "../../static/js/test-selection.js";
-import { workbenchSource as source } from "./workbench-source.mjs";
+import { testsPanel } from "./tests-panel.mjs";
 
 const items = [
   {
@@ -128,8 +128,6 @@ test("selected observation summary counts unknowns and excludes unselected and p
   });
 });
 
-const body = (name) =>
-  source.match(new RegExp(`(?:export )?(?:async )?function ${name}\\([^]*?\\n\\}`))[0].replace(/^export /, "");
 function harness() {
   const W = { items: structuredClone(items), runResults: structuredClone(results), testSearch: "" };
   const downloads = [];
@@ -139,40 +137,13 @@ function harness() {
     props,
     children: children.flat(Infinity).filter((value) => value !== null && value !== undefined && value !== false),
   });
-  const helpers = {
-    ...tools,
+  const panel = testsPanel({
     W,
     h,
-    render: () => {},
-    estimateLine: () => null,
-    api: () => {},
-    icon: () => null,
     $: (id) => elements.get(id),
-    statusBadge: () => null,
-    callStats: () => null,
-    ms: String,
-    usd: String,
     downloadTestMetadata: (items, format) => downloads.push([ids(items), format]),
-    downloadText: () => {},
-  };
-  return {
-    ...new Function(
-      ...Object.keys(helpers),
-      `
-    ${source.match(/^const testFilterDefaults\b[\s\S]*?;$/m)[0]}
-    ${source.match(/^const testView\b[\s\S]*?;$/m)[0]}
-    ${body("reconcileTests")}
-    ${body("shownTests")}
-    ${body("unsuccessfulTestIds")}
-    ${body("testCountText")}
-    ${body("refreshTestVisibility")}
-    ${body("renderTests")}
-    return { renderTests, refreshTestVisibility, testView, W };
-  `,
-    )(...Object.values(helpers)),
-    downloads,
-    elements,
-  };
+  });
+  return { ...panel, downloads, elements };
 }
 const nodes = (node) => (node && typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : []);
 const button = (tree, label) => nodes(tree).find((node) => node.tag === "button" && node.children.includes(label));

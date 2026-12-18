@@ -545,7 +545,7 @@ function datasetSearchControls(filters) {
       },
       options.map(([value, text]) => h("option", { value, selected: filters[key] === value }, text)),
     ));
-  const countFilter = (key, label) =>
+  const numberFilter = (key, label, range) =>
     h(
       "label",
       { class: "faint" },
@@ -555,13 +555,15 @@ function datasetSearchControls(filters) {
         class: "input sm",
         type: "number",
         min: 0,
-        step: 1,
+        ...range,
         value: filters[key],
         "aria-label": label,
         style: { width: "90px" },
         oninput: (event) => setFilter(key, event.target.value),
       })),
     );
+  const countFilter = (key, label) => numberFilter(key, label, { step: 1 });
+  const shareFilter = (key, label) => numberFilter(key, label, { max: 100, step: "any" });
   const applyFilters = (next, saveUndo = true) => {
     if (saveUndo) remember();
     Object.assign(filters, next);
@@ -722,28 +724,8 @@ function datasetSearchControls(filters) {
         countFilter("maxTuning", "Maximum tuning rows"),
         countFilter("minLooks", "Minimum test evaluations"),
         countFilter("maxLooks", "Maximum test evaluations"),
-        ...[
-          ["minLabelShare", "Minimum labeled share (%)"],
-          ["maxLabelShare", "Maximum labeled share (%)"],
-        ].map(([key, label]) =>
-          h(
-            "label",
-            { class: "faint" },
-            label,
-            " ",
-            (controls[key] = h("input", {
-              class: "input sm",
-              type: "number",
-              min: 0,
-              max: 100,
-              step: "any",
-              value: filters[key],
-              "aria-label": label,
-              style: { width: "90px" },
-              oninput: (event) => setFilter(key, event.target.value),
-            })),
-          ),
-        ),
+        shareFilter("minLabelShare", "Minimum labeled share (%)"),
+        shareFilter("maxLabelShare", "Maximum labeled share (%)"),
       ),
     ),
     h(
@@ -801,34 +783,14 @@ function datasetSearchControls(filters) {
           countFilter("maxTuningUnlabeled", "Maximum tuning rows without labels"),
           countFilter("minHeldOutUnlabeled", "Minimum held-out rows without labels"),
           countFilter("maxHeldOutUnlabeled", "Maximum held-out rows without labels"),
-          ...[
-            ["minHeldOutShare", "Minimum held-out row share (%)"],
-            ["maxHeldOutShare", "Maximum held-out row share (%)"],
-            ["minGuidelineShare", "Minimum guideline share (%)"],
-            ["maxGuidelineShare", "Maximum guideline share (%)"],
-            ["minTuningLabelShare", "Minimum tuning labeled share (%)"],
-            ["maxTuningLabelShare", "Maximum tuning labeled share (%)"],
-            ["minHeldOutLabelShare", "Minimum held-out labeled share (%)"],
-            ["maxHeldOutLabelShare", "Maximum held-out labeled share (%)"],
-          ].map(([key, label]) =>
-            h(
-              "label",
-              { class: "faint" },
-              label,
-              " ",
-              (controls[key] = h("input", {
-                class: "input sm",
-                type: "number",
-                min: 0,
-                max: 100,
-                step: "any",
-                value: filters[key],
-                "aria-label": label,
-                style: { width: "90px" },
-                oninput: (event) => setFilter(key, event.target.value),
-              })),
-            ),
-          ),
+          shareFilter("minHeldOutShare", "Minimum held-out row share (%)"),
+          shareFilter("maxHeldOutShare", "Maximum held-out row share (%)"),
+          shareFilter("minGuidelineShare", "Minimum guideline share (%)"),
+          shareFilter("maxGuidelineShare", "Maximum guideline share (%)"),
+          shareFilter("minTuningLabelShare", "Minimum tuning labeled share (%)"),
+          shareFilter("maxTuningLabelShare", "Maximum tuning labeled share (%)"),
+          shareFilter("minHeldOutLabelShare", "Minimum held-out labeled share (%)"),
+          shareFilter("maxHeldOutLabelShare", "Maximum held-out labeled share (%)"),
         ),
         h(
           "p",

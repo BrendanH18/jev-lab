@@ -14,8 +14,9 @@ import re
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError, version
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional
 
 import typesafe_sdk
 from typesafe_sdk import (
@@ -356,14 +357,8 @@ class JevClient:
     def models(self) -> dict:
         if not self.api_key:
             raise JevError("No TypeSafe API key configured.", status=401)
-        try:
+        with _sdk_errors():
             return self._sdk_client().models.list().raw_http_response.json()
-        except TypeSafeAPIError as err:
-            raise JevError(_error_message(err.status, err.body), status=err.status, body=err.body) from err
-        except TypeSafeAPIConnectionError as err:
-            raise JevError("Could not reach TypeSafe: %s" % err) from err
-        except TypeSafeError as err:
-            raise JevError(str(err)) from err
 
     # --- SDK transport ----------------------------------------------------------------------
 
@@ -384,7 +379,7 @@ class JevClient:
     def _post_system_one(self, payload: dict) -> dict:
         assets = payload.get("assets") or {}
         headers = {images.IMAGES_HEADER: "true"} if images.needs_images_header(payload["questions"], assets) else None
-        try:
+        with _sdk_errors():
             # The SDK uploads each image as a multipart file part, the transport TypeSafe recommends.
             response = self._sdk_client().system_one(
                 payload["state"],
@@ -395,12 +390,19 @@ class JevClient:
                 response_model=_SystemOneResponse,
             )
             return response.raw_http_response.json()
-        except TypeSafeAPIError as err:
-            raise JevError(_error_message(err.status, err.body), status=err.status, body=err.body) from err
-        except TypeSafeAPIConnectionError as err:
-            raise JevError("Could not reach TypeSafe: %s" % err) from err
-        except TypeSafeError as err:
-            raise JevError(str(err)) from err
+
+
+@contextmanager
+def _sdk_errors() -> Iterator[None]:
+    """Turn the SDK's exceptions into JevError, which carries the model's error status."""
+    try:
+        yield
+    except TypeSafeAPIError as err:
+        raise JevError(_error_message(err.status, err.body), status=err.status, body=err.body) from err
+    except TypeSafeAPIConnectionError as err:
+        raise JevError("Could not reach TypeSafe: %s" % err) from err
+    except TypeSafeError as err:
+        raise JevError(str(err)) from err
 
 
 def _error_message(status: int, body: Any) -> str:

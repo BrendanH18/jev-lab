@@ -7,7 +7,7 @@ import { tuningResults, bulkQuestionsForResult } from "./workbench-bulk.js";
 import { rowText } from "./workbench-bulk-inputs.js";
 import { testBody } from "./workbench-dataset-holdout.js";
 import { exportGate, gateModel, pinControl, checkSaveBody } from "./workbench-checks.js";
-import { SIGNALS, boundSelect, interval, withCI } from "./workbench-evaluation-ui.js";
+import { SIGNALS, boundSelect, interval, signalSelect, withCI } from "./workbench-evaluation-ui.js";
 import { unreached, labeledQids, invalidNote, attachedSetsPayload } from "./workbench-calibrate.js";
 import { costsPayload, costVs, cheapestChip, clearHoldout, holdoutPanel } from "./workbench-costs.js";
 import { clearPrune, pruneView } from "./workbench-policy-prune.js";
@@ -446,18 +446,7 @@ export function renderPolicy() {
   const labeled = labeledQids(b);
   const types = bulkQuestionsForResult(b.result);
   const nOn = Object.keys(activeGates()).length;
-  const sigSel = h(
-    "select",
-    { class: "input", "aria-label": "Signal every gate reads" },
-    Object.entries(SIGNALS).map(([k, label]) =>
-      h("option", { value: k, selected: k === p.signal }, `gate on ${label}`),
-    ),
-  );
-  sigSel.addEventListener("change", async () => {
-    p.signal = sigSel.value;
-    await repolicy();
-    render();
-  });
+  const sigSel = signalSelect(p, "Signal every gate reads", repolicy);
   const gateRow = (q, i) => {
     const g = p.gates[q];
     const box = h("input", {

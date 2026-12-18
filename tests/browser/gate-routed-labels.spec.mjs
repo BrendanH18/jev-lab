@@ -1,7 +1,6 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { runPython, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Label the rows a gate routed". A saved check with an attached answer set routes synthetic
 // Harbor Coffee Co. traffic through its exported gate.py; the decisions go through Review queue into the dataset.
@@ -52,46 +51,9 @@ const answersFor = new Map(
 const inputOf = ({ _expect, ...row }) => row;
 
 const pct = (p, digits = 0) => `${(p * 100).toFixed(digits)}%`;
-// The 95% Wilson interval as the queue shows it, "9%–91%".
-function wilson(correct, n) {
-  const z = 1.959964;
-  const p = correct / n;
-  const centre = p + (z * z) / (2 * n);
-  const spread = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
-  const denom = 1 + (z * z) / n;
-  const low = correct === 0 ? 0 : (centre - spread) / denom;
-  const high = correct === n ? 1 : (centre + spread) / denom;
-  return `${pct(low)}–${pct(high)}`;
-}
 
 const calls = [];
 let app;
-
-function routeWithGate(gatePath, input) {
-  const noProxy = "127.0.0.1";
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "uv",
-      ["run", "--offline", "--locked", "python", gatePath],
-      {
-        env: {
-          ...process.env,
-          TYPESAFE_API_KEY: "sk-browser-test",
-          TYPESAFE_BASE_URL: app.stubUrl,
-          NO_PROXY: noProxy,
-          no_proxy: noProxy,
-        },
-        timeout: 30_000,
-      },
-      (error, stdout, stderr) => {
-        if (error && typeof error.code !== "number") reject(error);
-        else resolve({ code: error?.code ?? 0, stdout, stderr });
-      },
-    );
-    child.stdin.on("error", reject);
-    child.stdin.end(input);
-  });
-}
 
 test.beforeAll(async () => {
   app = await startBrowserApp((request) => {
@@ -115,11 +77,7 @@ test("Review queue turns a gate's decisions into labeled rows and scores the bli
   page,
   request,
 }, testInfo) => {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = watchErrors(page);
 
   // A saved dataset and check: department and urgent are gated, tone is not, and department has an answer set.
   const workbench = `${app.base}/workbench#bulk`;
@@ -154,7 +112,9 @@ test("Review queue turns a gate's decisions into labeled rows and scores the bli
   await page.getByRole("button", { name: "Download gate.py", exact: true }).click();
   const gatePath = testInfo.outputPath("gate.py");
   await (await downloading).saveAs(gatePath);
-  const routed = await routeWithGate(gatePath, `${TRAFFIC.map(([row]) => JSON.stringify(row)).join("\n")}\n`);
+  const routed = await runPython(app, [gatePath], {
+    input: `${TRAFFIC.map(([row]) => JSON.stringify(row)).join("\n")}\n`,
+  });
   expect(routed.code, routed.stderr).toBe(0);
   const decisions = routed.stdout.trim().split("\n");
   const parsed = decisions.map((line) => JSON.parse(line));
@@ -243,7 +203,7 @@ test("Review queue turns a gate's decisions into labeled rows and scores the bli
     }),
   ).toBeVisible();
   await expect(card.locator(".stat").filter({ hasText: "automated decisions right, audited" }).locator("b")).toHaveText(
-    `1 of 2 · ${pct(0.5, 1)} ${wilson(1, 2)} misses`,
+    `1 of 2 · ${pct(0.5, 1)} ${wilsonText(1, 2)} misses`,
   );
   await expect(
     card
@@ -258,13 +218,13 @@ test("Review queue turns a gate's decisions into labeled rows and scores the bli
     "chat",
     "1",
     "0",
-    `${pct(0, 1)} ${wilson(0, 1)}`,
+    `${pct(0, 1)} ${wilsonText(0, 1)}`,
   ]);
   await expect(slices.getByRole("row", { name: /^email / }).getByRole("cell")).toHaveText([
     "email",
     "1",
     "1",
-    `${pct(1, 1)} ${wilson(1, 1)}`,
+    `${pct(1, 1)} ${wilsonText(1, 1)}`,
   ]);
 
   // Rows and human labels only: no answers, shortlists, provenance, or the ungated tone the gate answered.

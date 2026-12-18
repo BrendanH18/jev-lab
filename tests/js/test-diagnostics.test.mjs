@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as tools from "../../static/js/test-selection.js";
-import { workbenchSource as source } from "./workbench-source.mjs";
+import { testsPanel } from "./tests-panel.mjs";
 
 const items = [
   {
@@ -69,43 +69,17 @@ test("selected request totals include hidden selections once and ignore deleted 
   assert.deepEqual(tools.selectedTestSummary(items, []), { tests: 0, questions: 0, expectations: 0, images: 0 });
 });
 
-const body = (name) =>
-  source.match(new RegExp(`(?:export )?(?:async )?function ${name}\\([^]*?\\n\\}`))[0].replace(/^export /, "");
 function harness() {
   const W = { items: structuredClone(items), runResults: structuredClone(results), testSearch: "text" };
   const calls = [];
   const h = (tag, props, ...children) => ({ tag, props, children: children.flat(Infinity).filter(Boolean) });
-  const helpers = {
-    ...tools,
+  const panel = testsPanel({
     W,
     h,
-    render: () => {},
-    estimateLine: () => null,
-    api: () => {},
-    icon: () => null,
-    statusBadge: () => null,
     callStats: () => "call stats",
-    ms: String,
-    usd: String,
     runTests: (ids) => calls.push(ids),
-    downloadText: () => {},
-  };
-  return {
-    ...new Function(
-      ...Object.keys(helpers),
-      `
-    ${source.match(/^const testFilterDefaults\b[\s\S]*?;$/m)[0]}
-    ${source.match(/^const testView\b[\s\S]*?;$/m)[0]}
-    ${body("reconcileTests")}
-    ${body("shownTests")}
-    ${body("unsuccessfulTestIds")}
-    ${body("testCountText")}
-    ${body("renderTests")}
-    return { renderTests, testView, W };
-  `,
-    )(...Object.values(helpers)),
-    calls,
-  };
+  });
+  return { ...panel, calls };
 }
 function nodes(node) {
   return typeof node === "object" ? [node, ...(node.children || []).flatMap(nodes)] : [];
