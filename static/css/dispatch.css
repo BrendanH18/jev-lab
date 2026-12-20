@@ -19,10 +19,12 @@
   .world .table :is(th, td) { padding-inline: 0 var(--space-3); }
   .world .table :is(th, td):last-child { padding-right: 0; }
   .world h3 { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
   .cal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); font-size: var(--text-xs); }
   .cal .day { min-height: 72px; }
   .cal .day b { color: var(--muted); font-weight: 600; text-transform: capitalize; }
   .cal .evt { margin-top: var(--space-1); padding: var(--space-1) var(--space-2); overflow-wrap: anywhere; border-radius: var(--radius-sm); background: var(--series-soft); line-height: 1.35; }
+  .cal .evt.moved { box-shadow: inset 3px 0 var(--series); }
   .cal .evt .t { color: var(--muted); font-variant-numeric: tabular-nums; }
   .activity { display: grid; gap: var(--space-2); max-height: 220px; overflow: auto; }
   .activity .a { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); }

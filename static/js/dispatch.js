@@ -2,7 +2,7 @@ import { barRow } from "./answers.js";
 import { api, handleError } from "./api.js";
 import { initChrome } from "./chrome.js";
 import { inspect } from "./dialogs.js";
-import { $, h, mount } from "./dom.js";
+import { $, focusLost, h, mount } from "./dom.js";
 import { money, ms, pct } from "./format.js";
 import { callStats, icon, statusBadge } from "./icons.js";
 import { toast } from "./toast.js";
@@ -42,7 +42,8 @@ async function boot() {
     }
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing) run();
+    // A held Enter repeats, and focus returns here after an action, so a repeat must not run the next plan.
+    if (e.key === "Enter" && !e.isComposing && !e.repeat) run();
   });
   $("#live").addEventListener("change", () => {
     if (!$("#live").checked) clearTimeout(S.timer);
@@ -58,6 +59,15 @@ function syncControls() {
   $("#cmd").readOnly = S.busy;
   $("#reset").disabled = S.busy;
   for (const btn of document.querySelectorAll("#examples button, #read .decision button")) btn.disabled = S.busy;
+  // Once the plan offers its own action, that one is the page's primary button.
+  $("#run-command").classList.toggle("primary", !$("#read .primary"));
+}
+
+// An action is over: give focus back if the button that started it was disabled or is gone.
+function settle(control = "#cmd") {
+  S.busy = false;
+  syncControls();
+  if (focusLost()) $(control).focus();
 }
 
 function clearPreview() {
@@ -80,8 +90,7 @@ async function resetWorld() {
   } catch (e) {
     handleError(e);
   } finally {
-    S.busy = false;
-    syncControls();
+    settle("#reset");
   }
 }
 
@@ -152,15 +161,14 @@ async function execute(plan) {
     });
     S.world = world;
     renderWorld(executed.kind);
-    toast(`✓ ${executed.text}`);
+    toast(executed.text);
     S.last.done = true;
     renderRead();
   } catch (e) {
     if (e.status === 400) clearPreview();
     handleError(e);
   } finally {
-    S.busy = false;
-    syncControls();
+    settle();
   }
 }
 
@@ -190,8 +198,7 @@ async function replan(override) {
     if (e.status === 400) clearPreview();
     handleError(e);
   } finally {
-    S.busy = false;
-    syncControls();
+    settle();
   }
 }
 
@@ -248,7 +255,7 @@ function renderRead() {
     return h(
       "span",
       {
-        class: `arg${a.picked_by_user ? " user" : a.prob < meta.threshold && !a.ungated ? " weak" : ""}`,
+        class: `arg${a.prob < meta.threshold && !a.ungated && !a.picked_by_user ? " weak" : ""}`,
         title: a.picked_by_user ? "picked by you" : "",
       },
       h("span", { class: "n" }, name),
@@ -262,7 +269,7 @@ function renderRead() {
   else if (plan.decision === "execute")
     actions.push(
       h("button", { class: "btn primary", onclick: () => execute(plan) }, icon("bolt"), "Run now"),
-      h("span", { class: "faint" }, "or press ⏎"),
+      h("span", { class: "faint text-xs" }, "or press ", h("kbd", {}, "Enter")),
     );
   else if (plan.decision === "confirm")
     actions.push(h("button", { class: "btn primary", onclick: () => execute(plan) }, icon("check"), "Confirm & run"));
@@ -293,7 +300,7 @@ function renderRead() {
         (o) => !MISSING_VALUES.has(o.value) && o.value !== "open_invoice",
       );
       clarify.push(
-        h("div", { class: "section-label", style: { marginTop: "6px" } }, `Which ${name}?`),
+        h("div", { class: "section-label mt-2" }, `Which ${name}?`),
         options.length
           ? h(
               "div",
@@ -328,7 +335,7 @@ function renderRead() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "18px" } },
+      { class: "panel-body grid" },
       h(
         "div",
         {},
@@ -338,7 +345,7 @@ function renderRead() {
         S.last.override
           ? h(
               "p",
-              { class: "faint", style: { fontSize: "12px", marginTop: "8px" } },
+              { class: "faint text-xs mt-2" },
               `Re-planned from the answers Jev already gave, in ${ms(S.last.replanMs || 0)} with 0 new Jev calls.`,
             )
           : null,
@@ -348,14 +355,14 @@ function renderRead() {
         { class: "decision" },
         h(
           "div",
-          { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
+          { class: "cluster" },
           statusBadge(plan.decision, null, "lg"),
           h(
             "span",
             { class: "muted" },
             `${meta.label} · ${meta.risk} risk · needs ≥ ${pct(meta.threshold)} · call confidence ${pct(plan.confidence)}`,
           ),
-          h("div", { style: { flex: 1 } }),
+          h("div", { class: "spacer" }),
           actions,
         ),
         h(
@@ -367,21 +374,9 @@ function renderRead() {
         plan.checks.length
           ? h(
               "div",
-              { class: "checks" },
-              h("div", { class: "section-label", style: { margin: "4px 0 2px" } }, "Policy checks · plain code"),
-              plan.checks.map((c) =>
-                h(
-                  "div",
-                  { class: "check" },
-                  h(
-                    "span",
-                    { class: c.ok ? "ok" : c.level === "block" ? "blk" : "no" },
-                    icon(c.ok ? "check" : c.level === "block" ? "stop" : "hand"),
-                  ),
-                  h("b", {}, c.label),
-                  h("span", { class: "muted" }, c.detail),
-                ),
-              ),
+              {},
+              h("div", { class: "section-label" }, "Policy checks · plain code"),
+              h("div", { class: "checks" }, plan.checks.map(checkRow)),
             )
           : null,
       ),
@@ -409,6 +404,17 @@ function renderRead() {
   );
 }
 
+function checkRow(c) {
+  const [tone, ic] = c.ok ? ["ok", "check"] : c.level === "block" ? ["blk", "stop"] : ["no", "hand"];
+  return h(
+    "div",
+    { class: "check" },
+    h("span", { class: tone }, icon(ic)),
+    h("b", {}, c.label),
+    h("span", { class: "muted" }, c.detail),
+  );
+}
+
 function fanoutCard(qid, ans, prefix) {
   const used = qid === "tool" || (prefix && qid.startsWith(prefix));
   let value, p;
@@ -431,11 +437,16 @@ function fanoutCard(qid, ans, prefix) {
 }
 
 // ---------- world ----------
+const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday"];
+const ACTIVITY_ICONS = { refund: "money", payment: "money", calendar: "calendar", task: "list", reply: "send" };
+
+const part = (ic, title, body, cls = "") => h("div", { class: cls }, h("h3", {}, icon(ic), title), body);
+const rowTable = (rows) => h("table", { class: "table" }, h("tbody", {}, rows));
+
 function renderWorld(flashKind) {
   const w = S.world;
-  const flash = (kind) => (flashKind === kind ? " flash" : "");
-  const days = ["monday", "tuesday", "wednesday", "thursday", "friday"];
-  const unpaid = Object.values(w.vendors).flatMap((v) =>
+  const flash = (...kinds) => (kinds.includes(flashKind) ? " flash" : "");
+  const invoices = Object.values(w.vendors).flatMap((v) =>
     Object.entries(v.invoices).map(([id, inv]) => ({ vendor: v.name, id, ...inv })),
   );
 
@@ -443,10 +454,10 @@ function renderWorld(flashKind) {
     "#world",
     h(
       "div",
-      { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" } },
+      { class: "tiles" },
       h(
         "div",
-        { class: `tile${flash("payment")}${flash("refund")}` },
+        { class: `tile${flash("payment", "refund")}` },
         h("div", { class: "k" }, "Bank balance"),
         h("div", { class: "v" }, money(w.balance)),
       ),
@@ -458,14 +469,13 @@ function renderWorld(flashKind) {
         h("div", { class: "s" }, w.tasks[0] ? `${w.tasks[0].area} · ${w.tasks[0].priority}` : "none yet"),
       ),
     ),
-    h(
-      "div",
-      { class: flash("calendar").trim() },
-      h("h3", {}, icon("calendar"), "This week"),
+    part(
+      "calendar",
+      "This week",
       h(
         "div",
         { class: "cal" },
-        days.map((d) =>
+        DAYS.map((d) =>
           h(
             "div",
             { class: "day" },
@@ -475,67 +485,50 @@ function renderWorld(flashKind) {
               .map((m) =>
                 h(
                   "div",
-                  {
-                    class: "evt",
-                    style: m.moved ? { borderLeftColor: "var(--accent)", background: "var(--accent-soft)" } : {},
-                  },
-                  h("div", { class: "t" }, m.time),
+                  { class: `evt${m.moved ? " moved" : ""}` },
+                  h("div", { class: "t" }, m.time, m.moved ? " · moved" : null),
                   m.title,
                 ),
               ),
           ),
         ),
       ),
+      flash("calendar").trim(),
     ),
-    h(
-      "div",
-      {},
-      h("h3", {}, icon("box"), "Orders"),
-      h(
-        "table",
-        { class: "table" },
-        h(
-          "tbody",
-          {},
-          Object.entries(w.orders).map(([id, o]) =>
-            h(
-              "tr",
-              {},
-              h("td", { class: "mono" }, id),
-              h("td", {}, w.customers[o.customer].name, h("div", { class: "faint" }, o.items)),
-              h("td", {}, o.refunded ? statusBadge("handled", "Refunded") : h("span", { class: "badge" }, o.status)),
-              h("td", { class: "num" }, money(o.total)),
-            ),
+    part(
+      "box",
+      "Orders",
+      rowTable(
+        Object.entries(w.orders).map(([id, o]) =>
+          h(
+            "tr",
+            {},
+            h("td", { class: "mono" }, id),
+            h("td", {}, w.customers[o.customer].name, h("div", { class: "faint" }, o.items)),
+            h("td", {}, o.refunded ? statusBadge("handled", "Refunded") : h("span", { class: "badge" }, o.status)),
+            h("td", { class: "num" }, money(o.total)),
           ),
         ),
       ),
     ),
-    h(
-      "div",
-      {},
-      h("h3", {}, icon("money"), "Vendor invoices"),
-      h(
-        "table",
-        { class: "table" },
-        h(
-          "tbody",
-          {},
-          unpaid.map((i) =>
-            h(
-              "tr",
-              {},
-              h("td", {}, i.vendor, h("div", { class: "faint mono" }, i.id)),
-              h("td", {}, i.paid ? statusBadge("handled", "Paid") : h("span", { class: "badge warning" }, "Open")),
-              h("td", { class: "num" }, money(i.amount)),
-            ),
+    part(
+      "money",
+      "Vendor invoices",
+      rowTable(
+        invoices.map((i) =>
+          h(
+            "tr",
+            {},
+            h("td", {}, i.vendor, h("div", { class: "faint mono" }, i.id)),
+            h("td", {}, i.paid ? statusBadge("handled", "Paid") : h("span", { class: "badge warning" }, "Open")),
+            h("td", { class: "num" }, money(i.amount)),
           ),
         ),
       ),
     ),
-    h(
-      "div",
-      {},
-      h("h3", {}, icon("list"), "Activity"),
+    part(
+      "list",
+      "Activity",
       w.activity.length
         ? h(
             "div",
@@ -544,15 +537,12 @@ function renderWorld(flashKind) {
               h(
                 "div",
                 { class: `a${i === 0 && flashKind ? " flash" : ""}` },
-                icon(
-                  { refund: "money", payment: "money", calendar: "calendar", task: "list", reply: "send" }[a.kind] ||
-                    "check",
-                ),
+                icon(ACTIVITY_ICONS[a.kind] || "check"),
                 a.text,
               ),
             ),
           )
-        : h("div", { class: "faint", style: { fontSize: "12.5px" } }, "Nothing has run yet."),
+        : h("div", { class: "faint text-sm" }, "Nothing has run yet."),
     ),
   );
 }
