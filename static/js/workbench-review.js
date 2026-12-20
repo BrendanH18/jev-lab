@@ -1,6 +1,11 @@
 // Review queue (jev/decisions.py): label the rows an exported gate sent to review and its audit sample.
-import { api, h, handleError, icon, mount, pct, stat, toast } from "./common.js";
-import { downloadText, registerCommands } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { registerCommands } from "./chrome.js";
+import { h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { toast } from "./toast.js";
 import { reviewCopyReport, reviewCopyTargets } from "./review-copy-report.js";
 import { labelShortcut } from "./prelabel.js";
 import { W } from "./workbench-state.js";

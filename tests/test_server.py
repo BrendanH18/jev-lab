@@ -454,7 +454,7 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn("invalid label", body.decode())
 
     def test_browser_assets_are_served(self):
-        for path in ("/css/app.css", "/js/common.js", "/js/../css/app.css"):
+        for path in ("/css/app.css", "/js/dom.js", "/js/../css/app.css"):
             with self.subTest(path=path):
                 status, headers, body = self.request("GET", path)
                 self.assertEqual(status, 200)

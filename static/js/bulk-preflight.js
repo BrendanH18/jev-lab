@@ -1,5 +1,6 @@
 // Advisory row checks use the same request-state helpers as Bulk, without model calls.
-import { api, h, handleError } from "./common.js";
+import { api, handleError } from "./api.js";
+import { h } from "./dom.js";
 import { W } from "./workbench-state.js";
 import { bulkQuestions, rowsPayload } from "./workbench-bulk-inputs.js";
 import { settleLabels } from "./workbench-bulk.js";

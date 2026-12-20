@@ -1,5 +1,9 @@
 // Calibrate's analysis reports: probability maps, answer diagnostics and the threshold sweep.
-import { $, api, copyText, h, icon, mount, pct, stat } from "./common.js";
+import { api } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { copyText } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { tuningResults } from "./workbench-bulk.js";
 import { rowText } from "./workbench-bulk-inputs.js";

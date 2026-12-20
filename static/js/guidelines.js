@@ -1,7 +1,7 @@
 // Labeling guidelines (jev/guidelines.py): a dataset's per-question notes and generic examples for the people who
 // label its rows. Human-only: the page never puts them in a request, and they are not part of a check or a gate.
 //
-// The pure helpers at the top take `h` (common.js's DOM builder) as an argument, so tests/js can run them without a
+// The pure helpers at the top take `h` (dom.js's DOM builder) as an argument, so tests/js can run them without a
 // DOM. createGuidelines() wires them to the API for the Workbench: hint() beside a label control, toggle() and
 // panel() for the editor under a saved dataset.
 

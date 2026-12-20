@@ -1,21 +1,11 @@
-import {
-  $,
-  api,
-  barRow,
-  callStats,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  money,
-  mount,
-  ms,
-  pct,
-  statusBadge,
-  toast,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { barRow } from "./answers.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, h, mount } from "./dom.js";
+import { money, ms, pct } from "./format.js";
+import { callStats, icon, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 
 const S = { world: null, last: null, pending: null, timer: null, busy: false };
 
@@ -32,8 +22,7 @@ const TOOL_PREFIX = {
 const MISSING_VALUES = new Set(["not_identified", "not_stated"]);
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   mount("#cmd-icon", icon("bolt"));
   mount("#reset-icon", icon("reset"));
   const [{ commands }, world] = await Promise.all([api("/api/scenarios"), api("/api/dispatch/world")]);

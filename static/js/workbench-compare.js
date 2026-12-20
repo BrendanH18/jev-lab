@@ -1,5 +1,8 @@
 // Compare's variant editors, initial run, and selected retries over the Bulk rows.
-import { $, api, currentStatus, h, handleError, icon, mount, toast } from "./common.js";
+import { api, currentStatus, handleError } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import { icon } from "./icons.js";
+import { toast } from "./toast.js";
 import { comparePendingCalls, mergeCompareRetry } from "./compare-retry.js";
 import { PERTURBS, VARIANTS, parseVariantText, reverseOptions } from "./variants.js";
 import { confirmSpend, estimateLine } from "./estimate.js";

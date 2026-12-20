@@ -8,20 +8,12 @@ import {
   parseBuildState,
   toQuestions,
 } from "./build-request.js";
-import {
-  $,
-  api,
-  callStats,
-  copyText,
-  currentStatus,
-  h,
-  handleError,
-  icon,
-  inspect,
-  mount,
-  refreshStatus,
-  toast,
-} from "./common.js";
+import { api, currentStatus, handleError, refreshStatus } from "./api.js";
+import { inspect } from "./dialogs.js";
+import { $, h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { callStats, icon } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import {
   buildEditState,
   buildRawText,
@@ -49,7 +41,6 @@ import {
   resetBuildQuestionCleanup,
   visibleBuildQuestions,
 } from "./workbench-build-question-tools.js";
-import { downloadText } from "./palette.js";
 import { testFormSnapshot, W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 

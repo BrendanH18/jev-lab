@@ -1,25 +1,11 @@
-import {
-  $,
-  $$,
-  api,
-  barRow,
-  focusLost,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  money,
-  mount,
-  ms,
-  num,
-  pct,
-  stat,
-  statusBadge,
-  toast,
-  usd,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { barRow } from "./answers.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, $$, focusLost, h, mount } from "./dom.js";
+import { money, ms, num, pct, usd } from "./format.js";
+import { icon, stat, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 
 const S = { inbox: [], generation: null, records: {}, worlds: null, running: false, activeId: null, bench: null };
 
@@ -35,8 +21,7 @@ const SIGNAL_SHORT = {
 };
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   $$("icon-slot").forEach((el) => el.replaceWith(icon(el.dataset.i)));
   mount("#run", icon("play"), "Run the inbox");
   mount("#step", icon("arrow"), "Next email");

@@ -1,5 +1,5 @@
 // Shared Bulk and Compare inputs, available without loading either panel.
-import { api, handleError } from "./common.js";
+import { api, handleError } from "./api.js";
 import { sampleUrl, toQuestions } from "./workbench-build.js";
 import { W, canon } from "./workbench-state.js";
 

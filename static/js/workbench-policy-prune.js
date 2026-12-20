@@ -1,4 +1,8 @@
-import { $, api, h, handleError, icon, mount, pct, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { icon } from "./icons.js";
+import { toast } from "./toast.js";
 import { automatedDelta, holdsBackNothing, totalShare, withoutQuestions } from "./prune.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";

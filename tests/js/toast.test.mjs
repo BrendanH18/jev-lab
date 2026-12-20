@@ -1,4 +1,4 @@
-// toast() in static/js/common.js: a repeated message restarts the toast already shown instead of stacking a copy,
+// toast() in static/js/toast.js: a repeated message restarts the toast already shown instead of stacking a copy,
 // at most three show at once, the oldest notice leaves before any error, and the newest toast always shows.
 // Run with: node --test tests/js/toast.test.mjs
 import assert from "node:assert/strict";
@@ -6,8 +6,10 @@ import { beforeEach, test } from "node:test";
 
 import { loadChrome } from "./chrome-dom.mjs";
 
-const { browser: b, common } = await loadChrome();
-const { toast } = common;
+const {
+  browser: b,
+  toast: { toast },
+} = await loadChrome();
 
 // chrome-dom's clearTimeout does nothing; these timers can be cleared, so a restarted toast's old removal never runs.
 const timers = new Map();

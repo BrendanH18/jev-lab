@@ -1,27 +1,17 @@
-import {
-  $,
-  $$,
-  api,
-  callStats,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  pct,
-  statusBadge,
-  toast,
-} from "./common.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, $$, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { callStats, icon, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 import { documentLines } from "./find-lines.js";
-import { installPalette } from "./palette.js";
 
 const S = { text: "", queries: [], editing: false, result: null, focus: 0, revision: 0 };
 const MAX_Q = 8;
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   mount("#q-add", icon("plus"), "Add question");
   mount("#search", icon("search"), "Search");
   const sample = await api("/api/find/sample");

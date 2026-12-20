@@ -19,7 +19,8 @@ test("offline Workbench tools avoid network, paid actions and browser storage", 
   const online =
     /\/api\/|\b(?:api|fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|runCheck|runBulk|runCompare|runBuild)\b/;
   for (const module of modules) {
-    const source = readFileSync(new URL(`../../static/js/${module}.js`, import.meta.url), "utf8");
+    const file = readFileSync(new URL(`../../static/js/${module}.js`, import.meta.url), "utf8");
+    const source = file.replace(/ from "\.\/[\w-]+\.js";/g, ";"); // the names it imports count, not the file names
     assert.doesNotMatch(source, online, module);
   }
 });

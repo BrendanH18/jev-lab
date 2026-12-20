@@ -15,8 +15,9 @@ import {
   renderBuildRefinements,
   undoBuildCleanup,
 } from "./build-refinements.js";
-import { $, copyText, h, toast } from "./common.js";
-import { downloadText } from "./palette.js";
+import { $, h } from "./dom.js";
+import { downloadText } from "./download.js";
+import { copyText, toast } from "./toast.js";
 import { buildEditState, buildRawText } from "./workbench-build-editor.js";
 import { TYPES, markBuildEdited, questionEditorError, toQuestions } from "./workbench-build.js";
 import { W } from "./workbench-state.js";

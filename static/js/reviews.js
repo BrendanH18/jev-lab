@@ -1,21 +1,10 @@
-import {
-  $,
-  answerCard,
-  api,
-  barRow,
-  callStats,
-  choiceBars,
-  focusLost,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  statusBadge,
-  toast,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { answerCard, barRow, choiceBars } from "./answers.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, focusLost, h, mount } from "./dom.js";
+import { callStats, icon, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 import { policySliders } from "./policy-sliders.js";
 
 const S = {
@@ -50,8 +39,7 @@ const PRIORITY_TONE = { P1: "critical", P2: "warning", P3: "" };
 const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   S.setup = await api("/api/reviews/setup");
   S.policy = { ...S.setup.policy };
   useExample(S.setup.examples[0], false);

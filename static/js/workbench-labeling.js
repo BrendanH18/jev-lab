@@ -1,6 +1,11 @@
 // Labels: pre-run labeling of missing labels (jev/prelabel.py) and the Review labels panel (jev/review.py).
-import { $, api, debounce, h, handleError, icon, mount, pct, photoView, statusBadge, toast } from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct } from "./format.js";
+import { icon, statusBadge } from "./icons.js";
+import { photoView } from "./photos.js";
+import { toast } from "./toast.js";
 import { labelProgress, visibleLabels, nextLabel, labelShortcut } from "./prelabel.js";
 import { W, canon } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";

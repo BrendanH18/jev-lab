@@ -110,8 +110,8 @@ test("editing updates the stale warning and save guard without replacing the foc
 });
 
 test("a status refresh cannot restore a model superseded while the request was in flight", async () => {
-  const common = readFileSync(new URL("common.js", JS_DIR), "utf8");
-  const refresh = common.match(/async function refreshStatus\(\) \{.*?\n\}/s)[0];
+  const source = readFileSync(new URL("api.js", JS_DIR), "utf8");
+  const refresh = source.match(/async function refreshStatus\(\) \{.*?\n\}/s)[0];
   let releaseStatus;
   const response = new Promise((resolve) => {
     releaseStatus = resolve;

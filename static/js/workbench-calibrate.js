@@ -1,6 +1,10 @@
 // Calibrate: one question's accuracy against its labels at a threshold, probability maps (jev/recalibrate.py)
 // and answer sets (jev/answersets.py), plus the chart and label helpers the other Bulk panels share.
-import { $, $$, api, copyText, h, handleError, icon, mount, num, pct, stat, statusBadge, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, $$, h, mount } from "./dom.js";
+import { num, pct } from "./format.js";
+import { icon, stat, statusBadge } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { tuningResults, bulkQuestionsForResult } from "./workbench-bulk.js";

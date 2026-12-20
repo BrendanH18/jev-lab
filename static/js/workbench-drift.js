@@ -1,6 +1,11 @@
 // Drift (jev/drift.py): compare unlabeled new rows with a check's dataset, and label the new traffic it found.
-import { api, h, handleError, icon, mount, pct, photoView, stat, toast, usd } from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct, usd } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { photoView } from "./photos.js";
+import { toast } from "./toast.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";

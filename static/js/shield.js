@@ -1,25 +1,11 @@
-import {
-  $,
-  api,
-  barRow,
-  callStats,
-  choiceBars,
-  debounce,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  ms,
-  pct,
-  stat,
-  statusBadge,
-  toast,
-  usd,
-  num,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { barRow, choiceBars } from "./answers.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { ms, num, pct, usd } from "./format.js";
+import { callStats, icon, stat, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 
 const IDENTITY_LABELS = {
   bean_brokers: "Bean Brokers Ltd",
@@ -65,8 +51,7 @@ const draft = {
 };
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   const { inbox } = await api("/api/scenarios");
   S.inbox = inbox;
   renderInbox();
