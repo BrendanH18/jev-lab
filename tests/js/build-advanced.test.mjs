@@ -14,6 +14,7 @@ import {
   editorQuestionsMarkdown,
 } from "../../static/js/build-editing.js";
 
+import { filterField } from "../../static/js/build-refinements.js";
 import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
@@ -198,6 +199,7 @@ test("advanced toolbar wires every filter to presentation and keeps sharing and 
     "shownQuestionIndex",
     "navigateBuildQuestion",
     "shareAuthoringQuestions",
+    "filterField",
     `${body("renderBuildAuthoringTools")}; return renderBuildAuthoringTools;`,
   )(
     h,
@@ -209,6 +211,7 @@ test("advanced toolbar wires every filter to presentation and keeps sharing and 
     shownQuestionIndex,
     (index) => calls.push(index),
     (format) => shared.push(format),
+    filterField,
   );
   const nodes = descendants(renderTools());
   for (const [label, field] of [

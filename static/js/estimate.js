@@ -132,7 +132,7 @@ function requestOf(line) {
 function show(line, text, warn = false, title = "") {
   line.el.textContent = text;
   line.el.title = title;
-  line.el.style.color = warn ? "var(--warning-text)" : "";
+  line.el.className = `text-xs ${warn ? "text-warning" : "faint"}`;
 }
 
 async function refresh(line) {
@@ -190,7 +190,7 @@ function onStatus(event) {
 // A compact line to put next to a paid run button. getBody() returns the body the run would post (without kind), or
 // null; it is read again after any typing on the page (debounced) and whenever the page renders a new line.
 export function estimateLine(h, api, kind, getBody) {
-  const el = h("span", { class: "faint", "aria-live": "polite", style: { fontSize: "12px" } });
+  const el = h("span", { class: "text-xs faint", "aria-live": "polite" });
   const line = { el, kind, getBody, api, key: null };
   lines.add(line);
   if (!listening && typeof document !== "undefined") {

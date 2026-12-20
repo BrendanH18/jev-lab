@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openMore, startBrowserApp } from "./app.mjs";
 
 let app;
 test.beforeAll(async () => {
@@ -24,6 +24,7 @@ async function chooseDraft(page, state) {
     questions: { refund: { type: "noul", instructions: "Does the customer want a refund?" } },
     images: {},
   };
+  await openMore(page.getByText("Drafts and state tools", { exact: true }));
   const choosing = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Restore Build draft" }).click();
   await (await choosing).setFiles({
@@ -52,6 +53,7 @@ test("Build keeps scalar state types when restoring and downloading a draft", as
     expect(JSON.parse(Buffer.concat(chunks).toString()).state).toBe(state);
   }
   await restoreDraft(page, false);
+  await openMore(page.locator("summary").filter({ hasText: /^Images/ }));
   await page
     .getByRole("button", { name: /^Add sample:/ })
     .first()
@@ -98,6 +100,7 @@ test("structured instruction errors block a run and inline renames keep human ex
   await expect(id).toHaveValue("");
   await expect(page.locator("#build-validation")).toContainText("nonempty id");
   expect(calls).toBe(1);
+  await openMore(page.getByLabel("More for question refund", { exact: true }));
   page.once("dialog", (dialog) => dialog.accept("corrected"));
   await page.getByRole("button", { name: "Rename safely" }).click();
   await expect(id).toHaveValue("corrected");
@@ -110,6 +113,17 @@ test("structured instruction errors block a run and inline renames keep human ex
   const saving = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/items"));
   await page.getByRole("button", { name: "Save to data/workbench/" }).click();
   expect((await saving).postDataJSON().expect).toEqual({ billing: { min: 0.73 } });
+});
+
+test("on a narrow screen Run stays in reach and brings its answers into view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`${app.base}/workbench#build`);
+  await restoreDraft(page, "Refund the duplicate charge.");
+  const run = page.getByRole("button", { name: "Run", exact: true });
+  await expect(run).toBeInViewport({ ratio: 1 });
+  await run.click();
+  await expect(page.locator("#build-answers .ans").first()).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Answers", exact: true })).toBeInViewport();
 });
 
 test("invalid bounds and a colliding test name keep the authored Build draft available", async ({ page }) => {

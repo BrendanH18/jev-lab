@@ -108,14 +108,11 @@ test("visible status summary contains current session status counts only", () =>
 
 test("new test controls use current visible scope or full selected scope", () => {
   assert.match(source, /downloadTestMetadata\(shownTests\(\), "csv"\)/);
-  for (const format of ["json", "csv"]) {
-    assert.match(
-      source,
-      new RegExp(
-        String.raw`downloadTestMetadata\(\s*W\.items\.filter\(\(item\) => testView\.selected\.includes\(item\.id\)\),\s*"${format}",?\s*\)`,
-      ),
-    );
-  }
+  assert.match(
+    source,
+    /const selectedNow = \(\) =>\s*W\.items\.filter\(\(item\) => testView\.selected\.includes\(item\.id\)\)/,
+  );
+  for (const format of ["json", "csv"]) assert.ok(source.includes(`downloadTestMetadata(selectedNow(), "${format}")`));
   for (const label of [
     "Test ID prefix",
     "Exclude question type",

@@ -14,13 +14,22 @@
   .qlist { display: grid; gap: var(--space-4); }
   .build-question-card:not([hidden]) ~ .build-question-card { padding-top: var(--space-4); border-top: 1px solid var(--line); }
   .qcard { display: grid; gap: var(--space-2); }
-  .qcard .row { display: grid; grid-template-columns: minmax(120px, 1fr) 110px auto; align-items: center; gap: var(--space-2); }
+  .qcard .row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+  .qcard .row > .input { flex: 1 1 160px; width: auto; min-width: 0; }
+  .qcard .row > select { flex: none; }
   .qcard textarea { min-height: 56px; }
   .crit { display: grid; gap: var(--space-2); }
-  .crit .cr { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-2); }
-  .crit .cr.score { grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .crit .cr { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-1) var(--space-2); }
+  .crit .cr.score { grid-template-columns: 32px minmax(0, 1fr) auto auto; }
   .crit .cr.noul { grid-template-columns: 32px minmax(0, 1fr); }
   .crit .cr :is(.lv, .k) { color: var(--muted); font-size: var(--text-xs); font-weight: 600; }
+  /* An open More takes the line under its option or level. */
+  .crit .cr > .more[open] { grid-column: 1 / -1; order: 2; }
+  .crit > .chip { justify-self: start; }
+  /* Labeled filters in even columns, and a row of tools whose menus keep their own width. */
+  .tool-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); align-items: end; gap: var(--space-3); }
+  .tool-row { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); }
+  .tool-row .input { width: auto; max-width: 100%; }
   .lint-list { display: grid; margin: 0; padding: 0; list-style: none; }
   .lint { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--line); font-size: var(--text-sm); }
   .lint:first-child { padding-top: 0; border-top: 0; }
@@ -39,6 +48,20 @@
   }
   .img-row .ref:hover { text-decoration: underline; }
   .box-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: var(--space-4); }
+  @media (max-width: 900px) {
+    /* One column puts Run far below the questions, so it stays at the foot of the window instead. */
+    .build-run {
+      position: fixed; inset: auto 0 0; z-index: 30; display: flex; justify-content: flex-end;
+      padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg);
+    }
+    .build-run .btn { min-width: 160px; }
+    :root:has(.build-run) { scroll-padding: 56px 0 64px; }
+    :root:has(.build-run) .page { padding-bottom: 80px; }
+    :root:has(.build-run) .toast-host { bottom: 68px; }
+  }
+
+  /* ---------- Tests and Examples ---------- */
+  .ex pre { max-height: 300px; }
 
   /* ---------- Examples, Tests and Datasets ---------- */
   .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: var(--space-4); }
@@ -131,6 +154,8 @@
   .recal-chart { width: 100%; max-width: 440px; }
   .cal-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-bottom: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
   .cal-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; gap: var(--space-6); }
+  .row-cut { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .retry-list { max-height: 260px; }
   .cal-h { margin-bottom: var(--space-2); color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
   .ci { color: var(--faint); font: var(--text-xs) var(--mono); }
   .cal-key, .cmp-key { display: inline-block; flex: none; width: 14px; height: 3px; margin-right: var(--space-2); vertical-align: middle; }
@@ -196,8 +221,10 @@
   }
   @media (max-width: 720px) {
     .btn { max-width: 100%; white-space: normal; }
-    .qcard .row { grid-template-columns: 1fr 1fr; }
-    .crit .cr:not(.score, .noul), .cal-gate { grid-template-columns: minmax(0, 1fr); }
+    /* The name or number keeps its buttons beside it, with the description on the line below. */
+    .crit .cr:not(.noul) { grid-template-columns: minmax(0, 1fr) auto auto; }
+    .crit .cr:not(.noul) > :nth-child(2) { grid-column: 1 / -1; order: 1; }
+    .cal-gate { grid-template-columns: minmax(0, 1fr); }
     .pol-gate { grid-template-columns: minmax(0, 1fr) 44px; }
     .pol-check { grid-column: 1 / -1; }
   }

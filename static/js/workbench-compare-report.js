@@ -7,7 +7,7 @@ import { toast } from "./toast.js";
 import { compareScorePayload } from "./compare-retry.js";
 import { PERTURBS, VARIANTS } from "./variants.js";
 import { W, canon } from "./workbench-state.js";
-import { applyBuildQuestions, toQuestions } from "./workbench-build.js";
+import { applyBuildQuestions, moreDetails, toQuestions } from "./workbench-build.js";
 import { navigateGuideStep, render } from "./workbench.js";
 import { loadPictureUrls, rowsPayload, rowText, syncAttachedSets } from "./workbench-bulk-inputs.js";
 import {
@@ -247,7 +247,7 @@ function pairedBlock(rep) {
   }
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h("h3", { class: "cal-h" }, `Row by row: ${p.rows} labeled rows that both variants answered`),
     h(
       "div",
@@ -257,7 +257,7 @@ function pairedBlock(rep) {
       stat("only B right", String(p.b_only), true),
       stat("both wrong", String(p.both_wrong)),
     ),
-    h("p", { class: "muted", style: { fontSize: "12.5px", maxWidth: "820px" } }, verdict),
+    h("p", { class: "muted text-sm measure" }, verdict),
   );
 }
 
@@ -272,13 +272,13 @@ export function renderCompareReport(compareRetryControls) {
   const hasLabels = rep && rep.variants.some((v) => v.labeled);
   const use = (i) => h("button", { class: "btn sm", onclick: () => cmpUseInBuild(i) }, `Use ${VARIANTS[i]} in Build`);
   const notes = [
-    res.retry_error ? h("p", { style: { color: "var(--critical-text)" } }, res.retry_error) : null,
+    res.retry_error ? h("p", { class: "text-critical" }, res.retry_error) : null,
     rep
       ? rep.variants.map((v, i) =>
           v.invalid.length
             ? h(
                 "p",
-                { style: { color: "var(--critical-text)" } },
+                { class: "text-critical" },
                 `${v.invalid.length} labels ignored for ${VARIANTS[i]}: `,
                 v.invalid
                   .slice(0, 3)
@@ -314,7 +314,7 @@ export function renderCompareReport(compareRetryControls) {
       "The variants share no question id with the same type, so there is nothing to compare. Use the same ids in both.",
     );
   } else if (c.reportError) {
-    body = h("p", { style: { color: "var(--critical-text)" } }, c.reportError);
+    body = h("p", { class: "text-critical" }, c.reportError);
   } else {
     body = [
       compareSlices(),
@@ -352,7 +352,7 @@ export function renderCompareReport(compareRetryControls) {
             h("div", { class: "cal-tip", id: "cmp-tip", hidden: true }),
             h(
               "p",
-              { class: "faint", style: { fontSize: "12px" } },
+              { class: "faint text-xs" },
               "Each line starts at the strictest threshold (few rows automated, usually the most accurate) and ends with every row automated. A line that stays higher automates the same share more accurately.",
             ),
             cmpSweepTable(rep),
@@ -369,7 +369,7 @@ export function renderCompareReport(compareRetryControls) {
       { class: "panel-head" },
       icon("layers"),
       h("h2", {}, "Compare"),
-      h("span", { class: "faint", style: { fontSize: "12px" } }, "scored from these answers, no extra calls"),
+      h("span", { class: "faint text-xs" }, "scored from these answers, no extra calls"),
       h("div", { class: "spacer" }),
       qids.length
         ? h(
@@ -383,7 +383,7 @@ export function renderCompareReport(compareRetryControls) {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "14px" } },
+      { class: "panel-body grid gap-3" },
       h(
         "div",
         { class: "stat-row" },
@@ -398,8 +398,8 @@ export function renderCompareReport(compareRetryControls) {
       agreementBlock(res),
       ordersBlock(res),
       body,
-      h("div", { class: "grid", style: { gap: "4px", fontSize: "12.5px" } }, notes),
-      h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } }, use(0), use(1)),
+      h("div", { class: "stack gap-1 text-sm" }, notes),
+      h("div", { class: "cluster" }, use(0), use(1)),
     ),
   );
 }
@@ -424,11 +424,11 @@ function agreementBlock(res) {
   if (!rows.length && perturbed && !kind.perturbed_rows) {
     return h(
       "div",
-      { class: "grid", style: { gap: "8px" } },
+      { class: "stack" },
       h("h3", { class: "cal-h" }, `Input check: the rows ${how}`),
       h(
         "p",
-        { class: "muted", style: { fontSize: "12.5px", maxWidth: "820px", margin: 0 } },
+        { class: "muted text-sm measure" },
         `The rewrite left every row as it was (say, text rows have one field to shuffle), so B repeated A's request and there is nothing to check. Try another rewrite.`,
       ),
     );
@@ -466,7 +466,7 @@ function agreementBlock(res) {
   }
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "h3",
       { class: "cal-h" },
@@ -512,9 +512,7 @@ function agreementBlock(res) {
                 "th",
                 {},
                 a.qid,
-                a.reordered
-                  ? h("span", { class: "faint", style: { marginLeft: "6px", fontSize: "11.5px" } }, "options reordered")
-                  : null,
+                a.reordered ? [" ", h("span", { class: "faint text-xs" }, "options reordered")] : null,
               ),
               h("td", {}, String(a.answered)),
               h("td", {}, withCI(`${a.changed} · ${pct(a.rate, 1)}`, a.low, a.high)),
@@ -536,13 +534,13 @@ function agreementBlock(res) {
     notes.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "4px" } },
-          notes.map((n) => h("p", { class: "muted", style: { fontSize: "12.5px", maxWidth: "820px", margin: 0 } }, n)),
+          { class: "stack gap-1" },
+          notes.map((n) => h("p", { class: "muted text-sm measure" }, n)),
         )
       : null,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", maxWidth: "820px", margin: 0 } },
+      { class: "faint text-xs measure" },
       moved.length
         ? "Each answer is A's and B's top pick on the same row. The interval is 95%. A small share can still matter: those rows get a different answer depending on how the options happen to be listed."
         : perturbed
@@ -561,7 +559,7 @@ function ordersBlock(res) {
   if (!vs.length) return null;
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h("h3", { class: "cal-h" }, "Order averaging: how often the two orders disagree"),
     h(
       "div",
@@ -603,7 +601,7 @@ function ordersBlock(res) {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", maxWidth: "820px", margin: 0 } },
+      { class: "faint text-xs measure" },
       "Each row was asked with the options as listed and in reverse order. Where the two picks differ, the averaged probabilities decide, and the confidence usually falls, so a threshold may send those rows to review. ",
       "Only Choice questions with two or more options are averaged; every other question keeps the answer from the call with the options as listed. Compare the variants above to see whether the second call is worth its cost.",
     ),
@@ -616,10 +614,9 @@ function cmpSweepTable(rep) {
     h("td", {}, `${p.automated} · ${pct(p.coverage)}`),
     h("td", {}, p.accuracy === null ? "—" : withCI(pct(p.accuracy, 1), p.low, p.high)),
   ];
-  return h(
-    "details",
-    {},
-    h("summary", { class: "faint", style: { fontSize: "12.5px", cursor: "pointer" } }, "Curves as a table"),
+  return moreDetails(
+    "compare-curves",
+    "Curves as a table",
     h(
       "div",
       { class: "scroll" },
@@ -666,17 +663,12 @@ function sentText(res, index) {
   const qid = W.compare.qid;
   return runs.flatMap((run, v) => [
     run && "input" in run
-      ? h(
-          "div",
-          { class: "faint", style: { marginTop: "4px", fontSize: "12px" } },
-          h("b", {}, `${VARIANTS[v]} saw: `),
-          rowText(run.input),
-        )
+      ? h("div", { class: "faint text-xs mt-1" }, h("b", {}, `${VARIANTS[v]} saw: `), rowText(run.input))
       : null,
     run?.orders?.[qid]
       ? h(
           "div",
-          { class: "faint", style: { marginTop: "4px", fontSize: "12px" } },
+          { class: "faint text-xs mt-1" },
           h("b", {}, `${VARIANTS[v]} in each order: `),
           `${run.orders[qid][0]} as listed, ${run.orders[qid][1]} reversed`,
         )
@@ -697,7 +689,7 @@ export function renderCompareRows() {
       icon("list"),
       h("h2", {}, `Rows where A and B answer “${c.qid}” differently · ${rep.disagreements.length}`),
       h("div", { class: "spacer" }),
-      h("span", { class: "faint", style: { fontSize: "12px" } }, `${rep.agree} of ${rep.answered_both} rows agree`),
+      h("span", { class: "faint text-xs" }, `${rep.agree} of ${rep.answered_both} rows agree`),
       h(
         "button",
         {
@@ -721,14 +713,9 @@ function cmpRowsList() {
       "td",
       {},
       h("span", { class: "cell-choice" }, x.predicted),
-      h("span", { class: "faint mono", style: { marginLeft: "6px", fontSize: "11px" } }, x.signal.toFixed(2)),
-      x.correct === null
-        ? null
-        : h(
-            "span",
-            { class: "faint", style: { marginLeft: "6px", fontSize: "11.5px" } },
-            x.correct ? "right" : "wrong",
-          ),
+      " ",
+      h("span", { class: "faint mono text-xs" }, x.signal.toFixed(2)),
+      x.correct === null ? null : [" ", h("span", { class: "faint text-xs" }, x.correct ? "right" : "wrong")],
     );
   if (!rep.disagreements.length)
     return h("div", { class: "panel-body muted" }, "A and B gave the same answer on every row they both answered.");
@@ -809,7 +796,7 @@ function compareSlices() {
   };
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h("h3", { class: "cal-h" }, "Compare by slice"),
     h(
       "p",

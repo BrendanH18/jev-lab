@@ -6,6 +6,7 @@ import {
   duplicateShownQuestions,
   moveEditorEntryTo,
 } from "../../static/js/build-editing.js";
+import { filterField } from "../../static/js/build-refinements.js";
 import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
@@ -167,6 +168,7 @@ test("shown controls copy authored ids only and duplicate without copying expect
     "duplicateShownQuestions",
     "markBuildEdited",
     "render",
+    "filterField",
     `${body("visibleBuildQuestions")}; ${body("renderQuestionTools")}; return renderQuestionTools;`,
   )(
     W,
@@ -181,6 +183,7 @@ test("shown controls copy authored ids only and duplicate without copying expect
     duplicateShownQuestions,
     () => edits++,
     () => {},
+    filterField,
   );
   const click = (label) =>
     descendants(renderTools())

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openMore, startBrowserApp } from "./app.mjs";
 
 // Check questions and Export code are plain code: neither may reach the model stub.
 const GUIDE = "https://docs.typesafe.ai/concepts/how-to-build-with-system-one";
@@ -26,6 +26,7 @@ async function openBuild(page, draft) {
     if (new URL(request.url()).pathname === "/api/workbench/run") runs.push(request.url());
   });
   await page.goto(`${app.base}/workbench#build`);
+  await openMore(page.getByText("Drafts and state tools", { exact: true }));
   const choosing = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Restore Build draft" }).click();
   await (await choosing).setFiles({

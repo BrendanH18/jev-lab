@@ -94,7 +94,7 @@ export function renderWorkbenchGuide(
     h("summary", { class: "panel-head" }, "Workbench guide · from questions to a saved check"),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "12px" } },
+      { class: "panel-body stack gap-3" },
       h(
         "p",
         { class: "muted" },
@@ -102,7 +102,7 @@ export function renderWorkbenchGuide(
       ),
       h(
         "ol",
-        { class: "grid", style: { gap: "12px", paddingLeft: "22px", margin: "0" } },
+        { class: "stack gap-3 flush" },
         workflowSteps(snapshot).map((step) =>
           h(
             "li",

@@ -78,7 +78,7 @@ export function renderBoxes() {
     unplaced.length
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12px" } },
+          { class: "faint text-xs" },
           `Not drawn: ${unplaced.join(", ")}. To place each box, identify a single picture in its instructions by reference or by its backticked state field.`,
         )
       : null,
@@ -136,7 +136,7 @@ export function renderLint() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "8px" } },
+      { class: "panel-body stack" },
       findings.length
         ? h("ul", { class: "lint-list" }, findings.map(finding))
         : h(
@@ -156,13 +156,13 @@ export function renderLint() {
           ),
       extra.length
         ? [
-            h("div", { class: "section-label", style: { margin: "6px 0 0" } }, `Advisory checks · ${extra.length}`),
+            h("div", { class: "section-label flush mt-2" }, `Advisory checks · ${extra.length}`),
             h("ul", { class: "lint-list" }, extra.map(finding)),
           ]
         : null,
       h(
         "p",
-        { class: "faint", style: { fontSize: "12px" } },
+        { class: "faint text-xs" },
         "Plain code read these questions: no model call, no cost. A problem is almost certainly a mistake; advice is a pattern ",
         h("a", { href: guide, target: "_blank", rel: "noopener" }, "TypeSafe's guide"),
         " recommends against, and may be what you meant. After an edit, press Check questions again.",
@@ -226,7 +226,7 @@ export function renderExport() {
       ),
       h(
         "p",
-        { class: "faint", style: { fontSize: "12px", marginTop: "8px" } },
+        { class: "faint text-xs mt-2" },
         W.exportTab === "python"
           ? "pip install typesafe-sdk (Python 3.10+), then set TYPESAFE_API_KEY."
           : W.exportTab === "javascript"
@@ -362,7 +362,7 @@ export function renderSaveForm() {
           },
         }),
       ]
-    : h("div", { class: "grid", style: { gap: "6px" } }, rows);
+    : h("div", { class: "stack" }, rows);
   return h(
     "div",
     { class: "panel pop" },
@@ -386,10 +386,10 @@ export function renderSaveForm() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
+      { class: "panel-body stack gap-3" },
       h(
         "p",
-        { class: "muted", style: { fontSize: "12.5px" } },
+        { class: "muted text-sm" },
         repair
           ? "Correct the expectations JSON or remove invalid entries. Save to update this test without running it."
           : "Expectations start from the answers you just got. Edit them to what you believe is correct; the Tests tab re-runs this state live and checks the answers against them.",
@@ -397,7 +397,7 @@ export function renderSaveForm() {
       name,
       notes,
       editor,
-      h("div", {}, h("button", { class: "btn primary", onclick: saveTest }, icon("save"), "Save to data/workbench/")),
+      h("div", {}, h("button", { class: "btn", onclick: saveTest }, icon("save"), "Save to data/workbench/")),
     ),
   );
 }

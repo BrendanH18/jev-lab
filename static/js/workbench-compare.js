@@ -30,7 +30,7 @@ function variantStatus(i) {
     const n = Object.keys(parseVariant(i)).length;
     return h("span", { class: "faint" }, `${n} question${n === 1 ? "" : "s"}`);
   } catch (e) {
-    return h("span", { style: { color: "var(--critical-text)" } }, e.message);
+    return h("span", { class: "text-critical" }, e.message);
   }
 }
 
@@ -47,7 +47,7 @@ function variantPanel(i) {
     { class: "input", spellcheck: "false", "aria-label": `Variant ${name} questions as JSON` },
     v.text,
   );
-  const note = h("div", { style: { fontSize: "12px" } }, variantStatus(i));
+  const note = h("div", { class: "text-xs" }, variantStatus(i));
   area.addEventListener("input", () => {
     v.text = area.value;
     mount(note, variantStatus(i));
@@ -136,17 +136,12 @@ function variantPanel(i) {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
-      h(
-        "label",
-        { class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
-        h("span", { class: "muted" }, "Model"),
-        model,
-      ),
+      { class: "panel-body grid gap-3" },
+      h("label", { class: "stack gap-1 text-sm" }, h("span", { class: "muted" }, "Model"), model),
       rows
         ? h(
             "label",
-            { class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
+            { class: "stack gap-1 text-sm" },
             h("span", { class: "muted" }, "Rows"),
             rows,
             v.perturb
@@ -163,7 +158,7 @@ function variantPanel(i) {
       asked
         ? h(
             "label",
-            { class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
+            { class: "stack gap-1 text-sm" },
             h("span", { class: "muted" }, "Ask"),
             asked,
             v.average
@@ -290,10 +285,10 @@ export function renderCompare() {
   });
   return h(
     "div",
-    { class: "grid", style: { gap: "16px" } },
+    { class: "grid" },
     h(
       "p",
-      { class: "muted", style: { maxWidth: "820px" } },
+      { class: "muted measure" },
       "Change one thing and measure it: reword a question, trim its criteria, or switch the model. Both variants answer the same labeled rows, and the report shows which one was right more often, how far to trust each one's confidence, and the rows where they disagree. ",
       h("b", {}, "Reverse A's options"),
       " makes B an order check: if an answer changes when only the order of the options changes, the model is reading the list, not the row. ",
@@ -318,7 +313,7 @@ export function renderCompare() {
           "div",
           { class: "panel-head" },
           count,
-          h("span", { class: "faint", style: { fontSize: "12px" } }, "shared with Bulk"),
+          h("span", { class: "faint text-xs" }, "shared with Bulk"),
           h("div", { class: "spacer" }),
           h("button", { class: "btn sm ghost", onclick: loadCompareSampleRows }, "Load sample rows"),
         ),
@@ -330,7 +325,7 @@ export function renderCompare() {
         h("div", { class: "panel-head" }, h("h2", {}, "Run both")),
         h(
           "div",
-          { class: "panel-body grid", style: { gap: "10px", fontSize: "12.5px" } },
+          { class: "panel-body grid gap-3 text-sm" },
           h(
             "p",
             { class: "muted" },
@@ -432,13 +427,13 @@ function compareRetryControls() {
   const selection = c.retrySelection;
   const list = h(
     "div",
-    { class: "grid", style: { gap: "6px", maxHeight: "260px", overflow: "auto" } },
+    { class: "stack scroll retry-list" },
     pending.map(({ position, rowNumber, variant, order, error }) => {
       const orderLabel =
         order === "reversed" ? " · Choice options reversed" : order ? " · Choice options as listed" : "";
       return h(
         "label",
-        { style: { display: "flex", gap: "8px", alignItems: "start", overflowWrap: "anywhere" } },
+        { class: "check wrap-any" },
         h("input", {
           type: "checkbox",
           checked: selection.selected.has(position),
@@ -465,7 +460,7 @@ function compareRetryControls() {
   };
   const host = h(
     "div",
-    { id: "compare-retry", class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
+    { id: "compare-retry", class: "stack gap-1 text-sm" },
     h(
       "div",
       {},
@@ -477,6 +472,7 @@ function compareRetryControls() {
     h(
       "details",
       {
+        class: "more",
         open: selection.open,
         ontoggle: (event) => {
           if (event.target.isConnected) selection.open = event.target.open;
@@ -485,7 +481,7 @@ function compareRetryControls() {
       h("summary", {}, `Choose from ${pending.length} unanswered call${pending.length === 1 ? "" : "s"}`),
       h(
         "div",
-        { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
+        { class: "stack" },
         h(
           "div",
           { class: "chips" },

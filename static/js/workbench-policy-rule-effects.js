@@ -15,7 +15,7 @@ export function renderPolicyRuleEffects(report, tuningIndexes, rulesText, cost) 
     denominator ? `${pct(numerator / denominator, 1)} · ${numerator} of ${denominator}` : "—";
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "div",
       { class: "stat-row" },
