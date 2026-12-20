@@ -8,6 +8,8 @@ the Content Security Policy blocks them.
 
 - `static/css/app.css` holds the tokens, base elements, shared components and the utilities below.
 - `static/css/<page>.css` holds what only that page needs. A rule two pages need moves to `app.css`.
+- Every rule sits in a cascade layer: `app`, then `page`, then `utilities`. A later layer wins whatever the selector,
+  so a page file can override a shared component and a utility class overrides both.
 
 ## Tokens
 
@@ -37,6 +39,8 @@ Shield's risk. Pill shapes are only for badges, switches and meters.
 - Labels and table headings are sentence case in the normal font. Question IDs keep the case they were typed in.
 - Monospace is for code, IDs, JSON and numbers that line up.
 - No emoji, decorative numbering or uppercase labels above headings.
+- `grid split` makes two equal columns. `grid workspace` puts a form, its result and its policy side by side. Both
+  stack on narrow screens.
 - Everything works at 390px wide without sideways scrolling, except wide tables inside their own scroll area.
 
 ## Utilities
