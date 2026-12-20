@@ -1,0 +1,9 @@
+@layer page {
+  .chat-turn { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .chat-turn:first-child { padding-top: 0; }
+  .chat-turn p { margin-bottom: var(--space-2); white-space: pre-wrap; }
+  #compose { display: grid; justify-items: start; gap: var(--space-2); }
+  #sample-turn { max-width: 100%; overflow-wrap: anywhere; text-align: left; white-space: normal; }
+  #result { display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+  #result > svg { width: 100%; height: auto; }
+}

@@ -1,33 +1,44 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Counter · Jev Lab</title>
   <link rel="icon" type="image/png" href="/favicon.png">
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Counter · Jev Lab</title><link rel="stylesheet" href="/css/app.css">
-  <style>
-    .counter-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items:start; }
-    .slider { display:grid; grid-template-columns:1fr 60px; gap:6px; } .slider label { grid-column:1/-1; }
-    .chat-turn { border-bottom:1px solid var(--line); padding:12px 0; overflow-wrap:anywhere; }
-    .chat-turn p { white-space:pre-wrap; }
-    textarea { width:100%; min-height:90px; } #result > svg { width:100%; height:auto; }
-    #sample-turn { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-    @media(max-width:900px) { .counter-grid { grid-template-columns:minmax(0, 1fr); } }
-  </style>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/counter.css">
 </head>
-<body><main class="page">
-  <div class="page-head"><div><div class="eyebrow">App 8 · Counter</div>
-    <h1>Know when a chat needs a person</h1>
-    <p class="lede">One Jev call after each customer turn reads the conversation. Code chooses a fixed reply, asks for detail, closes a resolved chat, or hands it to a person. A streak of frustration matters more than one spike. Jev never writes the replies.</p>
-  </div></div>
-  <div class="grid counter-grid">
-    <section class="panel"><div class="panel-head"><h2>Harbor Coffee Co. · support chat</h2></div>
-      <div class="panel-body grid" style="gap:14px"><div id="samples" class="chips"></div><div id="chat"></div><div id="compose"></div></div>
-    </section>
-    <aside class="grid" style="gap:16px">
-      <section class="panel"><div class="panel-head"><h2>Judgments over time</h2></div><div id="result" class="panel-body"></div></section>
-      <section class="panel"><div class="panel-head"><h2>Policy (code you control)</h2></div><div id="policy" class="panel-body grid" style="gap:14px"></div></section>
-      <p class="muted">Rules run in order: existing handoff, request for a person, frustration streak, repeated misses, resolution, then intent confidence. Handoff stays in effect. A closed chat may start a new need. Misses accumulate across the chat; a calm turn resets the frustration streak.</p>
-      <p class="muted">Sliders replay the saved judgments without a Jev call. They show alternative decisions; replies already sent stay in the transcript. Later judgments still describe that actual conversation.</p>
-    </aside>
-  </div>
-</main><script type="module" src="/js/counter.js"></script></body></html>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Counter</h1>
+        <p class="lede">Reads a support chat after each customer turn, then code picks a fixed reply, asks for detail, closes the chat or hands it to a person.</p>
+      </div>
+    </div>
+
+    <div class="grid split">
+      <section class="panel">
+        <div class="panel-head"><h2>Harbor Coffee Co. support chat</h2></div>
+        <div class="panel-body grid"><div id="samples" class="chips"></div><div id="chat"></div><div id="compose"></div></div>
+      </section>
+      <aside class="grid">
+        <section class="panel"><div class="panel-head"><h2>Judgments over time</h2></div><div id="result" class="panel-body"></div></section>
+        <section class="panel">
+          <div class="panel-head"><h2>Policy</h2></div>
+          <div id="policy" class="panel-body grid gap-3"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>How the decision is made</h2></div>
+          <div class="panel-body stack text-sm muted">
+            <p>Rules run in order: existing handoff, request for a person, frustration streak, repeated misses, resolution, then intent confidence. A handoff stays in effect. A closed chat may start a new need.</p>
+            <p>Misses add up across the chat. A calm turn resets the frustration streak, so a streak matters more than one spike.</p>
+            <p>Sliders replay the saved judgments without a Jev call and show what code would have decided. Replies already sent stay in the transcript, and later judgments still describe that conversation.</p>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="/js/counter.js"></script>
+</body>
+</html>
