@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -67,6 +68,31 @@ class WriteTests(unittest.TestCase):
         (self.root / ".env").write_text("# my notes\nTYPESAFE_API_KEY=sk\n")
         self.assertTrue(envfile.forget_key(self.root))
         self.assertEqual((self.root / ".env").read_text(), "# my notes\n")
+
+    def test_forget_refuses_a_link_to_another_file(self):
+        # Replacing the link would report the key as forgotten and leave it in the file the link points at.
+        shared = self.root / "shared.env"
+        shared.write_text("TYPESAFE_API_KEY=sk-test\n")
+        (self.root / ".env").symlink_to(shared)
+        with self.assertRaisesRegex(envfile.EnvFileError, "link to another file"):
+            envfile.forget_key(self.root)
+        self.assertTrue((self.root / ".env").is_symlink())
+        self.assertEqual(shared.read_text(), "TYPESAFE_API_KEY=sk-test\n")
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_refuses_when_git_cannot_answer(self):
+        # .gitignore lists .env, but only git knows whether it is tracked already.
+        (self.root / ".git").mkdir()
+        failures = {
+            "timeout": {"side_effect": subprocess.TimeoutExpired("git", 5)},
+            "untrusted folder": {"return_value": subprocess.CompletedProcess("git", 128, "", "dubious ownership")},
+        }
+        for name, behavior in failures.items():
+            with self.subTest(name), patch("jev.envfile.subprocess.run", **behavior):
+                self.assertTrue(any("Git could not say" in p for p in envfile.preflight(self.root)))
+                with self.assertRaises(envfile.EnvFileError):
+                    envfile.write_key(self.root, "sk-test")
+        self.assertFalse((self.root / ".env").exists())
 
     def test_refuses_without_gitignore(self):
         (self.root / ".gitignore").write_text("*.pyc\n")

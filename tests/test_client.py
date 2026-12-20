@@ -53,6 +53,18 @@ class SpendGuardTests(unittest.TestCase):
         self.assertAlmostEqual(guard.snapshot()["reserved_usd"], 0.000015)
 
 
+class SettingsTests(unittest.TestCase):
+    def test_numbers_that_are_not_finite_keep_the_defaults(self):
+        # A "nan" budget would compare as neither spent nor unspent and let every call through.
+        for value in ("nan", "inf", "-inf", "lots"):
+            with self.subTest(value=value):
+                s = Settings(
+                    environ={"JEV_LAB_BUDGET_USD": value, "JEV_LAB_RPM": value, "PORT": value},
+                    env_file=Path("/nonexistent/.env"),
+                )
+                self.assertEqual((s.budget_usd, s.rpm, s.port), (2.00, 120, 8321))
+
+
 class JevClientTests(unittest.TestCase):
     def test_no_key_is_a_clear_401(self):
         c = JevClient(Settings(environ={}, env_file=Path("/nonexistent/.env")))
