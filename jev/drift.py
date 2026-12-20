@@ -37,7 +37,6 @@ from .workbench import WorkbenchError
 ALPHA = 0.05
 MIN_STRATUM = 5  # labeled automated rows a group needs before its own accuracy is used
 BANDS = (0.9, 0.99)  # confidence bands on a row's lowest gated signal: below 0.90, 0.90 to 0.99, 0.99 and up
-BAND_NAMES = ("below 0.90", "0.90 to 0.99", "0.99 and up")
 LEVELS = ("answers_band", "answers", "all")  # how closely the labeled rows an estimate borrows from match
 DRAWS = 1000
 EXACT_ARRANGEMENTS = 20000  # Mann-Whitney is exact up to this many arrangements, such as 4 against 40 rows
@@ -278,10 +277,12 @@ def interval(ref: list, new: list, reps: int = DRAWS, seed: int = 0) -> Tuple[Op
     rng = random.Random(seed)
     groups = _groups(ref, new)
     kinds = sorted(set(groups))
+    place = {g: i for i, g in enumerate(kinds)}
+    picks = [place[g] for g in groups]
     values = []
     for _ in range(reps):
-        drawn = {g: rng.betavariate(g[2] + 0.5, g[3] - g[2] + 0.5) for g in kinds}
-        values.append(sum(drawn[rng.choice(groups)] for _ in groups) / len(groups))
+        drawn = [rng.betavariate(right + 0.5, n - right + 0.5) for _lv, _g, right, n in kinds]
+        values.append(sum(drawn[rng.choice(picks)] for _ in picks) / len(picks))
     values.sort()
     point = sum(right / n for _lv, _g, right, n in groups) / len(
         groups
