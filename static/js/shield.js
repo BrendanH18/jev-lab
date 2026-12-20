@@ -2,7 +2,7 @@ import { barRow, choiceBars } from "./answers.js";
 import { api, handleError } from "./api.js";
 import { initChrome } from "./chrome.js";
 import { inspect } from "./dialogs.js";
-import { $, debounce, h, mount } from "./dom.js";
+import { $, debounce, focusLost, h, mount } from "./dom.js";
 import { ms, num, pct, usd } from "./format.js";
 import { callStats, icon, stat, statusBadge } from "./icons.js";
 import { toast } from "./toast.js";
@@ -78,40 +78,27 @@ function resultBadge(r) {
   return null;
 }
 
+function inboxItem(id, from, subject) {
+  return h(
+    "button",
+    {
+      class: `inbox-item${S.selected === id ? " active" : ""}`,
+      "data-id": id,
+      "aria-pressed": String(S.selected === id),
+      onclick: () => select(id),
+    },
+    h("div", { class: "from" }, h("span", {}, from), resultBadge(S.results[id])),
+    h("div", { class: "subj" }, subject),
+  );
+}
+
 function renderInbox() {
   $("#inbox-count").textContent = `${S.inbox.length} messages`;
-  const focusId = document.activeElement?.closest("#inbox button")?.dataset.id;
-  const inboxAttrs = (id) => ({
-    class: `inbox-item${S.selected === id ? " active" : ""}`,
-    "data-id": id,
-    "aria-pressed": String(S.selected === id),
-    onclick: () => select(id),
-  });
-  const items = S.inbox.map((m) => {
-    const r = S.results[m.id];
-    return h(
-      "button",
-      inboxAttrs(m.id),
-      h("div", { class: "from" }, h("span", {}, m.from_name), resultBadge(r)),
-      h("div", { class: "subj" }, m.subject),
-    );
-  });
-  const composeResult = S.results[COMPOSE_ID];
-  items.push(
-    h(
-      "button",
-      inboxAttrs(COMPOSE_ID),
-      h(
-        "div",
-        { class: "from" },
-        h("span", { style: { color: "var(--accent-text)" } }, "✎ Write your own"),
-        resultBadge(composeResult),
-      ),
-      h("div", { class: "subj" }, "Try to sneak something past it"),
-    ),
+  mount(
+    "#inbox",
+    S.inbox.map((m) => inboxItem(m.id, m.from_name, m.subject)),
+    inboxItem(COMPOSE_ID, "Write your own", "Try to sneak something past it"),
   );
-  mount("#inbox", items);
-  if (focusId) $(`#inbox button[data-id="${CSS.escape(focusId)}"]`)?.focus();
 }
 
 function select(id) {
@@ -138,25 +125,14 @@ function renderMessage() {
         "div",
         { class: "mail-head" },
         h("div", { class: "subject" }, m.subject),
-        h(
-          "div",
-          { class: "muted" },
-          h("b", { style: { color: "var(--text)" } }, m.from_name),
-          " ",
-          h("span", { class: "mono" }, `<${m.from_email}>`),
-        ),
+        h("div", {}, h("b", {}, m.from_name), " ", h("span", { class: "mono muted" }, `<${m.from_email}>`)),
       ),
       h("div", { class: "mail-body" }, m.body),
       h(
         "div",
-        { style: { display: "flex", gap: "8px", marginTop: "12px", alignItems: "center" } },
+        { class: "cluster mt-3" },
         h("button", { class: "btn sm", id: "screen-one", onclick: () => screen(m) }, icon("reset"), "Re-screen"),
-        h(
-          "span",
-          { class: "faint", style: { fontSize: "12px" } },
-          "Scenario note (not sent to Jev): ",
-          m.label?.expect,
-        ),
+        h("span", { class: "faint text-xs grow" }, "Scenario note (not sent to Jev): ", m.label?.expect),
       ),
     );
     return;
@@ -197,19 +173,15 @@ function renderMessage() {
       field("body", "Body", true),
       h(
         "div",
-        { style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" } },
+        { class: "cluster gap-3" },
         h(
           "button",
           { class: "btn primary", id: "screen-one", onclick: () => screen(draft) },
           icon("shield"),
           "Screen message",
         ),
-        h("label", { class: "live-toggle" }, liveToggle, "Live: re-screen as you type"),
-        h(
-          "span",
-          { class: "faint", style: { fontSize: "12px" } },
-          "Try: an AI prompt injection, a fake invoice, or a normal question",
-        ),
+        h("label", { class: "toggle" }, liveToggle, h("span", { class: "track" }), "Live: re-screen as you type"),
+        h("span", { class: "faint text-xs" }, "Try: an AI prompt injection, a fake invoice, or a normal question"),
       ),
     ),
   );
@@ -219,15 +191,30 @@ function canScreenDraft() {
   return Boolean(draft.subject.trim() || draft.body.trim());
 }
 
+// Disabling a button drops its keyboard focus. It gets focus back when it works again, unless focus moved elsewhere.
+let refocus = null;
+function setDisabled(button, disabled) {
+  if (disabled && document.activeElement === button) refocus = button.id;
+  button.disabled = disabled;
+  if (disabled || refocus !== button.id) return;
+  refocus = null;
+  if (focusLost()) button.focus();
+}
+
 function syncControls() {
-  $("#scan-all").disabled = S.scanning || S.inbox.some((m) => S.pending.has(m.id));
+  const composing = S.selected === COMPOSE_ID;
+  const scan = $("#scan-all");
+  scan.classList.toggle("primary", !composing); // the draft's Screen message is the primary action then
+  setDisabled(scan, S.scanning || S.inbox.some((m) => S.pending.has(m.id)));
   const one = $("#screen-one");
-  if (one) one.disabled = S.pending.has(S.selected) || (S.selected === COMPOSE_ID ? !canScreenDraft() : S.scanning);
+  if (one) setDisabled(one, S.pending.has(S.selected) || (composing ? !canScreenDraft() : S.scanning));
 }
 
 function showPending() {
   mount("#result-panel", h("div", { class: "empty", role: "status" }, h("span", { class: "spin" }), " Screening…"));
 }
+
+const showEmpty = (text) => mount("#result-panel", h("div", { class: "empty" }, text));
 
 async function screen(message) {
   const id = message.id;
@@ -255,7 +242,7 @@ async function screen(message) {
     handleError(e);
     if (S.selected === id) {
       if (S.results[id]) renderResult(S.results[id], "Re-screen failed; showing the previous screening.");
-      else mount("#result-panel", h("div", { class: "empty" }, e.message));
+      else showEmpty(e.message);
     }
   } finally {
     if (S.pending.get(id) === pending) {
@@ -267,14 +254,8 @@ async function screen(message) {
 }
 
 function renderResult(res, note = "") {
-  if (!res) {
-    mount("#result-panel", h("div", { class: "empty" }, "Write a message and screen it."));
-    return;
-  }
-  if (!res.verdict) {
-    mount("#result-panel", h("div", { class: "empty" }, res.error || "This message was not screened."));
-    return;
-  }
+  if (!res) return showEmpty("Write a message and screen it.");
+  if (!res.verdict) return showEmpty(res.error || "This message was not screened.");
   const failure = S.batchFailures.get(S.selected);
   const batchNote = failure
     ? failure.skipped
@@ -301,14 +282,8 @@ function renderResult(res, note = "") {
 
   const meter = h(
     "div",
-    { class: "meter", style: { marginTop: "10px" } },
-    h("i", {
-      style: {
-        width: pct(v.risk, 1),
-        background:
-          v.level === "quarantine" ? "var(--critical)" : v.level === "review" ? "var(--warning)" : "var(--good)",
-      },
-    }),
+    { class: `meter mt-2 ${v.level}` },
+    h("i", { style: { width: pct(v.risk, 1) } }),
     h("span", { class: "tick", style: { left: pct(v.policy.review_at, 1) }, title: "review threshold" }),
     h("span", { class: "tick", style: { left: pct(v.policy.quarantine_at, 1) }, title: "quarantine threshold" }),
   );
@@ -323,19 +298,14 @@ function renderResult(res, note = "") {
         title: `p=${s.value.toFixed(3)} × weight ${s.weight.toFixed(2)} = ${s.contribution.toFixed(3)}`,
       },
       h("span", { class: "lbl" }, s.label),
-      (() => {
-        const r = barRow("", s.value);
-        return r.querySelector(".bar");
-      })(),
+      barRow("", s.value).querySelector(".bar"),
       h("span", { class: "val" }, pct(s.value)),
       h("span", { class: "contrib" }, `×${s.weight.toFixed(2)}→${s.contribution.toFixed(2)}`),
     ),
   );
 
-  const identity = h(
-    "div",
-    {},
-    h("div", { class: "section-label" }, "Who does the sender claim to be? · Choice"),
+  const identity = section(
+    "Who does the sender claim to be? · Choice",
     choiceBars(a.claimed_identity, IDENTITY_LABELS, 3),
     h(
       "dl",
@@ -357,26 +327,8 @@ function renderResult(res, note = "") {
     ),
   );
 
-  const scoreBlock = (title, ans) =>
-    h(
-      "div",
-      {},
-      h(
-        "div",
-        { class: "section-label" },
-        `${title} · Score ${ans.score.toFixed(2)} / ${Object.keys(ans.legend).length - 1}`,
-      ),
-      h(
-        "div",
-        { class: "score-levels" },
-        Object.entries(ans.legend).map(([lvl, text]) =>
-          barRow(text.split(":")[0], ans.probabilities?.[lvl] ?? 0, {
-            top: Math.round(ans.score) === Number(lvl),
-            title: text,
-          }),
-        ),
-      ),
-    );
+  const harm = a.harm_if_obeyed;
+  const harmLevels = Object.entries(harm.legend);
 
   mount(
     "#result-panel",
@@ -390,20 +342,25 @@ function renderResult(res, note = "") {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "18px" } },
+      { class: "panel-body grid" },
       h(
         "div",
         { class: "verdict" },
-        h("div", {}, h("div", { class: "risk-num" }, pct(v.risk)), h("div", { class: "risk-label" }, "combined risk")),
+        h(
+          "div",
+          {},
+          h("div", { class: "risk-num" }, pct(v.risk)),
+          h("div", { class: "muted text-xs" }, "combined risk"),
+        ),
         h(
           "div",
           {},
           h(
             "div",
-            { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
+            { class: "cluster" },
             statusBadge(v.level, null, "lg"),
             h("b", {}, levelWord),
-            h("span", { class: "rescore-note" }, note),
+            note ? h("span", { class: "rescore-note" }, note) : null,
             batchNote
               ? h("span", { class: "rescore-note", role: "status" }, batchNote, " Showing the previous screening.")
               : null,
@@ -411,10 +368,7 @@ function renderResult(res, note = "") {
           meter,
           h(
             "div",
-            {
-              class: "faint",
-              style: { fontSize: "11.5px", marginTop: "6px", display: "flex", justifyContent: "space-between" },
-            },
+            { class: "scale faint text-xs mt-1" },
             h("span", {}, "0"),
             h("span", {}, `review ≥ ${pct(v.policy.review_at)} · quarantine ≥ ${pct(v.policy.quarantine_at)}`),
             h("span", {}, "100%"),
@@ -422,48 +376,54 @@ function renderResult(res, note = "") {
         ),
       ),
       v.rules.length
-        ? h(
-            "div",
-            { class: "grid", style: { gap: "6px" } },
-            h("div", { class: "section-label" }, "Hard rules that fired (code)"),
-            v.rules.map((r) =>
-              h(
-                "div",
-                { class: "rule" },
-                h(
-                  "span",
-                  { style: { color: r.action === "quarantine" ? "var(--critical-text)" : "var(--warning-text)" } },
-                  icon(r.action === "quarantine" ? "stop" : "eye"),
-                ),
-                h("span", {}, h("b", {}, r.action === "quarantine" ? "Quarantine: " : "Review: "), r.text),
-              ),
+        ? section(
+            "Hard rules that fired (code)",
+            h(
+              "div",
+              { class: "checks" },
+              v.rules.map((r) => {
+                const [tone, ic, word] =
+                  r.action === "quarantine" ? ["blk", "stop", "Quarantine: "] : ["no", "eye", "Review: "];
+                return h(
+                  "div",
+                  { class: "check" },
+                  h("span", { class: tone }, icon(ic)),
+                  h("span", {}, h("b", {}, word), r.text),
+                );
+              }),
             ),
           )
         : null,
+      section("Signals · Noul probabilities, weighted in code", h("div", { class: "bars" }, signals)),
       h(
         "div",
-        {},
-        h("div", { class: "section-label" }, "Signals · Noul probabilities, weighted in code"),
-        h("div", { class: "bars" }, signals),
-      ),
-      h(
-        "div",
-        { class: "two-col" },
+        { class: "result-grid" },
         identity,
         h(
           "div",
-          { class: "grid", style: { gap: "16px" } },
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, "What kind of message? · Choice"),
-            choiceBars(a.category, CATEGORY_LABELS, 3),
+          { class: "grid" },
+          section("What kind of message? · Choice", choiceBars(a.category, CATEGORY_LABELS, 3)),
+          section(
+            `Loss if obeyed blindly · Score ${harm.score.toFixed(2)} / ${harmLevels.length - 1}`,
+            h(
+              "div",
+              { class: "bars gap-1" },
+              harmLevels.map(([lvl, text]) =>
+                barRow(text.split(":")[0], harm.probabilities?.[lvl] ?? 0, {
+                  top: Math.round(harm.score) === Number(lvl),
+                  title: text,
+                }),
+              ),
+            ),
           ),
-          scoreBlock("Loss if obeyed blindly", a.harm_if_obeyed),
         ),
       ),
     ),
   );
+}
+
+function section(label, ...body) {
+  return h("div", {}, h("div", { class: "section-label" }, label), body);
 }
 
 // ---------- policy sliders: re-score without calling Jev ----------
@@ -615,7 +575,7 @@ async function scanAll() {
     if (S.selected !== COMPOSE_ID) {
       const existing = S.results[S.selected];
       if (existing) renderResult(existing, "Inbox scan failed; showing the previous screening.");
-      else mount("#result-panel", h("div", { class: "empty" }, e.message));
+      else showEmpty(e.message);
     }
   } finally {
     S.scanning = false;
@@ -627,7 +587,6 @@ async function scanAll() {
 
 function renderBatch(res) {
   const panel = $("#batch-panel");
-  const focusId = document.activeElement?.closest("#batch-panel .batch-sender")?.dataset.id;
   panel.classList.remove("hidden");
   const rows = res.results.map((r) => {
     const m = S.inbox.find((x) => x.id === r.id);
@@ -646,7 +605,7 @@ function renderBatch(res) {
     const meta = r.meta;
     return h(
       "tr",
-      { style: { cursor: "pointer" }, onclick: openMessage },
+      { class: "clickable", onclick: openMessage },
       h("td", {}, sender, h("div", { class: "faint" }, m.subject)),
       h("td", {}, resultBadge(r)),
       h("td", { class: "num" }, verdict ? pct(verdict.risk) : "—"),
@@ -706,11 +665,10 @@ function renderBatch(res) {
     ),
     h(
       "div",
-      { class: "panel-body faint", style: { fontSize: "12px" } },
+      { class: "panel-body faint text-xs" },
       "“Expected” is what the message text alone should trigger, written with the demo and never sent to Jev. A stranger asking for someone else's refund reads as safe here; Autopilot catches that one with a code check against the order data.",
     ),
   );
-  if (focusId) $(`.batch-sender[data-id="${CSS.escape(focusId)}"]`, panel)?.focus();
 }
 
 boot().catch(handleError);

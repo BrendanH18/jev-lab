@@ -194,3 +194,54 @@ test("connecting a key only retries an unchanged Find search that failed with 40
   expect(searches).toHaveLength(2);
   expect(searches[1]).toEqual(searches[0]);
 });
+
+test("a long question shows in full, and Shift+Enter adds a line without searching", async ({ page }) => {
+  let searches = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/find")) searches++;
+  });
+  await page.goto(`${app.base}/find`);
+  await expect(page.locator("#results .result").first()).toBeVisible();
+  const query = page.getByRole("textbox", { name: "Question 1", exact: true });
+  const fits = () => query.evaluate((box) => box.scrollHeight <= box.clientHeight);
+  await query.fill("Opening hours?");
+  const { height } = await query.boundingBox();
+  await query.fill("What do we tell a wholesale customer whose order is late and arrived damaged? ".repeat(3));
+  expect(await fits()).toBe(true);
+  expect((await query.boundingBox()).height).toBeGreaterThan(height);
+  await page.setViewportSize({ width: 390, height: 840 });
+  await expect.poll(fits).toBe(true);
+
+  await query.fill("What is the return policy?");
+  await query.press("Shift+Enter");
+  await query.pressSequentially("For wholesale?");
+  await expect(query).toHaveValue("What is the return policy?\nFor wholesale?");
+  expect(searches).toBe(1);
+  await query.press("Enter");
+  await expect(page.locator("#results .q").first()).toContainText("For wholesale?");
+  await expect(query).toHaveValue("What is the return policy?\nFor wholesale?");
+  await expect(query).toBeFocused();
+  expect(searches).toBe(2);
+});
+
+test("Search has keyboard focus again after its results arrive, unless focus moved", async ({ page }) => {
+  await page.goto(`${app.base}/find`);
+  const search = page.locator("#search");
+  await expect(search).toBeEnabled();
+  await search.press("Enter");
+  await expect(page.locator("#results .result").first()).toBeVisible();
+  await expect(search).toBeFocused();
+
+  const resume = Promise.withResolvers();
+  await page.route("**/api/find", async (route) => {
+    await resume.promise;
+    await route.continue();
+  });
+  await search.press("Enter");
+  await expect(search).toBeDisabled();
+  const query = page.getByRole("textbox", { name: "Question 2", exact: true });
+  await query.focus();
+  resume.resolve();
+  await expect(search).toBeEnabled();
+  await expect(query).toBeFocused();
+});

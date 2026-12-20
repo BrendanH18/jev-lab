@@ -70,7 +70,7 @@ test("a second page reuses the cached scripts, needs no status request and shift
   page,
 }) => {
   await page.goto(`${app.base}/find`);
-  await expect(page.locator("#queries input").first()).toBeVisible();
+  await expect(page.locator("#queries textarea").first()).toBeVisible();
   const requests = [];
   page.on("response", (response) => {
     if (!response.fromServiceWorker()) requests.push(servedPath(response.url()));

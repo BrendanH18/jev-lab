@@ -48,3 +48,13 @@ test("nothing is set in uppercase", () => {
     [],
   );
 });
+
+test("the demo pages' scripts set style only for values computed at run time", () => {
+  const demos = pages.map((name) => name.replace(".html", "")).filter((name) => name !== "workbench");
+  const found = demos.flatMap((name) =>
+    [...read(`js/${name}.js`).matchAll(/\bstyle:\s*\{([^}]*)\}/g)]
+      .filter(([, body]) => /:\s*(["'\d]|`[^$`]*`)/.test(body))
+      .map(([text]) => `${name}.js: ${text}`),
+  );
+  assert.deepEqual(found, []);
+});

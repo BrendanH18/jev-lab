@@ -575,3 +575,64 @@ test("a Shield inbox scan preserves an in-flight draft and retries the latest se
   await expect(verdict).toBeVisible();
   expect(screened).toEqual([await latest.getAttribute("data-id")]);
 });
+
+test("Shield's scan button has keyboard focus again after the scan, unless focus moved", async ({ page }) => {
+  await useSyntheticShieldInbox(page, ["Synthetic first response", "Synthetic second response"]);
+  await page.goto(`${app.base}/shield`);
+  const scan = page.locator("#scan-all");
+  await expect(page.locator("#result-panel .verdict")).toBeVisible();
+  await expect(scan).toBeEnabled();
+  await scan.press("Enter");
+  await expect(page.locator("#batch-panel")).toBeVisible();
+  await expect(scan).toBeFocused();
+
+  const resume = Promise.withResolvers();
+  await page.route("**/api/shield/batch", async (route) => {
+    await resume.promise;
+    await route.continue();
+  });
+  await scan.press("Enter");
+  await expect(scan).toBeDisabled();
+  const message = page.locator("#inbox button").first();
+  await message.focus();
+  resume.resolve();
+  await expect(scan).toBeEnabled();
+  await expect(message).toBeFocused();
+
+  const screen = page.getByRole("button", { name: "Re-screen", exact: true });
+  await screen.press("Enter");
+  await expect(page.locator("#result-panel .verdict")).toBeVisible();
+  await expect(screen).toBeFocused();
+  await page.getByRole("button", { name: /Write your own/ }).click();
+  await expect(page.locator("main .btn.primary")).toHaveText("Screen message");
+});
+
+test("Autopilot's score panels match in height, and focus stays on the page after a run and a review", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.route("**/api/scenarios", async (route) => {
+    const response = await route.fetch();
+    const scenarios = await response.json();
+    await route.fulfill({ response, json: { ...scenarios, inbox: scenarios.inbox.slice(1, 3) } });
+  });
+  await page.goto(`${app.base}/autopilot`);
+  const run = page.getByRole("button", { name: "Run the inbox" });
+  const reset = page.getByRole("button", { name: "Reset", exact: true });
+  await reset.press("Enter");
+  await expect(run).toBeEnabled();
+  await expect(reset).toBeFocused();
+  await run.press("Enter");
+  await expect(page.locator("#rows .queued")).toHaveCount(0);
+  await expect(run).toBeDisabled();
+  await expect(reset).toBeFocused();
+  const heights = await page
+    .locator("#scores > .panel")
+    .evaluateAll((panels) => panels.map((panel) => Math.round(panel.getBoundingClientRect().height)));
+  expect(heights).toHaveLength(2);
+  expect(heights[0]).toBe(heights[1]);
+
+  await page.locator("#rows .row").first().getByRole("button", { name: "Dismiss" }).press("Enter");
+  await expect(page.locator("#rows .row").first()).toContainText("Dismissed");
+  await expect(page.locator("#rows summary").first()).toBeFocused();
+});
