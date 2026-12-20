@@ -13,10 +13,11 @@ four Bulk rows, and rerunning the saved check take nine model calls in total.
    then select **Open in Workbench**. In the new tab, **Build** shows the state and six questions the
    demo sent. The handoff carries the request. Build gets its own answers if you select **Run**.
 2. Open **Bulk** and choose **Load labeled review rows**. Wait for **Rows · 4** and verify that
-   **Current Build questions** is selected. Name the dataset `Review topics`, leave **Save the selected
-   questions with the rows** checked, and select **Save rows and labels**. When saving finishes, check
-   the spend preview and select **Run 4 rows**. The four [labeled examples](#labeled-review-rows)
-   hold human labels in `_expect`. Only `shop` and `review` are sent as state.
+   **Current Build questions** is selected. In **Datasets** below, name the dataset `Review topics`,
+   leave **Save the selected questions with the rows** checked, and select **Save rows and labels**.
+   When saving finishes, go back up to the questions, check the spend preview, and select **Run 4
+   rows**. The four [labeled examples](#labeled-review-rows) hold human labels in `_expect`. Only
+   `shop` and `review` are sent as state.
 3. In **Policy**, leave `topic` as the only selected gate. The threshold controls which `topic` answers go
    to automation. Read **automated** for the share of labeled rows that clear the gate and
    **accuracy** for the fraction of those answers that match their label. Try a tuned threshold
@@ -298,8 +299,8 @@ coordinates. Each picture adds image tokens to its row's call.
 
 Before running Bulk, **Check dataset health** inspects the rows and selected questions for duplicate
 inputs, conflicting, missing or invalid labels, and inputs shared by tuning and test rows. Findings
-name row numbers and never reveal held-out label values. It makes no model calls, saves nothing, and
-leaves fixes to you.
+name row numbers, counting nonempty rows from 1, and never reveal held-out label values. It makes no
+model calls, saves nothing, and leaves fixes to you.
 
 **Label coverage by slice** takes an input field with 2–20 distinct values, such as channel or
 language, and shows each value's rows, distinct inputs, and valid, missing, and invalid labels per
@@ -314,10 +315,11 @@ rows lack, without model calls. Existing labels are kept, and held-out rows neve
 labels and JSON-array rows still need JSON editing. Choose an input field and value to work on a
 slice, filter by status, or use **Next incomplete row**; **Apply N labels to rows** applies every slice.
 
-**Download tuning labeling CSV** exports the slice's eligible rows with blank `label:<question>`
-columns. Fill only those cells and keep `row_id`, `input`, and `missing` unchanged. **Import tuning
-labeling CSV** previews the file, rejects changed inputs and invalid labels, and merges nonblank cells
-into drafts.
+Under **Labeling drafts and CSV**, **Download tuning labeling CSV** exports the slice's eligible rows
+with blank `label:<question>` columns. Fill only those cells and keep `row_id`, `input`, and `missing`
+unchanged. **Import tuning labeling CSV** previews the file, rejects changed inputs and invalid
+labels, and merges nonblank cells into drafts. **Download labeling draft** saves the unapplied labels
+of every slice, and **Restore labeling draft** brings them back for the same rows and questions.
 
 Apply changes the rows box only and clears old Bulk results; **Save rows and labels** keeps the
 labels.
@@ -495,21 +497,23 @@ as **Keep labels in rows** does. If you edited the rows box after the run, those
 up, so the page asks whether to go on without them.
 
 **Load** puts a dataset's rows in the rows box and selects its saved questions under **Questions to
-run on every row**. Loading runs nothing: a dataset holds rows and labels, never answers. **Load as
-copy** opens the rows, labels, questions, and rules under an unused name, unlinked from the original,
-without a write or model call; **Save rows and labels** creates the copy. Checks and guidelines stay
-with the original. To copy held-out rows with their evaluation history, use **Download ZIP** and
-import under a new name.
+run on every row**. Loading runs nothing: a dataset holds rows and labels, never answers. The rest of
+a dataset's tools are under **More dataset actions** in its entry. There, **Load as copy** opens the
+rows, labels, questions, and rules under an unused name, unlinked from the original, without a write
+or model call; **Save rows and labels** creates the copy. Checks and guidelines stay with the
+original. To copy held-out rows with their evaluation history, use **Download ZIP** and import under a
+new name.
 
 If another tab changed the dataset or its check, Workbench blocks a stale save or deletion and keeps
-your edits. Select **Load** beside the dataset to review the new version; it combines independent
+your edits. Select **Load** on the dataset to review the new version; it combines independent
 slice-target edits and asks when both tabs changed the same one. If the rows or questions changed, run
 Bulk again before saving a check.
 
-The catalog has text search, filters, and sorting. **Filter by counts** adds row and per-question count
-bounds; a blank bound is off and zero is a bound. **Clear dataset filters** restores the full list.
-**Download shown catalog CSV** exports the visible list's IDs, names, counts, check presence, and
-timestamps, never inputs, labels, notes, answers, or check settings.
+Once you have saved a dataset, a search box lists the matches by name or notes. Open **Filters,
+sorting and catalog tools** for the rest. **Filter by counts** adds row and per-question count bounds;
+a blank bound is off and zero is a bound. **Clear dataset filters** restores the full list. **Download
+shown catalog CSV** exports the visible list's IDs, names, counts, check presence, and timestamps,
+never inputs, labels, notes, answers, or check settings.
 
 A dataset holds up to 200 rows, the most one Bulk run takes, and up to 2,000,000 characters as
 JSON. Rows can contain text, objects, arrays, numbers or booleans. Store labels under `_expect` on an object
@@ -554,12 +558,13 @@ Every write that replaces or deletes a dataset first copies the file to
 human labels and configuration, never answers or measured results. Revisions are local undo state:
 `.gitignore` excludes the folder, and they never appear in the dataset list or in bundles.
 
-**History**, beside the loaded dataset, lists its revisions, newest first, with their counts, never
-label values. **Hide revisions identical to the current file** narrows the list. **Preview restore**
-shows what would change, as counts, without writing. **Restore this revision** writes it after you
-confirm, bringing back the revision's rows, labels, questions, rules, check and guidelines where they
-still fit. The replaced file becomes a revision, so a restore can be undone. **Recover deleted or
-damaged datasets**, under the dataset list, restores a dataset whose file is missing or invalid.
+**History**, under the loaded dataset's **More dataset actions**, lists its revisions, newest first,
+with their counts, never label values. **Hide revisions identical to the current file** narrows the
+list. **Preview restore** shows what would change, as counts, without writing. **Restore this
+revision** writes it after you confirm, bringing back the revision's rows, labels, questions, rules,
+check and guidelines where they still fit. The replaced file becomes a revision, so a restore can be
+undone. **Recover deleted or damaged datasets**, under **Import or recover a dataset** at the end of
+**Datasets**, restores a dataset whose file is missing or invalid.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -570,15 +575,17 @@ damaged datasets**, under the dataset list, restores a dataset whose file is mis
 
 #### Share a dataset with its pictures
 
-**Download ZIP**, beside a saved dataset, bundles its saved rows, human labels, questions, rules,
-guidelines, check settings (including review shortlists), test markers and test history, and every
-picture its rows reference. Unsaved edits are left out, and so are model answers, measured results,
-and credentials. The rows, labels, notes, and pictures are your data, so review them before sharing.
+**Download ZIP**, under **More dataset actions**, bundles a dataset's saved rows, human labels,
+questions, rules, guidelines, check settings (including review shortlists), test markers and test
+history, and every picture its rows reference. Unsaved edits are left out, and so are model answers,
+measured results, and credentials. The rows, labels, notes, and pictures are your data, so review them
+before sharing.
 
-In another checkout, **Import dataset bundle** on the Bulk tab validates a ZIP and previews it without
-writing. **Preview dataset contents** shows the rows and configuration, with held-out label values
-hidden. Choose a name and select **Import bundle**. Replacing an existing dataset needs explicit
-confirmation. **Load** the dataset and run it to get answers.
+In another checkout, open **Import or recover a dataset** in **Datasets**. **Import dataset bundle**
+validates a ZIP and previews it without writing. **Preview dataset contents** shows the rows and
+configuration, with held-out label values hidden. Choose a name and select **Import bundle**.
+Replacing an existing dataset needs explicit confirmation. **Load** the dataset and run it to get
+answers.
 
 Bundles hold a `dataset.json` manifest and the pictures under `images/`, up to 8 MiB compressed and
 expanded. No model calls are made.
@@ -591,9 +598,9 @@ expanded. No model calls are made.
 
 #### Write labeling guidelines
 
-Two people often label the same row differently because nobody wrote down what each answer means,
-and [Label agreement](#measure-label-agreement) shows how much that caps any accuracy you can
-measure. **Guidelines**, beside a saved dataset, takes for each saved question:
+Two people often label the same row differently because nobody wrote down what each answer means, and
+[Label agreement](#measure-label-agreement) shows how much that caps any accuracy you can measure.
+**Guidelines**, under **More dataset actions**, takes for each saved question:
 
 - a *note*: what each answer means here and how to decide the hard cases;
 - up to 10 *examples* (Choice, Noul, and Score only): a short, made-up input, its label, and
@@ -655,7 +662,8 @@ and invalid labels.
 
 Every accuracy in the Workbench is measured against one person's labels. When two careful people agree
 on 85% of a question's labels, an accuracy near 85% or above depends on who labeled the rows as much
-as on the model. **Label agreement**, beside a saved dataset with labels and questions, measures that.
+as on the model. **Label agreement**, under **More dataset actions** on a dataset with labels and
+questions, measures that.
 
 1. Pick how many labeled rows to sample, up to 200, and **Draw sample**. Rows are drawn at random, and
    a row saved twice is drawn once.
@@ -677,8 +685,9 @@ agree and 0 when they agree only as often as chance. A question with one common 
 agreement and a low kappa, so read both. A difference often means a question reads two ways, so
 sharpen its wording too. Agreement makes no model calls.
 
-**Download agreement session** keeps partial second labels and settlement choices, never inputs,
-answers, or reports, to restore later against the unchanged dataset and questions.
+Under **Save or restore agreement labels**, **Download agreement session** keeps partial second labels
+and settlement choices, never inputs, answers, or reports, to restore later against the unchanged
+dataset and questions.
 
 | Endpoint | Body | Returns |
 | --- | --- | --- |
@@ -863,11 +872,11 @@ rows they report on. After many rounds of rewording and retuning against the sam
 themselves fit those rows, and no number measured on them shows it. A test split keeps some labeled
 rows out of all of it.
 
-**Hold out test rows…**, beside a saved dataset with enough labeled rows to leave at least two on each
-side, marks 20%, 25%, or a third of its labeled rows, drawn at random, as test rows. Each gets
-`"_test": true` in the dataset file, which the model never sees. Bulk runs test rows but shows their
-answers as **hidden**; every tuning tool, saved check, **Try a new version**, and **Compare new rows**
-leave them out.
+**Hold out test rows…**, under **More dataset actions** on a dataset with enough labeled rows to leave
+at least two on each side, marks 20%, 25%, or a third of its labeled rows, drawn at random, as test
+rows. Each gets `"_test": true` in the dataset file, which the model never sees. Bulk runs test rows
+but shows their answers as **hidden**; every tuning tool, saved check, **Try a new version**, and
+**Compare new rows** leave them out.
 
 Once Policy's gate is chosen, **Score this gate on N test rows**, under Policy, measures it on the test
 rows' answers from this run: accuracy when automated with a 95% interval, the share automated, and
@@ -1106,12 +1115,12 @@ example against a loopback model stub and asserts the output above.
 
 #### Move a check to a new version
 
-When TypeSafe ships a new version, a pinned check keeps asking the version it was tuned on. **Try a new
-version**, under the dataset, tells you whether the check can move, and with which thresholds. Name a
-version such as `jev-1.15.0` or an alias such as `jev-latest`. **Compare** sends every saved row except
-test rows to the check's `tuned_on` version (or its model, for older checks) and to the one you named,
-one call per row each, so 40 rows make 80 live calls. Both sides are asked now, so run-to-run variation
-shows on both. The report shows:
+When TypeSafe ships a new version, a pinned check keeps asking the version it was tuned on. **Try a
+new version**, under the check's **More check actions**, tells you whether the check can move, and
+with which thresholds. Name a version such as `jev-1.15.0` or an alias such as `jev-latest`.
+**Compare** sends every saved row except test rows to the check's `tuned_on` version (or its model,
+for older checks) and to the one you named, one call per row each, so 40 rows make 80 live calls. Both
+sides are asked now, so run-to-run variation shows on both. The report shows:
 
 - the saved gate judged on each side's answers against the check's targets, as **Run check** judges it;
 - the gate retuned on the new version's answers at the check's own accuracy target and bound, as
@@ -1142,9 +1151,9 @@ should stay, and 2 when one could not be judged.
 ### Compare new rows with a check's dataset
 
 A check's intervals assume the labeled rows are a random sample of the items the gate will see, and
-traffic changes: a new product, channel, or campaign. The gate can then quietly automate fewer rows, or
-rows of a kind nobody labeled. **Compare new rows**, beside **Run check**, tells you whether new rows
-still look like the dataset, without labeling them first.
+traffic changes: a new product, channel, or campaign. The gate can then quietly automate fewer rows,
+or rows of a kind nobody labeled. **Compare new rows**, under **More check actions**, tells you
+whether new rows still look like the dataset, without labeling them first.
 
 Paste up to 200 rows, one per line, or press **Use the rows box**; their labels are ignored.
 **Compare** sends the dataset's rows (test rows left out) and the new rows to the check's model, or the
@@ -1179,8 +1188,8 @@ model call; **Rerun check** asks the model about the larger dataset.
 
 These rows were picked to fill gaps, so their labels are no random audit; use the [Review queue's
 random audit](#label-the-rows-a-gate-routed) to measure traffic accuracy. To keep the queue across
-reloads, download unfinished traffic labels and restore the file from **Compare new rows** on the same
-unchanged check, without a paid comparison.
+reloads, open **Save or restore traffic labels** in **Compare new rows**: download the unfinished
+labels, and restore the file later on the same unchanged check, without a paid comparison.
 
 From a terminal, `uv run --locked scripts/check.py support-tickets --drift new.jsonl` prints the same
 report and exits 0 when the new rows look like the dataset and its check passes, 1 when they shifted or
@@ -1199,8 +1208,8 @@ The drift response also has `labeling`: the eligible `items`, labelable `questio
 ### Export a gate as code
 
 A gate is only useful once your application applies it. **Export as a module**, under Policy's gate
-code, and **Export as code**, beside a saved check, write the gate as a file for your application: the
-question set, model, signal, and thresholds, with one function.
+code, and **Export as code**, under a check's **More check actions**, write the gate as a file for
+your application: the question set, model, signal, and thresholds, with one function.
 
 ```python
 from gate import decide
@@ -1268,9 +1277,9 @@ It returns `python` and `javascript`.
 ### Label the rows a gate routed
 
 A gate in your application sends some rows to review, where a person decides them. Those decisions are
-labels, on the rows the gate finds hardest. **Review queue**, beside a saved check's **Export as
-code**, turns them into rows of the check's dataset, and measures how often the rows the gate
-automated were right, which nothing else in the Workbench can tell you about your own traffic.
+labels, on the rows the gate finds hardest. **Review queue**, under a check's **More check actions**,
+turns them into rows of the check's dataset, and measures how often the rows the gate automated were
+right, which nothing else in the Workbench can tell you about your own traffic.
 
 1. Route rows with the exported gate and keep what it prints:
    `python gate.py < rows.jsonl > decisions.jsonl`. Each line is a decision with its `row`.
@@ -1306,12 +1315,13 @@ cannot be audited until routed again by the current gate.
 Ctrl/⌘+Enter in the queue (with Shift to go back), moves between unfinished rows. Filters change only
 what is shown.
 
-**Download labeling CSV** exports the queue's inputs with a blank `label:<question>` column per Choice,
-Noul, and Score question and no answers; **Import labeling CSV** previews the filled-in file (keep
-`row_id` and `input` unchanged), and **Apply imported labels** fills the queue without resampling the
-audit. **Download Review session** saves unfinished labels and the audit sample, never answers;
-**Restore Review session** brings them back with the same dataset, check, and decisions. Adding rows
-changes the dataset, so download a session first.
+Under **Label in a spreadsheet**, **Download labeling CSV** exports the queue's inputs with a blank
+`label:<question>` column per Choice, Noul, and Score question and no answers; **Import labeling CSV**
+previews the filled-in file (keep `row_id` and `input` unchanged), and **Apply imported labels** fills
+the queue without resampling the audit. Under **Save or restore this review**, **Download Review
+session** saves unfinished labels and the audit sample, never answers; **Restore Review session**
+brings them back with the same dataset, check, and decisions. Adding rows changes the dataset, so
+download a session first.
 
 Rows sent to review are the hard ones, so a dataset grown mostly from them automates a smaller share
 than your traffic does; add audit rows too. **Add** fills the room under the 200-row limit and keeps
