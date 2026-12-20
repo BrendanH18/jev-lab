@@ -9,6 +9,7 @@
   #doc textarea { min-height: 50vh; font: var(--text-sm)/1.6 var(--mono); }
   .queries { display: grid; gap: var(--space-2); }
   .query { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+  .query textarea { min-height: 0; overflow: hidden; resize: none; }
   .result { display: grid; gap: var(--space-2); border-bottom: 1px solid var(--line); cursor: pointer; }
   .result.selected { background: var(--panel-2); }
   .result button { border: 0; background: none; cursor: pointer; text-align: left; }
