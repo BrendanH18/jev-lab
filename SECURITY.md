@@ -28,8 +28,9 @@ security-maintenance commitment. Reproduce reports on a recent checkout when pos
 - The server holds the API key in memory or reads it from environment configuration or `.env`.
   Application responses and request inspectors do not include the authorization header.
 - The connection dialog validates a key using the provider's models endpoint before activating it.
-- Saving requires `.env` to be gitignored, untracked, and writable. Writes are atomic and use
-  owner-only `0600` permissions on systems that support them.
+- Saving requires `.env` to be gitignored, untracked, and writable, and is refused when git is
+  installed but cannot say so. Writes are atomic and use owner-only `0600` permissions on systems
+  that support them.
 - Replacing a different saved key requires an explicit replacement choice. **Forget key** removes
   the saved key and clears its use for the current process; a key exported in the launching shell
   can still be read again on a future restart.
@@ -42,20 +43,29 @@ root you trust.
 ## Local HTTP protections
 
 The server binds to `127.0.0.1`. [`jev/security.py`](jev/security.py) and
-[`server.py`](server.py) implement:
+[`jev/web/http.py`](jev/web/http.py) implement:
 
 1. A loopback Host allow-list to reject requests addressed to unrelated hostnames.
-2. Fetch Metadata and Origin checks on state-changing requests.
-3. A random per-process `X-Jev-Token` required for POST requests, embedded in served pages.
-4. JSON content-type checks on nonempty POST bodies and a 12 MiB request-body limit, which leaves
-   room for a few base64-encoded photos.
+2. Fetch Metadata and Origin checks on every `/api/` request and every POST.
+3. A random per-process `X-Jev-Token`, embedded in served pages and required on the same requests,
+   reads included: `GET /api/models` calls TypeSafe with your key.
+4. An exact `application/json` content type on nonempty bodies and a 12 MiB request-body limit, which
+   leaves room for a few base64-encoded photos. Compare requests that send answers back may go
+   over it by a fixed amount.
 5. A Content Security Policy restricting scripts, external stylesheets, and API connections to the
    application's origin. The one inline script, which applies the stored theme before the first
    paint, is allowed by its hash. The UI uses system fonts, so the policy blocks font downloads.
-   Responses also use `nosniff` and a no-referrer policy, and pages and API answers use `no-store`.
+   The policy also blocks plugins and framing.
+   Responses also use `nosniff`, a no-referrer policy, same-origin opener and resource policies,
+   `X-Frame-Options: DENY` and a Permissions-Policy that denies browser features the app does not
+   use. Pages and API answers use `no-store`.
 6. Static-file resolution confined to the `static/` directory, including resolved symlink targets.
+7. Time limits on idle connections, on receiving a request and on sending an answer, and at most 64
+   connections at once. Waiting for a model call has no limit here.
+8. Generic messages for unexpected errors. Their details are printed only in the terminal.
 
-GET requests require an allowed Host but do not require a session token. The server does not send
+Pages and static files require an allowed Host but no session token, because a page is where the
+browser gets the token. They contain no key or saved data. The server does not send
 CORS permission headers. Its request checks are intended to reduce cross-site request and DNS
 rebinding risks; they are not user authentication.
 

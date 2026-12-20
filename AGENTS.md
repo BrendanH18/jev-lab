@@ -166,10 +166,12 @@ logic with fake answers and cannot verify model judgments.
   extraction and business rules in code so users can reevaluate saved answers without another call.
   Workbench saved-test runs make fresh calls.
 - Autopilot merges prefixed Shield and Dispatch questions into one call and evaluates integrated
-  and Dispatch-only pipelines in independent `World` instances. They must stay separate from the
-  server's shared `dispatch_world`. The benchmark deliberately makes fresh calls.
-- Add JSON handlers to `server.py`'s `ROUTES`. `BadRequest`, `WorkbenchError` and `EnvFileError`
-  produce 400s. `JevError` carries the model error status. Use the existing `static/*.html` and
+  and Dispatch-only pipelines in independent `World` instances. They must stay separate from
+  Dispatch's `App.world`. The benchmark deliberately makes fresh calls.
+- `server.py` only starts an `App` (`jev/web/app.py`), which holds all server state. Add JSON handlers
+  to the matching `ROUTES` in `jev/web/routes/`. They take `(app, body)`, read fields and call a module
+  that does the work. `BadRequest`, `WorkbenchError` and `EnvFileError` produce 400s. `JevError`
+  carries the model error status. Use the existing `static/*.html` and
   `static/js/*.js` entries and the shared helpers in `static/js/common.js`.
 - Workbench panel modules share `W` from `workbench-state.js`. Their cyclic imports permit
   only declarations of functions and constants at load time. `tests/js/workbench-modules.test.mjs`
@@ -178,11 +180,12 @@ logic with fake answers and cannot verify model judgments.
   `tests/test_handoff.py`.
 - Keep the bind address at `127.0.0.1` and the existing loopback Host allow-list on the configured
   port. Keep the `jev/security.py` checks before route handling, including Origin, Fetch Metadata,
-  the per-process `X-Jev-Token` and the JSON body requirement. [SECURITY.md](SECURITY.md)
+  the per-process `X-Jev-Token` (GETs under `/api/` included) and the JSON body requirement.
+  [SECURITY.md](SECURITY.md)
 - Only `jev/envfile.py` may persist secrets. Its preflight checks that `.env` is ignored and
-  untracked, and it writes atomically with `0600` permissions. Always redirect
-  `server.PROJECT_ROOT`, `Settings(env_file=...)` and `jev.config.WORKBENCH_DIR` to temporary
-  paths before constructing a test or development server. See `tests/test_envfile.py`.
+  untracked, and it writes atomically with `0600` permissions. Always give a
+  test or development server an `App` whose `Settings(env_file=...)` is a temporary path, and
+  redirect `WORKBENCH_DIR` in `jev.config` and `jev.workbench`. See `make_app` in `tests/helpers.py`.
 
 Module responsibilities and request flow are in the [architecture guide](docs/architecture.md).
 
