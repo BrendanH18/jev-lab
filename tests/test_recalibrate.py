@@ -5,14 +5,12 @@ import json
 import math
 import random
 import threading
-import tempfile
-from pathlib import Path
 import unittest
-from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
-import server
+from helpers import make_app
 from jev import holdout, recalibrate as rc
+from jev.web.http import Server
 from jev.workbench import WorkbenchError
 
 
@@ -147,34 +145,18 @@ class MappingTests(unittest.TestCase):
                 self.assertAlmostEqual(scope["calibrated"](p), rc.apply(m, p))
 
     def test_route_400s_and_success(self):
-        class Quiet(server.Handler):
-            def log_message(self, *_args):
-                pass
-
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        for attribute, value in [
-            ("PROJECT_ROOT", Path(temp.name)),
-            ("settings", server.Settings(env_file=Path(temp.name) / ".env")),
-        ]:
-            patcher = patch.object(server, attribute, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        patcher = patch("jev.config.WORKBENCH_DIR", Path(temp.name) / "workbench")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
-        Quiet.port = httpd.server_address[1]
+        app = make_app(self)
+        httpd = Server(app, 0)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         try:
             for data, expected in [(None, 400), (rows(10), 400), (rows(40), 200)]:
-                conn = http.client.HTTPConnection("127.0.0.1", Quiet.port)
+                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port)
                 conn.request(
                     "POST",
                     "/api/workbench/recalibrate",
                     json.dumps({"rows": data}),
-                    {"Content-Type": "application/json", "X-Jev-Token": server.SESSION_TOKEN},
+                    {"Content-Type": "application/json", "X-Jev-Token": app.token},
                 )
                 response = conn.getresponse()
                 self.assertEqual(response.status, expected)

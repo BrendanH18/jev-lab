@@ -14,11 +14,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import server  # noqa: E402
-from helpers import stub_server_client  # noqa: E402
+from helpers import call, make_app, stub_app  # noqa: E402
 from jev import counter, examples, lint, lint_wording, reviews, workbench  # noqa: E402
 from jev.client import choice, noul, score  # noqa: E402
 from jev.scenarios import INBOX  # noqa: E402
+from jev.web.routes import ROUTES, workbench as workbench_routes  # noqa: E402
 
 DESCRIBED = noul("Is it urgent?", yes="A deadline today", no="No deadline")
 
@@ -207,16 +207,19 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(report["counts"], {"problem": 1, "advice": 2})
 
     def test_the_route_validates_and_takes_picture_references(self):
-        self.assertIs(server.ROUTES[("POST", "/api/workbench/lint")], server.api_wb_lint)
+        self.assertIs(ROUTES[("POST", "/api/workbench/lint")], workbench_routes.check_questions)
+        app = make_app(self)
         q = {"x": noul("Is the bag in `photo-3fa9c1d2e7` torn?", yes="Y", no="N")}
-        self.assertEqual(server.api_wb_lint({"state": "torn", "questions": q})["counts"]["problem"], 1)
-        report = server.api_wb_lint(
-            {"state": "torn", "questions": q, "images": {"photo-3fa9c1d2e7": {"sample": "torn-bag"}}}
+        self.assertEqual(call(app, "/api/workbench/lint", {"state": "torn", "questions": q})["counts"]["problem"], 1)
+        report = call(
+            app,
+            "/api/workbench/lint",
+            {"state": "torn", "questions": q, "images": {"photo-3fa9c1d2e7": {"sample": "torn-bag"}}},
         )
         self.assertEqual(report["findings"], [])
         for body in ({"state": "torn", "questions": {}}, {"state": "", "questions": q}):
             with self.subTest(body=body), self.assertRaises(workbench.WorkbenchError):
-                server.api_wb_lint(body)
+                call(app, "/api/workbench/lint", body)
 
 
 class AdvisoryCheckTests(unittest.TestCase):
@@ -228,7 +231,9 @@ class AdvisoryCheckTests(unittest.TestCase):
         q = {"team": choice("Which team handles `missing`?", {"billing": "Charges and refunds"})}
         with patch.dict(lint_wording.CHECKS, {"vague_amount": (broken_check, "advice", lint_wording.STRUCTURE)}):
             with self.assertLogs("jev.advisory", "ERROR"):
-                report = server.api_wb_lint({"state": {"text": "My order arrived late."}, "questions": q})
+                report = call(
+                    make_app(self), "/api/workbench/lint", {"state": {"text": "My order arrived late."}, "questions": q}
+                )
         self.assertEqual({item["code"] for item in report["findings"]}, {"missing_path"})
         self.assertEqual(report["counts"], {"problem": 1, "advice": 0})
         codes = {item["code"] for item in report["advisory"]["findings"]}
@@ -269,27 +274,38 @@ class BuiltInRequestTests(unittest.TestCase):
     """No demo or example sends a request with a problem in it."""
 
     def setUp(self):
-        self.sent = stub_server_client(self, server)
+        self.app, self.sent = stub_app(self)
 
     def demo_requests(self):
         def last(call):
             call()
             return self.sent[-1]
 
-        order = next(iter(server.dispatch_world.state["orders"]))
-        game = server.api_play_new({"seed": 1})
-        yield "playground", last(lambda: server.api_hello({"text": "My order A-1041 arrived damaged. Refund please."}))
+        order = next(iter(self.app.world.state["orders"]))
+        game = call(self.app, "/api/play/new", {"seed": 1})
+        yield (
+            "playground",
+            last(lambda: call(self.app, "/api/hello", {"text": "My order A-1041 arrived damaged. Refund please."})),
+        )
         for message in INBOX:
-            yield "shield " + message["id"], last(lambda: server.api_shield({"message": dict(message)}))
-            yield "autopilot " + message["id"], last(lambda: server.api_autopilot_process({"id": message["id"]}))
-        yield "dispatch", last(lambda: server.api_dispatch({"text": "Pay PackRight's open invoice"}))
-        yield "find", last(lambda: server.api_find({"queries": ["When do we roast?", "Who handles refunds?"]}))
-        yield "play", last(lambda: server.api_play_ask({"id": game["id"], "text": "Is it alive?"}))
+            yield "shield " + message["id"], last(lambda: call(self.app, "/api/shield", {"message": dict(message)}))
+            yield (
+                "autopilot " + message["id"],
+                last(lambda: call(self.app, "/api/autopilot/process", {"id": message["id"]})),
+            )
+        yield "dispatch", last(lambda: call(self.app, "/api/dispatch", {"text": "Pay PackRight's open invoice"}))
+        yield (
+            "find",
+            last(lambda: call(self.app, "/api/find", {"queries": ["When do we roast?", "Who handles refunds?"]})),
+        )
+        yield "play", last(lambda: call(self.app, "/api/play/ask", {"id": game["id"], "text": "Is it alive?"}))
         yield (
             "claims",
             last(
-                lambda: server.api_claims_check(
-                    {"order": order, "note": "The bag tore.", "image": {"sample": "torn-bag"}}
+                lambda: call(
+                    self.app,
+                    "/api/claims/check",
+                    {"order": order, "note": "The bag tore.", "image": {"sample": "torn-bag"}},
                 )
             ),
         )
@@ -297,11 +313,13 @@ class BuiltInRequestTests(unittest.TestCase):
             yield (
                 "counter " + ex["label"],
                 last(
-                    lambda: server.api_counter_turn({"transcript": [{"speaker": "customer", "text": ex["turns"][0]}]})
+                    lambda: call(
+                        self.app, "/api/counter/turn", {"transcript": [{"speaker": "customer", "text": ex["turns"][0]}]}
+                    )
                 ),
             )
         for ex in reviews.EXAMPLES:
-            yield "reviews " + ex["label"], last(lambda: server.api_reviews_check({"review": ex}))
+            yield "reviews " + ex["label"], last(lambda: call(self.app, "/api/reviews/check", {"review": ex}))
 
     def test_no_demo_or_example_has_a_problem(self):
         requests = list(self.demo_requests())

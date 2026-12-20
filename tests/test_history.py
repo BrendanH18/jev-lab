@@ -276,7 +276,7 @@ class HistoryTests(unittest.TestCase):
             return verify(dataset, expected)
 
         with patch.object(workbench, "verify_dataset_revision", checked_verify):
-            for stale in (shown, "None"):  # server.py sends an explicit null as "None"
+            for stale in (shown, "None"):  # the save route sends an explicit null as "None"
                 with self.subTest(stale=stale), self.assertRaisesRegex(workbench.DatasetChanged, "Select Load"):
                     workbench.delete_dataset("tickets", expected_revision=stale)
             self.assertEqual((self.current(), self.kept()), (before, kept))

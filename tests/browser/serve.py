@@ -15,16 +15,16 @@ import shutil
 import signal
 import sys
 import tempfile
-from http.server import ThreadingHTTPServer
 from pathlib import Path
-from unittest import mock
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import jev.config  # noqa: E402
-from jev import envfile  # noqa: E402
+from jev import workbench  # noqa: E402
+from jev.web.app import App  # noqa: E402
+from jev.web.http import Server  # noqa: E402
 
 
 def main() -> int:
@@ -45,30 +45,11 @@ def main() -> int:
             },
             env_file=folder / ".env",
         )
-        # server builds its Settings, client and the demos' clients at import: keep them off the real .env.
-        with mock.patch.object(envfile, "read", return_value={}):
-            import server
-        from jev import workbench
-        from jev.autopilot import Autopilot
-        from jev.client import JevClient
-        from jev.play import Games
-
-        server.PROJECT_ROOT = folder
-        server.settings = settings
-        server.client = JevClient(settings)
-        server.autopilot = Autopilot(server.client)
-        server.games = Games(server.client)
         jev.config.WORKBENCH_DIR = workbench.WORKBENCH_DIR = folder / "workbench"
-
-        class Handler(server.Handler):
-            def log_message(self, *_args):
-                pass
-
         # The test stops this process with SIGTERM: exit through the finally below, which deletes the directory.
         signal.signal(signal.SIGTERM, lambda *_args: sys.exit(0))
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        Handler.port = httpd.server_address[1]
-        print(json.dumps({"port": Handler.port, "workbench_dir": str(workbench.WORKBENCH_DIR)}), flush=True)
+        httpd = Server(App(settings), 0)
+        print(json.dumps({"port": httpd.server_port, "workbench_dir": str(workbench.WORKBENCH_DIR)}), flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

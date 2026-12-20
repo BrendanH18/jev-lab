@@ -25,14 +25,49 @@ class HostTests(unittest.TestCase):
         for host in ("evil.example:8321", "127.0.0.1.evil.example:8321", "127.0.0.1:9999", "", None, "10.0.0.5:8321"):
             self.assertFalse(security.host_allowed(host, PORT), host)
 
+    def test_anything_but_a_name_and_its_port_is_refused(self):
+        for host in (
+            "localhost:abc",
+            "localhost:",
+            "localhost:8321:8321",
+            "localhost:8321 evil.example",
+            "localhost:8321/",
+            "user@localhost:8321",
+            "localhost.:8321",
+            "[::1]evil.example",
+            "[::1]evil.example:8321",
+            "[::1",
+            "::1",
+            "127.0.0.1:-8321",
+            "127.0.0.1:+8321",
+            "127.0.0.1:83_21",
+            "127.0.0.1:832\xb2",  # a superscript two is a digit to str.isdigit, and int() raises on it
+            "127.0.0.1:" + "0" * 5000 + "8321",
+        ):
+            self.assertFalse(security.host_allowed(host, PORT), host)
+
 
 class RequestTests(unittest.TestCase):
-    def check(self, method="POST", has_body=True, **kw):
-        return security.check_request(method, headers(**kw), TOKEN, PORT, has_body=has_body)
+    def check(self, method="POST", has_body=True, is_api=True, **kw):
+        return security.check_request(method, headers(**kw), TOKEN, PORT, is_api=is_api, has_body=has_body)
 
-    def test_get_only_needs_host(self):
-        self.assertIsNone(self.check("GET", has_body=False))
-        self.assertEqual(self.check("GET", has_body=False, Host="evil.example:8321"), "host")
+    def test_page_get_only_needs_host(self):
+        self.assertIsNone(self.check("GET", has_body=False, is_api=False))
+        self.assertIsNone(self.check("GET", has_body=False, is_api=False, Sec_Fetch_Site="cross-site"))
+        self.assertEqual(self.check("GET", has_body=False, is_api=False, Host="evil.example:8321"), "host")
+
+    def test_api_get_needs_what_a_post_needs(self):
+        own = {"method": "GET", "has_body": False}
+        self.assertIsNone(self.check(**own, X_Jev_Token=TOKEN))
+        self.assertIsNone(self.check(**own, X_Jev_Token=TOKEN, Sec_Fetch_Site="same-origin"))
+        self.assertEqual(self.check(**own), "token")
+        self.assertEqual(self.check(**own, X_Jev_Token="nope"), "token")
+        self.assertEqual(self.check(**own, X_Jev_Token=TOKEN, Sec_Fetch_Site="same-site"), "sec-fetch-site")
+        self.assertEqual(self.check(**own, X_Jev_Token=TOKEN, Origin="http://127.0.0.1:9999"), "origin")
+        self.assertEqual(self.check(**own, X_Jev_Token=TOKEN, Host="evil.example:8321"), "host")
+
+    def test_post_outside_the_api_is_checked_too(self):
+        self.assertEqual(self.check("POST", is_api=False), "token")
 
     def test_same_origin_browser_post_passes(self):
         self.assertIsNone(
@@ -78,6 +113,28 @@ class RequestTests(unittest.TestCase):
             ),
             "content-type",
         )
+
+    def test_only_the_json_media_type_is_accepted(self):
+        for content_type in (
+            "application/json",
+            "Application/JSON",
+            "application/json; charset=utf-8",
+            "application/json;charset=utf-8",
+            " application/json ; charset=utf-8",
+        ):
+            with self.subTest(content_type=content_type):
+                self.assertIsNone(self.check(X_Jev_Token=TOKEN, Content_Type=content_type))
+        for content_type in (
+            "",
+            "application/jsonp",
+            "application/json-patch+json",
+            "application/json, text/plain",
+            "application/json text/plain",
+            "text/plain; application/json",
+            "text/plain",
+        ):
+            with self.subTest(content_type=content_type):
+                self.assertEqual(self.check(X_Jev_Token=TOKEN, Content_Type=content_type), "content-type")
 
     def test_non_browser_client_with_token_passes(self):
         # curl sends neither Sec-Fetch-Site nor Origin; the token still gates it.

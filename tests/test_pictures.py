@@ -10,8 +10,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from helpers import FakeClient  # noqa: E402
+from helpers import FakeClient, call, make_app  # noqa: E402
 from jev import calibrate, claims, gate, images, workbench  # noqa: E402
+from jev.web.routes import ROUTES, workbench as workbench_routes  # noqa: E402
 
 Q = {
     "damaged": {"type": "noul", "instructions": "Is anything in `photo` damaged?"},
@@ -137,10 +138,9 @@ class PictureRowTests(unittest.TestCase):
 
 class RouteTests(unittest.TestCase):
     def test_routes(self):
-        import server
-
-        self.assertIs(server.ROUTES[("POST", "/api/workbench/pictures")], server.api_wb_pictures_save)
-        self.assertIn("torn-bag", server.api_wb_pictures_load({"names": ["torn-bag"]})["pictures"])
+        app = make_app(self)
+        self.assertIs(ROUTES[("POST", "/api/workbench/pictures")], workbench_routes.save_pictures)
+        self.assertIn("torn-bag", call(app, "/api/workbench/pictures/load", {"names": ["torn-bag"]})["pictures"])
 
 
 if __name__ == "__main__":

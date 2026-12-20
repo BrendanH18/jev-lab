@@ -16,6 +16,22 @@ test.afterAll(async () => {
   expect(calls).toBe(0);
 });
 
+// What a Copy button wrote. The app's Permissions-Policy denies it clipboard-read, so a page of the stub reads it.
+async function clipboardText(context) {
+  const reader = await context.newPage();
+  try {
+    await reader.goto(app.stubUrl);
+    return await reader.evaluate(() => navigator.clipboard.readText());
+  } finally {
+    await reader.close();
+  }
+}
+
+async function allowClipboard(context) {
+  await context.grantPermissions(["clipboard-write"], { origin: app.base });
+  await context.grantPermissions(["clipboard-read"], { origin: app.stubUrl });
+}
+
 function deferredRequests(page) {
   const modules = [];
   page.on("request", (request) => {
@@ -85,7 +101,7 @@ test("Commands and shortcuts navigate without loading offline tools until needed
 
 test("a fresh Toolbox link focuses the requested calculator and validates its inputs", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 850 });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: app.base });
+  await allowClipboard(context);
   const link = `${app.base}/workbench#toolbox/tb-sample-sizes/finite_batch_audit`;
   const withQuery = link.replace("#toolbox", "?source=fixture#toolbox");
   await page.goto(withQuery);
@@ -102,7 +118,7 @@ test("a fresh Toolbox link focuses the requested calculator and validates its in
   await expect(page.getByRole("row").filter({ hasText: "Rows to audit (finite batch)" })).toContainText("25");
   await expect(page).toHaveURL(withQuery);
   await page.getByRole("button", { name: "Copy link", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  await expect.poll(() => clipboardText(context)).toBe(link);
 
   await page.goto(`${app.base}/workbench?source=fixture#toolbox`);
   await expect(rows).toHaveCount(0);
@@ -118,7 +134,7 @@ test("a fresh Toolbox link focuses the requested calculator and validates its in
 });
 
 test("Page tools refresh on reopen and copy the displayed metrics", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: app.base });
+  await allowClipboard(context);
   await page.goto(`${app.base}/workbench`);
   const guide = page.locator("#workbench-guide");
   await guide.getByText(/Workbench guide · from questions/).click();
@@ -126,7 +142,7 @@ test("Page tools refresh on reopen and copy the displayed metrics", async ({ pag
   const copy = guide.getByRole("button", { name: "Copy metrics", exact: true });
   const metric = (value) =>
     guide.getByRole("row", { name: /Areas with unsaved work/ }).getByRole("cell", { name: value, exact: true });
-  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  const clipboard = () => clipboardText(context);
   await tools.click();
   await expect(metric("0")).toBeVisible();
   await page.getByRole("textbox", { name: "Request state" }).fill('{"review": "An unsaved edit"}');

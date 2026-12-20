@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from jev.client import JevResult, SpendGuard  # noqa: E402
+from jev.config import Settings  # noqa: E402
+from jev.web.app import App  # noqa: E402
+from jev.web.routes import ROUTES  # noqa: E402
 
 
 def fake_answers(questions, picks=None):
@@ -63,9 +66,25 @@ class FakeClient:
         )
 
 
-def stub_server_client(test, server):
-    """Answer the server's model calls with fake answers for one test, below the real JevClient. Returns the list that
-    collects each request as it would have been sent."""
+def make_app(test, client=None, environ=None, **options):
+    """An App for one test on a temporary folder: its own state, no key and never the project's .env. The Workbench
+    folder is separate: a test that saves there redirects WORKBENCH_DIR itself."""
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    settings = Settings(environ={"JEV_LAB_QUIET": "1", **(environ or {})}, env_file=Path(folder.name) / ".env")
+    return App(settings, client, **options)
+
+
+def call(app, path, body=None):
+    """What a route answers, without HTTP: a GET, or a POST when there is a body. Raises what its handler raises."""
+    return ROUTES[("GET" if body is None else "POST", path)](app, body or {})
+
+
+def stub_app(test):
+    """An App whose model calls get fake answers below the real JevClient, and the list that collects each request as
+    it would have been sent."""
+    app = make_app(test, environ={"TYPESAFE_API_KEY": "sk-test"})
+    app.client.guard = SpendGuard(budget_usd=100, rpm=1000)
     sent = []
 
     def post(payload):
@@ -76,13 +95,5 @@ def stub_server_client(test, server):
             "usage": {"input_tokens": 100},
         }
 
-    for attr, value in (
-        ("_post_system_one", post),
-        ("_memory_key", "sk-test"),
-        ("guard", SpendGuard(budget_usd=100, rpm=1000)),
-    ):
-        patcher = patch.object(server.client, attr, value)
-        patcher.start()
-        test.addCleanup(patcher.stop)
-    test.addCleanup(server.autopilot.reset)
-    return sent
+    app.client._post_system_one = post
+    return app, sent

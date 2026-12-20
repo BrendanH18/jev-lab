@@ -8,11 +8,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import server  # noqa: E402
-from helpers import FakeClient, fake_answers  # noqa: E402
+from helpers import FakeClient, call, fake_answers, make_app  # noqa: E402
 from jev import estimate, workbench  # noqa: E402
 from jev.client import JevClient, JevError, SpendGuard  # noqa: E402
 from jev.config import Settings  # noqa: E402
+from jev.web.app import BadRequest  # noqa: E402
 
 Q = {"urgent": {"type": "noul", "instructions": "Is `text` urgent?"}}
 
@@ -119,14 +119,13 @@ class BulkRetryTests(unittest.TestCase):
             before = client.guard.snapshot()
             boom = AssertionError("no network or budget reservation while estimating")
             with (
-                patch.object(server, "client", client),
-                patch.object(server, "check_model", side_effect=boom),
+                patch("jev.web.routes.workbench.check_model", side_effect=boom),
                 patch.object(client, "system_one", side_effect=boom),
                 patch.object(client.guard, "check", side_effect=boom),
                 patch.object(client.guard, "record", side_effect=boom),
                 patch("urllib.request.urlopen", side_effect=boom),
             ):
-                preview = server.api_wb_estimate(body)
+                preview = call(make_app(self, client), "/api/workbench/estimate", body)
             self.assertEqual(client.guard.snapshot(), before)
             self.assertEqual((preview["calls"], preview["rows"], preview["capped"]), (2, 2, 3))
             self.assertEqual(preview["models"], ["jev-1.14.0"])
@@ -158,19 +157,20 @@ class BulkRetryTests(unittest.TestCase):
     def test_api_validates_models_and_never_uses_sample_rows_for_a_selection(self):
         client = FakeClient()
         body = {"rows": ["one", "two"], "questions": Q, "indices": [1], "model": " jev-1.14.0 "}
-        with patch.object(server, "client", client), patch.object(server, "check_model") as validate:
-            report = server.api_wb_bulk(body)
-            validate.assert_called_once_with("jev-1.14.0")
+        app = make_app(self, client)
+        with patch("jev.web.routes.workbench.check_model") as validate:
+            report = call(app, "/api/workbench/bulk", body)
+            validate.assert_called_once_with(app, "jev-1.14.0")
             self.assertEqual(report["results"][0]["index"], 1)
             for model in (12, False, []):
-                with self.subTest(model=model), self.assertRaises(server.BadRequest):
-                    server.api_wb_bulk(dict(body, model=model))
-                with self.subTest(model=model), self.assertRaises(server.BadRequest):
-                    server.api_wb_estimate(dict(body, kind="bulk", model=model))
+                with self.subTest(model=model), self.assertRaises(BadRequest):
+                    call(app, "/api/workbench/bulk", dict(body, model=model))
+                with self.subTest(model=model), self.assertRaises(BadRequest):
+                    call(app, "/api/workbench/estimate", dict(body, kind="bulk", model=model))
         with patch.object(workbench, "load_sample_rows", side_effect=AssertionError("no sample fallback")):
-            for method in (server.api_wb_bulk, server.api_wb_estimate):
+            for path in ("/api/workbench/bulk", "/api/workbench/estimate"):
                 with self.assertRaises(workbench.WorkbenchError):
-                    method({"rows": [], "questions": Q, "indices": [], "kind": "bulk"})
+                    call(app, path, {"rows": [], "questions": Q, "indices": [], "kind": "bulk"})
 
 
 if __name__ == "__main__":

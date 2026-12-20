@@ -5,6 +5,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from helpers import call, make_app
 from jev import prelabel, workbench
 from jev.workbench import WorkbenchError
 
@@ -135,17 +136,15 @@ class PrelabelTests(unittest.TestCase):
         )
 
     def test_handlers_are_registered_and_pure(self):
-        import server
-
+        app = make_app(self)
         with (
             patch("jev.workbench.write_dataset", side_effect=AssertionError("must not save")),
-            patch.object(server.client, "system_one", side_effect=AssertionError("must not call")),
+            patch.object(app.client, "system_one", side_effect=AssertionError("must not call")),
         ):
-            prepare = server.ROUTES[("POST", "/api/workbench/prelabel")]
-            apply = server.ROUTES[("POST", "/api/workbench/prelabel/apply")]
             body = {"rows": ["a"], "questions": QUESTIONS}
-            self.assertEqual(prepare(body)["eligible"], 1)
-            out = apply(dict(body, items=[{"index": 0, "labels": {"team": "billing"}}]))
+            self.assertEqual(call(app, "/api/workbench/prelabel", body)["eligible"], 1)
+            labeled = dict(body, items=[{"index": 0, "labels": {"team": "billing"}}])
+            out = call(app, "/api/workbench/prelabel/apply", labeled)
             self.assertEqual(out["applied"], 1)
 
 

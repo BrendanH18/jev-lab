@@ -9,9 +9,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from helpers import fake_answers  # noqa: E402
+from helpers import call, fake_answers, make_app  # noqa: E402
 from jev import checks, cost, drift, holdout, policy, rules, workbench  # noqa: E402
 from jev.calibrate import CalibrationError  # noqa: E402
+from jev.web.routes import ROUTES, scoring  # noqa: E402
 
 Q = {
     "dept": {
@@ -218,12 +219,13 @@ class CheckTests(unittest.TestCase):
 
 class RouteTests(unittest.TestCase):
     def test_rules_route_and_policy_routes_take_rules(self):
-        import server
-
-        self.assertIs(server.ROUTES[("POST", "/api/workbench/rules")], server.api_wb_rules)
+        app = make_app(self)
+        self.assertIs(ROUTES[("POST", "/api/workbench/rules")], scoring.score_rules)
         rows = [row(0, dept="none", refund=0.9), row(1)]
-        self.assertEqual(server.api_wb_rules({"rules": RULE, "rows": rows, "questions": Q})["broken_rows"], [0])
-        rep = server.api_wb_policy({"rows": rows, "gates": {"dept": 0.0}, "rules": RULE})
+        self.assertEqual(
+            call(app, "/api/workbench/rules", {"rules": RULE, "rows": rows, "questions": Q})["broken_rows"], [0]
+        )
+        rep = call(app, "/api/workbench/policy", {"rows": rows, "gates": {"dept": 0.0}, "rules": RULE})
         self.assertEqual((rep["routed_automated"], rep["routed_held_by_rules"]), (1, 1))
 
 

@@ -151,7 +151,7 @@ test("invalid bounds and a colliding test name keep the authored Build draft ava
   await title.fill("Separate refund check");
   await save.click();
   await expect(page.getByText("Saved data/workbench/separate-refund-check.json", { exact: true })).toBeVisible();
-  const { items } = await (await page.request.get(itemsUrl)).json();
+  const { items } = await (await page.request.get(itemsUrl, { headers: { "X-Jev-Token": token } })).json();
   expect(items.find((item) => item.id === original.id)).toEqual(original);
   expect(items.find((item) => item.id === "separate-refund-check")).toMatchObject({
     state: "Separate refund request",

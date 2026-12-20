@@ -3,15 +3,14 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from helpers import FakeClient, fake_answers  # noqa: E402
-
-import server  # noqa: E402
-
+from helpers import FakeClient, call, fake_answers, make_app  # noqa: E402
 from jev import lint, reviews, workbench  # noqa: E402
+from jev.web.app import BadRequest  # noqa: E402
+from jev.web.pages import PAGES  # noqa: E402
+from jev.web.routes import ROUTES  # noqa: E402
 
 # A plain complaint: a real problem, unhappy, about us, no safety risk, no reply asked for.
 BASE = {"topic": "freshness", "severity": 1.6, "tone": 1.0, "safety": 0.02, "wants_reply": 0.1, "about_us": 0.97}
@@ -216,23 +215,23 @@ class ExampleTests(unittest.TestCase):
 class RouteTests(unittest.TestCase):
     def setUp(self):
         self.client = FakeClient(lambda state, qs: dict(BASE))
-        patcher = patch.object(server, "client", self.client)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.app = make_app(self, self.client)
 
     def test_setup_lists_examples_policy_and_teams(self):
-        out = server.api_reviews_setup({})
+        out = call(self.app, "/api/reviews/setup")
         self.assertEqual(out["policy"], reviews.DEFAULT_POLICY)
         self.assertEqual(out["examples"], reviews.EXAMPLES)
         self.assertEqual(out["teams"], reviews.TEAMS)
-        self.assertIn(("GET", "/api/reviews/setup"), server.ROUTES)
-        self.assertEqual(server.PAGES["/reviews"], "reviews.html")
+        self.assertIn(("GET", "/api/reviews/setup"), ROUTES)
+        self.assertEqual(PAGES["/reviews"], "reviews.html")
 
     def test_check_and_decide(self):
-        out = server.api_reviews_check({"review": REVIEW})
+        out = call(self.app, "/api/reviews/check", {"review": REVIEW})
         self.assertEqual(out["triage"]["action"], "reply")
-        again = server.api_reviews_decide(
-            {"answers": out["answers"], "review": out["review"], "policy": {"p2_at": 2.5}}
+        again = call(
+            self.app,
+            "/api/reviews/decide",
+            {"answers": out["answers"], "review": out["review"], "policy": {"p2_at": 2.5}},
         )
         self.assertEqual(again["triage"]["action"], "log")
         self.assertIn("compute_ms", again)
@@ -257,10 +256,10 @@ class RouteTests(unittest.TestCase):
         ]
         for review in bad:
             with self.subTest(review=review):
-                with self.assertRaises(server.BadRequest):
-                    server.api_reviews_check({"review": review})
-        with self.assertRaises(server.BadRequest):
-            server.api_reviews_check({"review": REVIEW, "policy": [1, 2]})
+                with self.assertRaises(BadRequest):
+                    call(self.app, "/api/reviews/check", {"review": review})
+        with self.assertRaises(BadRequest):
+            call(self.app, "/api/reviews/check", {"review": REVIEW, "policy": [1, 2]})
         self.assertEqual(self.client.calls, [])
 
     def test_decide_rejects_bad_answers(self):
@@ -284,12 +283,12 @@ class RouteTests(unittest.TestCase):
         ]
         for bad in bad_answers:
             with self.subTest(answers=bad):
-                with self.assertRaises(server.BadRequest):
-                    server.api_reviews_decide({"answers": bad, "review": REVIEW})
-        with self.assertRaises(server.BadRequest):
-            server.api_reviews_decide({"answers": good, "review": dict(REVIEW, stars=9)})
-        with self.assertRaises(server.BadRequest):
-            server.api_reviews_decide({"answers": good, "review": REVIEW, "policy": "strict"})
+                with self.assertRaises(BadRequest):
+                    call(self.app, "/api/reviews/decide", {"answers": bad, "review": REVIEW})
+        with self.assertRaises(BadRequest):
+            call(self.app, "/api/reviews/decide", {"answers": good, "review": dict(REVIEW, stars=9)})
+        with self.assertRaises(BadRequest):
+            call(self.app, "/api/reviews/decide", {"answers": good, "review": REVIEW, "policy": "strict"})
         self.assertEqual(self.client.calls, [])
 
 

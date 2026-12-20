@@ -15,8 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import server  # noqa: E402
-from helpers import stub_server_client  # noqa: E402
+from helpers import call, stub_app  # noqa: E402
 from jev import images, reviews, workbench  # noqa: E402
 from jev.scenarios import INBOX  # noqa: E402
 
@@ -36,7 +35,7 @@ def workbench_input(trace, uploads=()):
 
 class OpenInWorkbenchTests(unittest.TestCase):
     def setUp(self):
-        self.sent = stub_server_client(self, server)
+        self.app, self.sent = stub_app(self)
 
     def assertRunsInWorkbench(self, trace, uploads=()):
         state, questions, specs = workbench_input(trace, uploads)
@@ -53,42 +52,48 @@ class OpenInWorkbenchTests(unittest.TestCase):
 
     def test_playground_shield_dispatch_find_play_and_reviews(self):
         def play():
-            game = server.api_play_new({"seed": 1})
-            server.api_play_ask({"id": game["id"], "text": "Is it alive?"})
-            return server.api_play_giveup({"id": game["id"]})["traces"][-1]  # traces are released at reveal
+            game = call(self.app, "/api/play/new", {"seed": 1})
+            call(self.app, "/api/play/ask", {"id": game["id"], "text": "Is it alive?"})
+            return call(self.app, "/api/play/giveup", {"id": game["id"]})["traces"][-1]  # traces are released at reveal
 
         demos = {
-            "counter": lambda: server.api_counter_turn(
-                {"transcript": [{"speaker": "customer", "text": "When will it ship?"}]}
+            "counter": lambda: call(
+                self.app, "/api/counter/turn", {"transcript": [{"speaker": "customer", "text": "When will it ship?"}]}
             )["trace"],
-            "playground": lambda: server.api_hello({"text": "My order A-1041 arrived damaged. Refund please."})[
+            "playground": lambda: call(
+                self.app, "/api/hello", {"text": "My order A-1041 arrived damaged. Refund please."}
+            )["trace"],
+            "shield": lambda: call(self.app, "/api/shield", {"message": dict(INBOX[0])})["trace"],
+            "dispatch": lambda: call(self.app, "/api/dispatch", {"text": "Pay PackRight's open invoice"})["trace"],
+            "find": lambda: call(self.app, "/api/find", {"queries": ["When do we roast?", "Who handles refunds?"]})[
                 "trace"
             ],
-            "shield": lambda: server.api_shield({"message": dict(INBOX[0])})["trace"],
-            "dispatch": lambda: server.api_dispatch({"text": "Pay PackRight's open invoice"})["trace"],
-            "find": lambda: server.api_find({"queries": ["When do we roast?", "Who handles refunds?"]})["trace"],
             "play": play,
-            "reviews": lambda: server.api_reviews_check({"review": reviews.EXAMPLES[0]})["trace"],
+            "reviews": lambda: call(self.app, "/api/reviews/check", {"review": reviews.EXAMPLES[0]})["trace"],
         }
-        for name, call in demos.items():
+        for name, ask in demos.items():
             with self.subTest(demo=name):
-                self.assertRunsInWorkbench(call())
+                self.assertRunsInWorkbench(ask())
 
     def test_autopilot_with_its_sample_photo(self):
         message = next(m for m in INBOX if m.get("attachments"))
-        record = server.api_autopilot_process({"id": message["id"]})["record"]
+        record = call(self.app, "/api/autopilot/process", {"id": message["id"]})["record"]
         assets = self.assertRunsInWorkbench(record["trace"])
         self.assertEqual([a["sample"] for a in assets.values()], [message["attachments"][0]["sample"]])
         self.assertTrue(any(qid.startswith("shield.") for qid in record["trace"]["request"]["questions"]))
 
     def test_claims_with_a_sample_and_with_an_upload(self):
-        order = next(iter(server.dispatch_world.state["orders"]))
-        sample = server.api_claims_check({"order": order, "note": "The bag tore.", "image": {"sample": "torn-bag"}})
+        order = next(iter(self.app.world.state["orders"]))
+        sample = call(
+            self.app, "/api/claims/check", {"order": order, "note": "The bag tore.", "image": {"sample": "torn-bag"}}
+        )
         self.assertRunsInWorkbench(sample["trace"])
 
         upload = base64.b64encode(images.sample_bytes("crushed-box")).decode("ascii")
-        result = server.api_claims_check(
-            {"order": order, "note": "The box was crushed.", "image": {"data_base64": upload}}
+        result = call(
+            self.app,
+            "/api/claims/check",
+            {"order": order, "note": "The box was crushed.", "image": {"data_base64": upload}},
         )
         trace = result["trace"]
         ((ref, shown),) = trace["request"]["assets"].items()

@@ -10,15 +10,21 @@ import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-import server
-from helpers import FakeClient, fake_answers
-from jev.autopilot import Autopilot
+from helpers import FakeClient, call, fake_answers, make_app
+from jev import checks, claims, envfile, find, images, shield, workbench
+from jev.approvals import ApprovalError
 from jev.client import JevClient, JevError
 from jev.config import Settings
+from jev.play import Games
+from jev.scenarios import COMMANDS, INBOX
+from jev.shield import ShieldError
+from jev.web.app import STATIC, App, BadRequest
+from jev.web.http import Handler, Server
+from jev.web.pages import CSP, PAGES, asset_version, render_page
+from jev.web.routes import ROUTES
 
 SHIPPING_PICKS = {
     "shield.claimed_identity": "customer_or_person",
@@ -29,11 +35,43 @@ SHIPPING_PICKS = {
 
 
 class HttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        root = Path(temp.name)
+        for patcher in (
+            patch("jev.config.WORKBENCH_DIR", root / "workbench"),
+            patch("jev.workbench.WORKBENCH_DIR", root / "workbench"),
+        ):
+            patcher.start()
+            cls.addClassCleanup(patcher.stop)
+        settings = Settings(environ={"JEV_LAB_QUIET": "1"}, env_file=root / ".env")
+        cls.httpd = Server(App(settings), 0)  # each test puts its own App in place of this one
+        cls.addClassCleanup(cls.httpd.server_close)
+        cls.port = cls.httpd.server_port
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.addClassCleanup(cls.thread.join, 5)
+        cls.addClassCleanup(cls.httpd.shutdown)
+
+    def setUp(self):
+        self.use()
+
+    def serve(self, app):
+        """Answer the rest of this test's requests from `app`."""
+        self.app = self.httpd.app = app
+        return app
+
+    def use(self, client=None, **options):
+        return self.serve(make_app(self, client, **options))
+
     def test_saved_replacement_key_stays_active_over_environment_key(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / ".gitignore").write_text(".env\n")
-            settings = Settings(environ={"TYPESAFE_API_KEY": "synthetic-old-key"}, env_file=root / ".env")
+            environ = {"TYPESAFE_API_KEY": "synthetic-old-key", "JEV_LAB_QUIET": "1"}
+            settings = Settings(environ=environ, env_file=root / ".env")
             client = JevClient(settings)
             validated = []
 
@@ -41,12 +79,8 @@ class HttpTests(unittest.TestCase):
                 validated.append(client.api_key)
                 return {"models": []}
 
-            with (
-                patch.object(server, "PROJECT_ROOT", root),
-                patch.object(server, "settings", settings),
-                patch.object(server, "client", client),
-                patch.object(client, "models", side_effect=models),
-            ):
+            self.serve(App(settings, client))
+            with patch.object(client, "models", side_effect=models):
                 status, _, body = self.request(
                     "POST", "/api/key", json.dumps({"key": "synthetic-new-key", "save": True}), self.post_headers()
                 )
@@ -59,42 +93,42 @@ class HttpTests(unittest.TestCase):
                 self.request("POST", "/api/key/forget", "{}", self.post_headers())
                 self.assertFalse(client.configured)
 
-    @classmethod
-    def setUpClass(cls):
-        temp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(temp.cleanup)
-        root = Path(temp.name)
-        settings = Settings(environ={}, env_file=root / ".env")
-        for patcher in (
-            patch.multiple(server, PROJECT_ROOT=root, settings=settings, client=JevClient(settings)),
-            patch("jev.config.WORKBENCH_DIR", root / "workbench"),
-            patch("jev.workbench.WORKBENCH_DIR", root / "workbench"),
-        ):
-            patcher.start()
-            cls.addClassCleanup(patcher.stop)
+    def test_a_key_that_fails_validation_leaves_the_previous_key_active(self):
+        app = self.serve(make_app(self, environ={"TYPESAFE_API_KEY": "synthetic-old-key"}))
+        for error, expected in ((JevError("rejected", status=401), 401), (RuntimeError("synthetic-new-key"), 500)):
+            with (
+                self.subTest(error=error),
+                patch.object(app.client, "models", side_effect=error),
+                patch("traceback.print_exception"),
+            ):
+                status, _, body = self.request(
+                    "POST", "/api/key", json.dumps({"key": "synthetic-new-key", "save": True}), self.post_headers()
+                )
+                self.assertEqual(status, expected, body)
+                self.assertNotIn(b"synthetic-new-key", body)
+                self.assertEqual(app.client.api_key, "synthetic-old-key")
+                self.assertFalse(app.settings.env_file.exists())
 
-        class QuietHandler(server.Handler):
-            def log_message(self, *_args):
-                pass
-
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
-        cls.addClassCleanup(cls.httpd.server_close)
-        cls.port = cls.httpd.server_address[1]
-        QuietHandler.port = cls.port
-        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
-        cls.thread.start()
-        cls.addClassCleanup(cls.thread.join, 5)
-        cls.addClassCleanup(cls.httpd.shutdown)
+    def test_a_key_no_header_can_carry_is_rejected_before_it_is_used(self):
+        with patch.object(self.app.client, "models", side_effect=AssertionError("Unexpected call")):
+            for key in ("", "  ", None, 5, ["sk"], "sk-\u2026", "sk-a\nX-Injected: yes", "sk-\x00"):
+                with self.subTest(key=key):
+                    status, _, body = self.request("POST", "/api/key", json.dumps({"key": key}), self.post_headers())
+                    self.assertEqual(status, 400, body)
+                    self.assertFalse(self.app.client.configured)
 
     def request(self, method, path, body=None, headers=None):
+        """Send one request. With no `headers`, an /api/ request carries the session token, as every page's do."""
+        if headers is None:
+            headers = {"X-Jev-Token": self.app.token} if path.startswith("/api/") else {}
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         self.addCleanup(conn.close)
-        conn.request(method, path, body=body, headers=headers or {})
+        conn.request(method, path, body=body, headers=headers)
         response = conn.getresponse()
         return response.status, dict(response.getheaders()), response.read()
 
     def post_headers(self, **extra):
-        return {"X-Jev-Token": server.SESSION_TOKEN, "Content-Type": "application/json", **extra}
+        return {"X-Jev-Token": self.app.token, "Content-Type": "application/json", **extra}
 
     def autopilot_request(self, action, payload=None):
         path = f"/api/autopilot/{action}"
@@ -118,10 +152,9 @@ class HttpTests(unittest.TestCase):
             return SHIPPING_PICKS
 
         client = FakeClient(picker)
-        pilot = Autopilot(client)
-        initial = pilot.snapshot()
+        initial = self.use(client).autopilot.snapshot()
         payload = {"id": "priya-shipping"}
-        with patch.object(server, "autopilot", pilot), ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=2) as pool:
             old = pool.submit(self.autopilot_request, "process", payload)
             try:
                 self.assertTrue(old_entered.wait(5))
@@ -167,9 +200,8 @@ class HttpTests(unittest.TestCase):
 
         client = FakeClient(picker)
         payload = {"id": "priya-shipping"}
-        pilot = Autopilot(client)
-        initial = pilot.snapshot()
-        with patch.object(server, "autopilot", pilot), ThreadPoolExecutor(max_workers=1) as pool:
+        initial = self.use(client).autopilot.snapshot()
+        with ThreadPoolExecutor(max_workers=1) as pool:
             first = pool.submit(self.autopilot_request, "process", payload)
             try:
                 self.assertTrue(entered.wait(5))
@@ -198,18 +230,16 @@ class HttpTests(unittest.TestCase):
             return SHIPPING_PICKS
 
         client = FakeClient(picker)
-        pilot = Autopilot(client)
-        initial = pilot.snapshot()
+        initial = self.use(client).autopilot.snapshot()
         payload = {"id": "priya-shipping"}
-        with patch.object(server, "autopilot", pilot):
-            self.assertEqual(
-                self.autopilot_request("process", payload), (502, {"error": "Model unavailable", "jev_status": 503})
-            )
-            self.assertEqual(self.autopilot_request("state"), (200, initial))
-            status, result = self.autopilot_request("process", payload)
-            self.assertEqual(status, 200, result)
-            self.assertEqual(result["record"]["id"], "priya-shipping")
-            self.assertEqual(len(client.calls), 2)
+        self.assertEqual(
+            self.autopilot_request("process", payload), (502, {"error": "Model unavailable", "jev_status": 503})
+        )
+        self.assertEqual(self.autopilot_request("state"), (200, initial))
+        status, result = self.autopilot_request("process", payload)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["record"]["id"], "priya-shipping")
+        self.assertEqual(len(client.calls), 2)
 
     def test_autopilot_can_retry_invalid_result_metadata_without_repeating_world_actions(self):
         client = FakeClient(lambda _state, _questions: SHIPPING_PICKS)
@@ -221,12 +251,11 @@ class HttpTests(unittest.TestCase):
                 result.usage["output_tokens"] = "not a number"
             return result
 
-        pilot = Autopilot(client)
-        initial = pilot.snapshot()
+        initial = self.use(client).autopilot.snapshot()
         payload = {"id": "priya-shipping"}
         with (
-            patch.object(server, "autopilot", pilot),
             patch.object(client, "system_one", side_effect=one_with_bad_metadata),
+            patch("traceback.print_exception"),
         ):
             status, error = self.autopilot_request("process", payload)
             self.assertEqual(status, 500, error)
@@ -241,22 +270,21 @@ class HttpTests(unittest.TestCase):
 
     def test_autopilot_resolves_custom_record_with_numeric_id(self):
         client = FakeClient(lambda _state, _questions: SHIPPING_PICKS)
-        pilot = Autopilot(client)
-        message = dict(server.INBOX[3], id=5)
-        with patch.object(server, "autopilot", pilot):
-            for bad_id in (5.5, True, [5]):
-                with self.subTest(bad_id=bad_id):
-                    status, error = self.autopilot_request("process", {"message": dict(message, id=bad_id)})
-                    self.assertEqual(status, 400, error)
-            self.assertEqual(client.calls, [])
-            status, result = self.autopilot_request("process", {"message": message})
-            self.assertEqual(status, 200, result)
-            self.assertEqual(result["record"]["id"], 5)
-            status, error = self.autopilot_request("resolve", {"id": 5.0, "approve": False})
-            self.assertEqual(status, 400, error)
-            status, resolved = self.autopilot_request("resolve", {"id": 5, "approve": False})
-            self.assertEqual(status, 200, resolved)
-            self.assertEqual(resolved["record"]["integrated"]["lane"], "handled")
+        self.use(client)
+        message = dict(INBOX[3], id=5)
+        for bad_id in (5.5, True, [5]):
+            with self.subTest(bad_id=bad_id):
+                status, error = self.autopilot_request("process", {"message": dict(message, id=bad_id)})
+                self.assertEqual(status, 400, error)
+        self.assertEqual(client.calls, [])
+        status, result = self.autopilot_request("process", {"message": message})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["record"]["id"], 5)
+        status, error = self.autopilot_request("resolve", {"id": 5.0, "approve": False})
+        self.assertEqual(status, 400, error)
+        status, resolved = self.autopilot_request("resolve", {"id": 5, "approve": False})
+        self.assertEqual(status, 200, resolved)
+        self.assertEqual(resolved["record"]["integrated"]["lane"], "handled")
 
     def test_autopilot_keeps_custom_emails_without_ids_distinct(self):
         client = FakeClient(lambda _state, _questions: SHIPPING_PICKS)
@@ -265,75 +293,74 @@ class HttpTests(unittest.TestCase):
             "subject": "Shipping question",
             "body": "Do you ship to Canada?",
         }
-        with patch.object(server, "autopilot", Autopilot(client)):
-            messages = [message, message, {**message, "id": "msg-4"}, message]
-            expected_ids = ["msg-1", "msg-2", "msg-4", "msg-5"]
-            for i, (item, expected_id) in enumerate(zip(messages, expected_ids), 1):
-                status, result = self.autopilot_request("process", {"message": item})
-                self.assertEqual(status, 200, result)
-                self.assertEqual(result["record"]["id"], expected_id)
-                for world in result["worlds"].values():
-                    self.assertEqual(len(world["outbox"]), i)
-            status, state = self.autopilot_request("state")
-            self.assertEqual(status, 200, state)
-            self.assertEqual([record["id"] for record in state["records"]], expected_ids)
-            self.assertEqual(len(client.calls), len(messages))
+        self.use(client)
+        messages = [message, message, {**message, "id": "msg-4"}, message]
+        expected_ids = ["msg-1", "msg-2", "msg-4", "msg-5"]
+        for i, (item, expected_id) in enumerate(zip(messages, expected_ids), 1):
+            status, result = self.autopilot_request("process", {"message": item})
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["record"]["id"], expected_id)
+            for world in result["worlds"].values():
+                self.assertEqual(len(world["outbox"]), i)
+        status, state = self.autopilot_request("state")
+        self.assertEqual(status, 200, state)
+        self.assertEqual([record["id"] for record in state["records"]], expected_ids)
+        self.assertEqual(len(client.calls), len(messages))
 
     def test_find_accepts_a_single_text_query_and_rejects_malformed_inputs_without_calls(self):
         client = FakeClient()
-        with patch.object(server, "client", client):
-            for payload in (
-                {"text": None, "queries": "Hours?"},
-                {"text": ["Hours: 8–5"], "queries": "Hours?"},
-                {"queries": 42},
-                {"queries": {"Hours?": True}},
-                {"queries": ["Hours?", None]},
-            ):
-                with self.subTest(payload=payload):
-                    status, _, raw = self.request("POST", "/api/find", json.dumps(payload), self.post_headers())
-                    self.assertEqual(status, 400, raw)
-            self.assertEqual(client.calls, [])
-            status, _, raw = self.request("POST", "/api/find", '{"queries":"Hours?"}', self.post_headers())
-            self.assertEqual(status, 200, raw)
-            self.assertEqual(json.loads(raw)["results"][0]["query"], "Hours?")
-            self.assertEqual(len(client.calls), 1)
-            self.assertEqual(
-                client.calls[0][0]["document"],
-                server.find.tagged_document(server.find.split_lines(server.find.load_sample())),
-            )
+        self.use(client)
+        for payload in (
+            {"text": None, "queries": "Hours?"},
+            {"text": ["Hours: 8–5"], "queries": "Hours?"},
+            {"queries": 42},
+            {"queries": {"Hours?": True}},
+            {"queries": ["Hours?", None]},
+        ):
+            with self.subTest(payload=payload):
+                status, _, raw = self.request("POST", "/api/find", json.dumps(payload), self.post_headers())
+                self.assertEqual(status, 400, raw)
+        self.assertEqual(client.calls, [])
+        status, _, raw = self.request("POST", "/api/find", '{"queries":"Hours?"}', self.post_headers())
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(raw)["results"][0]["query"], "Hours?")
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(
+            client.calls[0][0]["document"],
+            find.tagged_document(find.split_lines(find.load_sample())),
+        )
 
     def test_find_rejects_an_explicitly_blank_document_without_model_calls(self):
         client = FakeClient()
-        with patch.object(server, "client", client):
-            for text in ("", " \t\r\n\u0085\u2028\u2003\x1f"):
-                with self.subTest(text=text):
-                    payload = {"text": text, "queries": ["Hours?"]}
-                    status, _, raw = self.request("POST", "/api/find", json.dumps(payload), self.post_headers())
-                    self.assertEqual(status, 400)
-                    self.assertEqual(json.loads(raw)["error"], "Need a document and at least one query.")
-            self.assertEqual(len(client.calls), 0)
+        self.use(client)
+        for text in ("", " \t\r\n\u0085\u2028\u2003\x1f"):
+            with self.subTest(text=text):
+                payload = {"text": text, "queries": ["Hours?"]}
+                status, _, raw = self.request("POST", "/api/find", json.dumps(payload), self.post_headers())
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(raw)["error"], "Need a document and at least one query.")
+        self.assertEqual(len(client.calls), 0)
 
     def test_play_rejects_composite_seeds_and_nontext_turns_without_spending(self):
         client = FakeClient()
-        games = server.Games(client, words=[{"word": "owl", "category": "animal"}])
-        with patch.object(server, "games", games):
-            for seed in ([], True, False, float("inf"), float("nan")):
-                status, _, raw = self.request("POST", "/api/play/new", json.dumps({"seed": seed}), self.post_headers())
+        games = self.use(client).games = Games(client, words=[{"word": "owl", "category": "animal"}])
+        for seed in ([], True, False, float("inf"), float("nan")):
+            status, _, raw = self.request("POST", "/api/play/new", json.dumps({"seed": seed}), self.post_headers())
+            self.assertEqual(status, 400, raw)
+        game_id = games.new()["id"]
+        for text in (None, 123, {}, []):
+            with self.subTest(text=text):
+                status, _, raw = self.request(
+                    "POST", "/api/play/ask", json.dumps({"id": game_id, "text": text}), self.post_headers()
+                )
                 self.assertEqual(status, 400, raw)
-            game_id = games.new()["id"]
-            for text in (None, 123, {}, []):
-                with self.subTest(text=text):
-                    status, _, raw = self.request(
-                        "POST", "/api/play/ask", json.dumps({"id": game_id, "text": text}), self.post_headers()
-                    )
-                    self.assertEqual(status, 400, raw)
-            self.assertEqual(games.get(game_id)["turns"], [])
-            self.assertEqual(client.calls, [])
+        self.assertEqual(games.get(game_id)["turns"], [])
+        self.assertEqual(client.calls, [])
 
     def test_play_reports_eviction_without_spending_or_revealing_the_secret(self):
         client = FakeClient()
-        games = server.Games(client, words=[{"word": "owl", "category": "animal"}])
-        with patch.object(server, "games", games), patch("jev.play.MAX_GAMES", 1):
+        games = self.use(client).games = Games(client, words=[{"word": "owl", "category": "animal"}])
+        with patch("jev.play.MAX_GAMES", 1):
             old = games.new()
             status, _, raw = self.request("POST", "/api/play/new", "{}", self.post_headers())
             self.assertEqual(status, 200, raw)
@@ -350,12 +377,12 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(client.calls, [])
 
     def test_pages_receive_session_token_and_security_headers(self):
-        for path in server.PAGES:
+        for path in PAGES:
             with self.subTest(path=path):
                 status, headers, body = self.request("GET", path, headers={"If-None-Match": "*"})
                 self.assertEqual(status, 200)
                 self.assertIn('name="jev-csrf"', body.decode())
-                self.assertIn(server.SESSION_TOKEN, body.decode())
+                self.assertIn(self.app.token, body.decode())
                 self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
                 self.assertEqual(headers["Cache-Control"], "no-store")
                 self.assertNotIn("ETag", headers)
@@ -374,7 +401,7 @@ class HttpTests(unittest.TestCase):
             return status, json.loads(raw)
 
         with (
-            patch.object(server.client, "system_one", side_effect=AssertionError("No model call")),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("No model call")),
             patch("jev.workbench.write_dataset", side_effect=AssertionError("No dataset write")),
         ):
             status, prepared = post("/api/workbench/dataset-edits/prepare", data)
@@ -402,7 +429,7 @@ class HttpTests(unittest.TestCase):
             {"text": "other"},
         ]
         with (
-            patch.object(server.client, "system_one", side_effect=AssertionError("No model call")),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("No model call")),
             patch("jev.workbench.write_dataset", side_effect=AssertionError("No dataset write")),
         ):
             status, _, body = self.request(
@@ -428,7 +455,7 @@ class HttpTests(unittest.TestCase):
             {"channel": "chat", "_expect": {"urgent": "invalid label"}},
         ]
         with (
-            patch.object(server.client, "system_one", side_effect=AssertionError("No model call")),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("No model call")),
             patch("jev.workbench.write_dataset", side_effect=AssertionError("No dataset write")),
         ):
             status, _, body = self.request(
@@ -469,11 +496,11 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(re.findall(r'<a href="([^"]+)" aria-current="page"', page), [path])
                 self.assertEqual("<span>Demos / </span>%s</button>" % label in page, label is not None)
                 inline = re.search(r'<script type="application/json" id="jev-status">(.*?)</script>', page)[1]
-                self.assertEqual(json.loads(inline), server.api_status({}))
+                self.assertEqual(json.loads(inline), call(self.app, "/api/status"))
 
     def test_inline_status_cannot_close_its_script_element(self):
-        with patch.object(server, "api_status", return_value={"model": "</script><b>x"}):
-            page = server.render_page("/").decode()
+        with patch.object(self.app, "status", return_value={"model": "</script><b>x"}):
+            page = render_page(self.app, "/").decode()
         self.assertNotIn("</script><b>x", page)
         self.assertIn(r"\u003c/script>\u003cb>x", page)
 
@@ -485,50 +512,45 @@ class HttpTests(unittest.TestCase):
             (static / "secret.txt").write_text("not versioned")
             script = static / "js" / "a.js"
             script.write_text("1;")
-            with patch.object(server, "STATIC", static):
-                version = server.asset_version()
-                status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
-                self.assertEqual((status, body), (200, b"1;"))
-                self.assertEqual(headers["Cache-Control"], "private, max-age=31536000, immutable")
-                self.assertEqual(self.request("GET", "/v/%s/secret.txt" % version)[0], 404)
-                self.assertEqual(self.request("GET", "/v/%s/js/../../server.py" % version)[0], 404)
+            self.use(static=static)
+            version = asset_version(static)
+            status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
+            self.assertEqual((status, body), (200, b"1;"))
+            self.assertEqual(headers["Cache-Control"], "private, max-age=31536000, immutable")
+            self.assertEqual(self.request("GET", "/v/%s/secret.txt" % version)[0], 404)
+            self.assertEqual(self.request("GET", "/v/%s/js/../../server.py" % version)[0], 404)
 
-                script.write_text("changed;")
-                self.assertNotEqual(server.asset_version(), version)
-                status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
-                self.assertEqual((status, body), (200, b"changed;"))
-                self.assertEqual(headers["Cache-Control"], "no-cache", "an old page must not keep the new file")
+            script.write_text("changed;")
+            self.assertNotEqual(asset_version(static), version)
+            status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
+            self.assertEqual((status, body), (200, b"changed;"))
+            self.assertEqual(headers["Cache-Control"], "no-cache", "an old page must not keep the new file")
 
     def test_status_reuses_git_checks_until_gitignore_changes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             ignore = root / ".gitignore"
             ignore.write_text("")
-            with (
-                patch.object(server, "PROJECT_ROOT", root),
-                patch.object(server, "_git_checked", None),
-                patch.object(server.envfile, "preflight", wraps=server.envfile.preflight) as preflight,
-            ):
-                self.assertFalse(server.env_status()["can_save"])
-                self.assertFalse(server.env_status()["can_save"])
+            app = App(Settings(environ={}, env_file=root / ".env"))
+            with patch("jev.envfile.preflight", wraps=envfile.preflight) as preflight:
+                self.assertFalse(app.env_status()["can_save"])
+                self.assertFalse(app.env_status()["can_save"])
                 self.assertEqual(preflight.call_count, 1)
                 ignore.write_text(".env\n")
                 os.utime(ignore, (1, 1))
-                self.assertTrue(server.env_status()["can_save"])
+                self.assertTrue(app.env_status()["can_save"])
                 self.assertEqual(preflight.call_count, 2)
 
     def test_responses_are_sent_without_waiting_for_an_acknowledgement(self):
-        self.assertTrue(server.Handler.disable_nagle_algorithm)
+        self.assertTrue(Handler.disable_nagle_algorithm)
 
     def test_static_assets_revalidate_on_a_persistent_http11_connection(self):
         with tempfile.TemporaryDirectory() as folder:
             static = Path(folder)
             asset = static / "asset.css"
             asset.write_bytes(b"body { color: red; }")
-            with (
-                patch.object(server, "STATIC", static),
-                closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)) as conn,
-            ):
+            self.use(static=static)
+            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)) as conn:
                 conn.request("GET", "/asset.css")
                 response = conn.getresponse()
                 self.assertEqual((response.status, response.version), (200, 11))
@@ -546,7 +568,7 @@ class HttpTests(unittest.TestCase):
                         self.assertIsNone(response.getheader("Content-Length"))
                         self.assertEqual(response.getheader("Cache-Control"), "no-cache")
                         self.assertEqual(response.getheader("ETag"), tag)
-                        self.assertEqual(response.getheader("Content-Security-Policy"), server.CSP)
+                        self.assertEqual(response.getheader("Content-Security-Policy"), CSP)
 
                 asset.write_bytes(b"body { color: blue; }")
                 conn.request("GET", "/asset.css", headers={"If-None-Match": tag})
@@ -558,7 +580,8 @@ class HttpTests(unittest.TestCase):
     def test_direct_html_and_api_responses_do_not_revalidate(self):
         for path, expected_status in (("/workbench.html", 200), ("/api/status", 200), ("/api/absent", 404)):
             with self.subTest(path=path):
-                status, headers, body = self.request("GET", path, headers={"If-None-Match": "*"})
+                conditional = {"If-None-Match": "*", "X-Jev-Token": self.app.token}
+                status, headers, body = self.request("GET", path, headers=conditional)
                 self.assertEqual(status, expected_status)
                 self.assertTrue(body)
                 self.assertEqual(headers["Cache-Control"], "no-store")
@@ -566,7 +589,7 @@ class HttpTests(unittest.TestCase):
 
     def test_workbench_modules_are_served_as_javascript(self):
         # The Workbench page loads workbench.js, which imports its panels from static/js/workbench-*.js.
-        modules = sorted(path.name for path in (server.STATIC / "js").glob("workbench*.js"))
+        modules = sorted(path.name for path in (STATIC / "js").glob("workbench*.js"))
         self.assertIn("workbench-state.js", modules)
         for name in modules:
             with self.subTest(module=name):
@@ -592,10 +615,8 @@ class HttpTests(unittest.TestCase):
             for newline in ("\r\n", "\r", "\n"):
                 with self.subTest(newline=newline):
                     content_type = "text/css" + newline + "X-Injected: yes" + newline * 2 + "injected body"
-                    with (
-                        patch.object(server, "STATIC", static),
-                        patch.object(server.mimetypes, "guess_type", return_value=(content_type, None)),
-                    ):
+                    self.use(static=static)
+                    with patch("mimetypes.guess_type", return_value=(content_type, None)):
                         status, headers, body = self.request("GET", "/asset.css")
                     self.assertEqual(status, 200)
                     self.assertNotIn("X-Injected", headers)
@@ -634,7 +655,7 @@ class HttpTests(unittest.TestCase):
         status, headers, body = self.request(
             "POST",
             "/api/workbench/export",
-            headers=self.post_headers(**{"Content-Length": str(server.MAX_BODY_BYTES + 1)}),
+            headers=self.post_headers(**{"Content-Length": str(self.app.max_body_bytes + 1)}),
         )
         self.assertEqual(status, 400)
         self.assertEqual(headers["Connection"], "close")
@@ -678,13 +699,10 @@ class HttpTests(unittest.TestCase):
         for error_type in (KeyError, ValueError, TypeError):
             with self.subTest(error_type=error_type.__name__):
 
-                def fail(_body):
+                def fail(_app, _body):
                     raise error_type("x")
 
-                with (
-                    patch.dict(server.ROUTES, {route_key: fail}),
-                    patch.object(server.traceback, "print_exc"),
-                ):
+                with patch.dict(ROUTES, {route_key: fail}), patch("traceback.print_exception"):
                     status, _, response = self.request("POST", route_key[1], "{}", self.post_headers())
                 self.assertEqual(status, 500)
                 self.assertTrue(
@@ -711,7 +729,7 @@ class HttpTests(unittest.TestCase):
         for messages in (True, False, 0, ""):
             with (
                 self.subTest(messages=messages),
-                patch.object(server.client, "system_one", side_effect=AssertionError) as system_one,
+                patch.object(self.app.client, "system_one", side_effect=AssertionError) as system_one,
             ):
                 status, _, response = self.request(
                     "POST", "/api/shield/batch", json.dumps({"messages": messages}), self.post_headers()
@@ -726,7 +744,7 @@ class HttpTests(unittest.TestCase):
                 "questions": {"urgent": {"type": "noul", "instructions": "Is the ticket urgent?"}},
             }
         )
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request("POST", "/api/workbench/export", payload, self.post_headers())
         self.assertEqual(status, 200)
         self.assertEqual(set(json.loads(body)), {"python", "javascript", "curl"})
@@ -736,10 +754,10 @@ class HttpTests(unittest.TestCase):
             {
                 "state": "A synthetic ticket",
                 "questions": {"urgent": {"type": "noul", "instructions": "Is the ticket urgent?"}},
-                "expected_model": f"{server.client.model}-different",
+                "expected_model": f"{self.app.client.model}-different",
             }
         )
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             for action in ("run", "export"):
                 with self.subTest(action=action):
                     status, _, body = self.request("POST", f"/api/workbench/{action}", payload, self.post_headers())
@@ -760,7 +778,7 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(status, expected_status, raw)
             return json.loads(raw)
 
-        with tempfile.TemporaryDirectory() as folder, patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, patch.object(workbench, "WORKBENCH_DIR", Path(folder)):
             first = post("", spec)["item"]
             opened = {"id": first["id"], "expected_revision": first["revision"]}
             changed = {"photo-1": {"sample": "torn-bag"}}
@@ -772,7 +790,7 @@ class HttpTests(unittest.TestCase):
             self.assertNotIn("revision", json.loads(current))
             self.assertNotIn("expected_revision", json.loads(current))
 
-            with patch.object(server.workbench, "_store_images") as store:
+            with patch.object(workbench, "_store_images") as store:
                 for revision in (first["revision"], None):
                     stale = dict(opened, expected_revision=revision)
                     for action in ("", "/images", "/delete"):
@@ -792,40 +810,42 @@ class HttpTests(unittest.TestCase):
         questions = {"urgent": {"type": "noul", "instructions": "Is this urgent?"}}
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", wraps=FakeClient().system_one) as call,
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one", wraps=FakeClient().system_one) as system_one,
         ):
             for name in ("one", "two", "other"):
-                server.workbench.save_item({"name": name, "state": name, "questions": questions})
-            revisions = {item["id"]: item["revision"] for item in server.api_wb_items({})["items"]}
+                workbench.save_item({"name": name, "state": name, "questions": questions})
+            revisions = {item["id"]: item["revision"] for item in call(self.app, "/api/workbench/items")["items"]}
             selection = {"kind": "items", "ids": ["one", "two"], "expected_revisions": revisions}
-            preview = server.api_wb_estimate(selection)
+            preview = call(self.app, "/api/workbench/estimate", selection)
             self.assertEqual(preview["calls"], 2)
             run = dict(selection, preview_revision=preview["preview_revision"])
             for invalid in (None, {}, {"one": revisions["one"], "two": None}):
-                with self.subTest(invalid=invalid), self.assertRaises(server.workbench.SavedTestChanged):
-                    server.api_wb_run_items(dict(run, expected_revisions=invalid))
-            with self.assertRaises(server.workbench.WorkbenchError):
-                server.api_wb_run_items(dict(run, ids=[]))
-            call.assert_not_called()
+                with self.subTest(invalid=invalid), self.assertRaises(workbench.SavedTestChanged):
+                    call(self.app, "/api/workbench/items/run", dict(run, expected_revisions=invalid))
+            with self.assertRaises(workbench.WorkbenchError):
+                call(self.app, "/api/workbench/items/run", dict(run, ids=[]))
+            system_one.assert_not_called()
 
-            server.workbench.delete_item("other")
-            self.assertEqual([row["id"] for row in server.api_wb_run_items(run)["runs"]], ["one", "two"])
-            self.assertEqual(call.call_count, 2)
-            call.reset_mock()
-            server.workbench.save_item({"id": "two", "state": "changed", "questions": questions})
-            fresh = {item["id"]: item["revision"] for item in server.api_wb_items({})["items"]}
-            with self.assertRaisesRegex(server.BadRequest, "changed after the spend preview"):
-                server.api_wb_run_items(dict(run, expected_revisions=fresh))
+            workbench.delete_item("other")
+            self.assertEqual(
+                [row["id"] for row in call(self.app, "/api/workbench/items/run", run)["runs"]], ["one", "two"]
+            )
+            self.assertEqual(system_one.call_count, 2)
+            system_one.reset_mock()
+            workbench.save_item({"id": "two", "state": "changed", "questions": questions})
+            fresh = {item["id"]: item["revision"] for item in call(self.app, "/api/workbench/items")["items"]}
+            with self.assertRaisesRegex(BadRequest, "changed after the spend preview"):
+                call(self.app, "/api/workbench/items/run", dict(run, expected_revisions=fresh))
             for change in ("edited", "deleted"):
                 if change == "deleted":
-                    server.workbench.delete_item("two")
+                    workbench.delete_item("two")
                 with self.subTest(change=change):
-                    with self.assertRaises(server.workbench.SavedTestChanged):
-                        server.api_wb_estimate(selection)
-                    with self.assertRaises(server.workbench.SavedTestChanged):
-                        server.api_wb_run_items(run)
-            call.assert_not_called()
+                    with self.assertRaises(workbench.SavedTestChanged):
+                        call(self.app, "/api/workbench/estimate", selection)
+                    with self.assertRaises(workbench.SavedTestChanged):
+                        call(self.app, "/api/workbench/items/run", run)
+            system_one.assert_not_called()
 
     def test_saved_test_with_invalid_expectations_can_be_repaired_without_spend(self):
         items_url = "/api/workbench/items"
@@ -843,8 +863,8 @@ class HttpTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one") as call,
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one") as call,
         ):
             path = Path(folder) / "legacy.json"
             original = json.dumps(spec)
@@ -852,7 +872,7 @@ class HttpTests(unittest.TestCase):
             status, _, raw = self.request("GET", items_url)
             self.assertEqual(status, 200)
             (listed,) = json.loads(raw, parse_constant=self.fail)["items"]
-            self.assertEqual(listed["revision"], server.workbench.items_revision([spec]))
+            self.assertEqual(listed["revision"], workbench.items_revision([spec]))
             repair = listed["expectation_repair"]
             self.assertIn("finite number", repair["error"])
             self.assertIn("NaN", repair["text"])
@@ -885,12 +905,10 @@ class HttpTests(unittest.TestCase):
         call.assert_not_called()
 
     def test_dataset_bundle_routes_roundtrip_without_model_calls(self):
-        from jev import workbench
-
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")),
         ):
             workbench.save_dataset(
                 {
@@ -934,13 +952,11 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(status, 400)
 
     def test_dataset_history_routes_preview_and_restore_without_model_calls(self):
-        from jev import workbench
-
         questions = {"urgent": {"type": "noul", "instructions": "Is it urgent?"}}
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")),
         ):
             workbench.save_dataset(
                 {
@@ -1002,8 +1018,8 @@ class HttpTests(unittest.TestCase):
             sibling = root / "static-private"
             sibling.mkdir()
             (sibling / "private.txt").write_text("private fixture")
-            with patch.object(server, "STATIC", static):
-                status, _, body = self.request("GET", "/../static-private/private.txt")
+            self.use(static=static)
+            status, _, body = self.request("GET", "/../static-private/private.txt")
         self.assertEqual(status, 404)
         self.assertNotIn(b"private fixture", body)
 
@@ -1015,8 +1031,8 @@ class HttpTests(unittest.TestCase):
             private = root / "private.txt"
             private.write_text("private fixture")
             (static / "linked.txt").symlink_to(private)
-            with patch.object(server, "STATIC", static):
-                status, _, body = self.request("GET", "/linked.txt")
+            self.use(static=static)
+            status, _, body = self.request("GET", "/linked.txt")
         self.assertEqual(status, 404)
         self.assertNotIn(b"private fixture", body)
 
@@ -1026,8 +1042,8 @@ class HttpTests(unittest.TestCase):
             static = root / "static"
             static.mkdir()
             (root / "private.txt").write_text("private fixture")
-            with patch.object(server, "STATIC", static):
-                status, _, body = self.request("GET", "/../private.txt")
+            self.use(static=static)
+            status, _, body = self.request("GET", "/../private.txt")
         self.assertEqual(status, 404)
         self.assertNotIn(b"private fixture", body)
 
@@ -1038,8 +1054,8 @@ class HttpTests(unittest.TestCase):
             asset = static / "asset.css"
             asset.write_text("body { color: green; }")
             (static / "linked.css").symlink_to(asset)
-            with patch.object(server, "STATIC", static):
-                status, headers, body = self.request("GET", "/linked.css")
+            self.use(static=static)
+            status, headers, body = self.request("GET", "/linked.css")
         self.assertEqual(status, 200)
         self.assertEqual(headers["Content-Type"], "text/css; charset=utf-8")
         self.assertEqual(body, b"body { color: green; }")
@@ -1050,14 +1066,14 @@ class HttpTests(unittest.TestCase):
             {"id": "b", "from_name": "B", "from_email": "b@example.com", "subject": "Two", "body": "Hello"},
         ]
 
-        def fake(body):
-            self.assertEqual(body.get("policy"), {"review_at": 0.4})
-            if body["message"]["id"] == "a":
+        def fake(_client, message, _vendors, _weights, policy):
+            self.assertEqual(policy, {"review_at": 0.4})
+            if message["id"] == "a":
                 raise JevError("slow down", status=429)
             return {"meta": {"cost_usd": 0.01, "input_tokens": 4}, "answers": {}, "fact": {}, "verdict": {}}
 
-        with patch.object(server, "api_shield", side_effect=fake):
-            out = server.api_shield_batch({"messages": messages, "policy": {"review_at": 0.4}})
+        with patch.object(shield, "check", side_effect=fake):
+            out = call(self.app, "/api/shield/batch", {"messages": messages, "policy": {"review_at": 0.4}})
         self.assertEqual([r["id"] for r in out["results"]], ["a", "b"])
         self.assertEqual(out["results"][0]["status"], 429)
         self.assertEqual(out["completed"], 1)
@@ -1075,8 +1091,9 @@ class HttpTests(unittest.TestCase):
             return result
 
         messages = [{"id": "a", "subject": "Incomplete"}, {"id": "b", "subject": "Complete"}]
-        with patch.object(server, "client", client), patch.object(client, "system_one", side_effect=partial):
-            out = server.api_shield_batch({"messages": messages})
+        self.use(client)
+        with patch.object(client, "system_one", side_effect=partial):
+            out = call(self.app, "/api/shield/batch", {"messages": messages})
         failed, complete = out["results"]
         self.assertEqual((failed["status"], out["completed"], out["total_input_tokens"]), (502, 1, 100))
         self.assertEqual((failed["meta"]["input_tokens"], failed["meta"]["latency_ms"]), (50, 12))
@@ -1086,12 +1103,13 @@ class HttpTests(unittest.TestCase):
 
     def test_shield_rejects_non_object_policy_before_model_calls(self):
         message = {"id": "a", "subject": "One"}
-        with patch.object(server, "client") as client:
-            with self.assertRaisesRegex(server.BadRequest, "policy must be an object"):
-                server.api_shield({"message": message, "policy": "invalid"})
-            batch = server.api_shield_batch({"messages": [message], "policy": ["invalid"]})
-            self.assertEqual(batch["results"], [{"id": "a", "error": "policy must be an object", "status": 400}])
-            client.system_one.assert_not_called()
+        client = FakeClient()
+        self.use(client)
+        with self.assertRaisesRegex(ShieldError, "policy must be an object"):
+            call(self.app, "/api/shield", {"message": message, "policy": "invalid"})
+        batch = call(self.app, "/api/shield/batch", {"messages": [message], "policy": ["invalid"]})
+        self.assertEqual(batch["results"], [{"id": "a", "error": "policy must be an object", "status": 400}])
+        self.assertEqual(client.calls, [])
 
     def test_malformed_shield_weights_and_claims_policy_fail_before_model_calls(self):
         message = {"id": "a", "subject": "One", "body": "Hello"}
@@ -1104,98 +1122,94 @@ class HttpTests(unittest.TestCase):
             ({"policy": {"quarantine_at": float("nan")}}, "policy.quarantine_at must be a number"),
         )
         claim = {"order": "A-1041", "image": {"sample": "torn-bag"}, "note": "The bag arrived torn"}
-        answers = fake_answers(server.claims.questions(with_box=False))
-        decided = {"answers": answers, "facts": server.claims.order_facts(server.dispatch_world, "A-1041")}
-        with patch.object(server, "client", client):
-            for settings, error in shield_cases:
-                with self.subTest(settings=settings):
-                    # Over HTTP: a 400 with the reason, where the paid call used to end in a 500.
+        answers = fake_answers(claims.questions(with_box=False))
+        decided = {"answers": answers, "facts": claims.order_facts(self.app.world, "A-1041")}
+        self.use(client)
+        for settings, error in shield_cases:
+            with self.subTest(settings=settings):
+                # Over HTTP: a 400 with the reason, where the paid call used to end in a 500.
+                status, _, response = self.request(
+                    "POST", "/api/shield", json.dumps(dict(settings, message=message)), self.post_headers()
+                )
+                self.assertEqual((status, json.loads(response)["error"]), (400, error))
+                batch = call(self.app, "/api/shield/batch", dict(settings, messages=[message]))
+                self.assertEqual(batch["results"], [{"id": "a", "error": error, "status": 400}])
+        for policy in (["damage_yes"], "strict"):
+            with self.subTest(policy=policy):
+                for path, body in (("/api/claims/check", claim), ("/api/claims/decide", decided)):
                     status, _, response = self.request(
-                        "POST", "/api/shield", json.dumps(dict(settings, message=message)), self.post_headers()
+                        "POST", path, json.dumps(dict(body, policy=policy)), self.post_headers()
                     )
-                    self.assertEqual((status, json.loads(response)["error"]), (400, error))
-                    batch = server.api_shield_batch(dict(settings, messages=[message]))
-                    self.assertEqual(batch["results"], [{"id": "a", "error": error, "status": 400}])
-            for policy in (["damage_yes"], "strict"):
-                with self.subTest(policy=policy):
-                    for path, body in (("/api/claims/check", claim), ("/api/claims/decide", decided)):
-                        status, _, response = self.request(
-                            "POST", path, json.dumps(dict(body, policy=policy)), self.post_headers()
-                        )
-                        self.assertEqual((status, json.loads(response)["error"]), (400, "policy must be an object"))
+                    self.assertEqual((status, json.loads(response)["error"]), (400, "policy must be an object"))
         self.assertEqual(client.calls, [])
 
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
         def reset_world(state, questions):
-            server.api_dispatch_reset({})
+            call(self.app, "/api/dispatch/reset", {})
             return {"tool": "create_task"}
 
-        with (
-            patch.object(server, "client", FakeClient(reset_world)),
-            self.assertRaisesRegex(server.BadRequest, "reset"),
-        ):
-            server.api_dispatch({"text": "Create a task to restock", "execute": True})
-        self.assertFalse(server._approved_plans)
+        self.use(FakeClient(reset_world))
+        with self.assertRaisesRegex(ApprovalError, "reset"):
+            call(self.app, "/api/dispatch", {"text": "Create a task to restock", "execute": True})
+        self.assertFalse(self.app.approvals._previews)
 
     def test_dispatch_late_request_cannot_replace_the_newer_preview(self):
-        server.api_dispatch_reset({})
-        self.addCleanup(server.api_dispatch_reset, {})
         older = {"text": "Create a task to count coffee.", "editor": "same-tab", "sequence": 1}
         newer = dict(older, text="Create a task to restock coffee.", sequence=2)
         client = FakeClient(lambda state, questions: {"tool": "create_task"})
-        with patch.object(server, "client", client):
-            current = server.api_dispatch(newer)
-            with self.assertRaisesRegex(server.BadRequest, "newer"):
-                server.api_dispatch(older)
-            plan = current["plan"]
-            payload = {
-                "editor": newer["editor"],
-                "generation": current["generation"],
-                "preview": current["preview"],
-                "tool": plan["tool"],
-                "exec_args": plan["exec_args"],
-            }
-            tampered = dict(payload, exec_args=dict(plan["exec_args"], text=older["text"]))
-            with self.assertRaisesRegex(server.BadRequest, "not approved"):
-                server.api_dispatch_execute(tampered)
-            out = server.api_dispatch_execute(payload)
-            self.assertEqual([task["text"] for task in out["world"]["tasks"]], [newer["text"]])
-            with self.assertRaisesRegex(server.BadRequest, "not approved"):
-                server.api_dispatch_execute(payload)
-            with self.assertRaisesRegex(server.BadRequest, "newer"):
-                server.api_dispatch(older)
+        self.use(client)
+        current = call(self.app, "/api/dispatch", newer)
+        with self.assertRaisesRegex(ApprovalError, "newer"):
+            call(self.app, "/api/dispatch", older)
+        plan = current["plan"]
+        payload = {
+            "editor": newer["editor"],
+            "generation": current["generation"],
+            "preview": current["preview"],
+            "tool": plan["tool"],
+            "exec_args": plan["exec_args"],
+        }
+        tampered = dict(payload, exec_args=dict(plan["exec_args"], text=older["text"]))
+        with self.assertRaisesRegex(ApprovalError, "not approved"):
+            call(self.app, "/api/dispatch/execute", tampered)
+        out = call(self.app, "/api/dispatch/execute", payload)
+        self.assertEqual([task["text"] for task in out["world"]["tasks"]], [newer["text"]])
+        with self.assertRaisesRegex(ApprovalError, "not approved"):
+            call(self.app, "/api/dispatch/execute", payload)
+        with self.assertRaisesRegex(ApprovalError, "newer"):
+            call(self.app, "/api/dispatch", older)
         self.assertEqual(len(client.calls), 1)
 
     def test_dispatch_keeps_active_approvals_when_spent_sequences_fill_the_cache(self):
-        server.api_dispatch_reset({})
-        self.addCleanup(server.api_dispatch_reset, {})
 
         def choose(state, _questions):
             if "fail" in state["request"]:
                 raise JevError("Unanswered test command")
             return {"tool": "create_task"}
 
-        with patch.object(server, "client", FakeClient(choose)):
-            text = "Create a task to restock coffee."
-            active = server.api_dispatch({"text": text, "editor": "older-tab", "sequence": 1})
-            for index in range(256):
-                body = {"text": text, "editor": f"other-{index}", "sequence": 1, "execute": True}
-                if index % 2:
-                    with self.assertRaises(JevError):
-                        server.api_dispatch(dict(body, text="Create a task to fail."))
-                else:
-                    self.assertIn("executed", server.api_dispatch(body))
+        self.use(FakeClient(choose))
+        text = "Create a task to restock coffee."
+        active = call(self.app, "/api/dispatch", {"text": text, "editor": "older-tab", "sequence": 1})
+        for index in range(256):
+            body = {"text": text, "editor": f"other-{index}", "sequence": 1, "execute": True}
+            if index % 2:
+                with self.assertRaises(JevError):
+                    call(self.app, "/api/dispatch", dict(body, text="Create a task to fail."))
+            else:
+                self.assertIn("executed", call(self.app, "/api/dispatch", body))
 
-            approved = server.api_dispatch_execute(
-                {
-                    "editor": "older-tab",
-                    "generation": active["generation"],
-                    "preview": active["preview"],
-                    "tool": active["plan"]["tool"],
-                    "exec_args": active["plan"]["exec_args"],
-                }
-            )
-            self.assertEqual(len(approved["world"]["tasks"]), 129)
+        approved = call(
+            self.app,
+            "/api/dispatch/execute",
+            {
+                "editor": "older-tab",
+                "generation": active["generation"],
+                "preview": active["preview"],
+                "tool": active["plan"]["tool"],
+                "exec_args": active["plan"]["exec_args"],
+            },
+        )
+        self.assertEqual(len(approved["world"]["tasks"]), 129)
 
     def test_dispatch_partial_meeting_move_requires_a_fresh_preview_after_slot_changes(self):
         day_only = "Move the team sync to Friday."
@@ -1212,7 +1226,7 @@ class HttpTests(unittest.TestCase):
             }
 
         def preview(text, editor):
-            result = server.api_dispatch({"text": text, "editor": editor})
+            result = call(self.app, "/api/dispatch", {"text": text, "editor": editor})
             self.assertEqual(result["plan"]["decision"], "execute")
             return {
                 "editor": editor,
@@ -1222,67 +1236,62 @@ class HttpTests(unittest.TestCase):
                 "exec_args": result["plan"]["exec_args"],
             }
 
-        self.addCleanup(server.api_dispatch_reset, {})
-        with patch.object(server, "client", FakeClient(picker)):
-            for shown, intervening in [(day_only, time_only), (time_only, day_only)]:
-                with self.subTest(shown=shown):
-                    server.api_dispatch_reset({})
-                    stale = preview(shown, "first-tab")
-                    out = server.api_dispatch_execute(preview(intervening, "other-tab"))
-                    with self.assertRaisesRegex(server.BadRequest, "meeting.*changed"):
-                        server.api_dispatch_execute(stale)
-                    self.assertEqual(server.api_dispatch_world({}), out["world"])
-                    with self.assertRaisesRegex(server.BadRequest, "not approved"):
-                        server.api_dispatch_execute(stale)
-                    fresh = server.api_dispatch_execute(preview(shown, "first-tab"))
-                    meeting = fresh["world"]["meetings"]["team_sync"]
-                    self.assertEqual((meeting["day"], meeting["time"]), ("friday", "15:00"))
-                    self.assertEqual(len(fresh["world"]["activity"]), 2)
+        self.use(FakeClient(picker))
+        for shown, intervening in [(day_only, time_only), (time_only, day_only)]:
+            with self.subTest(shown=shown):
+                call(self.app, "/api/dispatch/reset", {})
+                stale = preview(shown, "first-tab")
+                out = call(self.app, "/api/dispatch/execute", preview(intervening, "other-tab"))
+                with self.assertRaisesRegex(ApprovalError, "meeting.*changed"):
+                    call(self.app, "/api/dispatch/execute", stale)
+                self.assertEqual(call(self.app, "/api/dispatch/world"), out["world"])
+                with self.assertRaisesRegex(ApprovalError, "not approved"):
+                    call(self.app, "/api/dispatch/execute", stale)
+                fresh = call(self.app, "/api/dispatch/execute", preview(shown, "first-tab"))
+                meeting = fresh["world"]["meetings"]["team_sync"]
+                self.assertEqual((meeting["day"], meeting["time"]), ("friday", "15:00"))
+                self.assertEqual(len(fresh["world"]["activity"]), 2)
 
     def test_dispatch_rechecks_a_meeting_slot_inside_world_execution(self):
-        server.api_dispatch_reset({})
-        self.addCleanup(server.api_dispatch_reset, {})
         answers = {
             "tool": "reschedule_meeting",
             "reschedule.meeting": "team_sync",
             "reschedule.day": "not_stated",
             "reschedule.time": "15:00",
         }
-        with patch.object(server, "client", FakeClient(lambda state, questions: answers)):
-            preview = server.api_dispatch({"text": "Move the team sync to 3pm."})
-        execute = server.dispatch_world.execute
+        self.use(FakeClient(lambda state, questions: answers))
+        preview = call(self.app, "/api/dispatch", {"text": "Move the team sync to 3pm."})
+        execute = self.app.world.execute
 
         def change_slot_before_execution(tool, args, context):
             execute("reschedule_meeting", {"meeting": "team_sync", "day": "friday"})
             return execute(tool, args, context)
 
         with (
-            patch.object(server.dispatch_world, "execute", side_effect=change_slot_before_execution),
-            self.assertRaisesRegex(server.BadRequest, "meeting.*changed"),
+            patch.object(self.app.world, "execute", side_effect=change_slot_before_execution),
+            self.assertRaisesRegex(ApprovalError, "meeting.*changed"),
         ):
-            server.api_dispatch_execute(
+            call(
+                self.app,
+                "/api/dispatch/execute",
                 {
                     "generation": preview["generation"],
                     "preview": preview["preview"],
                     "tool": preview["plan"]["tool"],
                     "exec_args": preview["plan"]["exec_args"],
-                }
+                },
             )
-        world = server.api_dispatch_world({})
+        world = call(self.app, "/api/dispatch/world")
         meeting = world["meetings"]["team_sync"]
         self.assertEqual((meeting["day"], meeting["time"]), ("friday", "09:00"))
         self.assertEqual(len(world["activity"]), 1)
 
     def test_dispatch_execute_requires_a_plan_from_this_server(self):
-        server.dispatch_world.reset()
-        server._approved_plans.clear()
-        self.addCleanup(server.dispatch_world.reset)
-        self.addCleanup(server._approved_plans.clear)
         picks = {"tool": "pay_vendor", "pay.vendor": "packright", "pay.amount": "open_invoice"}
-        with patch.object(server, "client", FakeClient(lambda state, questions: picks)):
-            first = server.api_dispatch({"text": "pay packright's invoice"})
-            second = server.api_dispatch({"text": "pay packright's invoice"})
-            other = server.api_dispatch({"text": "pay packright's invoice", "editor": "other"})
+        self.use(FakeClient(lambda state, questions: picks))
+        first = call(self.app, "/api/dispatch", {"text": "pay packright's invoice"})
+        second = call(self.app, "/api/dispatch", {"text": "pay packright's invoice"})
+        other = call(self.app, "/api/dispatch", {"text": "pay packright's invoice", "editor": "other"})
         plan = second["plan"]
         self.assertEqual(plan["decision"], "execute")
         # JSON.stringify turns 860.0 into 860; it remains the same approved action.
@@ -1293,28 +1302,28 @@ class HttpTests(unittest.TestCase):
             "generation": second["generation"],
             "preview": second["preview"],
         }
-        with self.assertRaisesRegex(server.BadRequest, "not approved"):
-            server.api_dispatch_execute(dict(payload, preview=first["preview"]))
+        with self.assertRaisesRegex(ApprovalError, "not approved"):
+            call(self.app, "/api/dispatch/execute", dict(payload, preview=first["preview"]))
         for invalid in (None, 0, False, "previous process"):
-            for action in (server.api_dispatch_replan, server.api_dispatch_execute):
-                with self.assertRaisesRegex(server.BadRequest, "reset"):
-                    action(dict(payload, generation=invalid))
-        revised = server.api_dispatch_replan(payload)
-        with self.assertRaisesRegex(server.BadRequest, "not approved"):
-            server.api_dispatch_execute(payload)
+            for action in ("/api/dispatch/replan", "/api/dispatch/execute"):
+                with self.assertRaisesRegex(ApprovalError, "reset"):
+                    call(self.app, action, dict(payload, generation=invalid))
+        revised = call(self.app, "/api/dispatch/replan", payload)
+        with self.assertRaisesRegex(ApprovalError, "not approved"):
+            call(self.app, "/api/dispatch/execute", payload)
         payload["preview"] = revised["preview"]
-        out = server.api_dispatch_execute(payload)
+        out = call(self.app, "/api/dispatch/execute", payload)
         self.assertEqual(out["executed"]["kind"], "payment")
-        with self.assertRaisesRegex(server.BadRequest, "not approved"):
-            server.api_dispatch_execute(payload)
-        with self.assertRaisesRegex(server.BadRequest, "paid"):
-            server.api_dispatch_execute(dict(payload, editor="other", preview=other["preview"]))
-        server.api_dispatch_reset({})
-        for action in (server.api_dispatch_replan, server.api_dispatch_execute):
-            with self.assertRaisesRegex(server.BadRequest, "reset"):
-                action({"preview": other["preview"]})
-            with self.assertRaisesRegex(server.BadRequest, "reset"):
-                action(payload)
+        with self.assertRaisesRegex(ApprovalError, "not approved"):
+            call(self.app, "/api/dispatch/execute", payload)
+        with self.assertRaisesRegex(ApprovalError, "paid"):
+            call(self.app, "/api/dispatch/execute", dict(payload, editor="other", preview=other["preview"]))
+        call(self.app, "/api/dispatch/reset", {})
+        for action in ("/api/dispatch/replan", "/api/dispatch/execute"):
+            with self.assertRaisesRegex(ApprovalError, "reset"):
+                call(self.app, action, {"preview": other["preview"]})
+            with self.assertRaisesRegex(ApprovalError, "reset"):
+                call(self.app, action, payload)
 
     def test_sample_pictures_are_served_as_png(self):
         status, headers, body = self.request("GET", "/img/samples/torn-bag.png")
@@ -1332,10 +1341,8 @@ class HttpTests(unittest.TestCase):
                 "damage_kind": "torn_or_open",
             }
         )
-        server.dispatch_world.reset()
-        self.addCleanup(server.dispatch_world.reset)
         payload = json.dumps({"order": "A-1041", "note": "Torn bag", "image": {"sample": "torn-bag"}})
-        with patch.object(server.client, "system_one", side_effect=fake.system_one):
+        with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
             status, _, body = self.request("POST", "/api/claims/check", payload, self.post_headers())
         self.assertEqual(status, 200, body)
         out = json.loads(body)
@@ -1347,15 +1354,12 @@ class HttpTests(unittest.TestCase):
         order_id = "A-1041"
         picks = {"tool": "refund_order", "refund.order": order_id, "refund.reason": "damaged"}
         fake = FakeClient(lambda state, qs: picks)
-        with (
-            patch.multiple(server, dispatch_world=server.World(), _approved_plans={}),
-            patch.object(server.client, "system_one", fake.system_one),
-        ):
+        with patch.object(self.app.client, "system_one", fake.system_one):
             status, _, raw = self.request("GET", "/api/claims/setup")
             self.assertEqual(status, 200, raw)
             shown = next(order for order in json.loads(raw)["orders"] if order["id"] == order_id)
             self.assertFalse(shown["refunded"])
-            command = json.dumps({"text": server.COMMANDS[0], "execute": True})
+            command = json.dumps({"text": COMMANDS[0], "execute": True})
             status, _, raw = self.request("POST", "/api/dispatch", command, self.post_headers())
             self.assertEqual(status, 200, raw)
             self.assertEqual(json.loads(raw)["executed"]["kind"], "refund")
@@ -1371,21 +1375,21 @@ class HttpTests(unittest.TestCase):
 
     def test_bad_photo_is_refused_without_a_model_call(self):
         payload = json.dumps({"order": "A-1041", "note": "", "image": {"data_base64": "R0lGODlhAQABAAAAACw="}})
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request("POST", "/api/claims/check", payload, self.post_headers())
         self.assertEqual(status, 400)
         self.assertIn("PNG or JPEG", json.loads(body)["error"])
 
     def test_claims_decide_is_pure_code(self):
-        from jev import claims
-
         answers = fake_answers(
             claims.questions(), {"shows_item": 0.9, "damage_visible": 0.9, "matches_note": 0.9, "severity": 2.5}
         )
-        facts = claims.order_facts(server.dispatch_world, "A-1042")
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
-            low = server.api_claims_decide({"answers": answers, "facts": facts})
-            high = server.api_claims_decide({"answers": answers, "facts": facts, "policy": {"auto_limit_usd": 300}})
+        facts = claims.order_facts(self.app.world, "A-1042")
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+            low = call(self.app, "/api/claims/decide", {"answers": answers, "facts": facts})
+            high = call(
+                self.app, "/api/claims/decide", {"answers": answers, "facts": facts, "policy": {"auto_limit_usd": 300}}
+            )
         self.assertEqual((low["verdict"]["decision"], high["verdict"]["decision"]), ("review", "approve"))
 
     def test_calibrate_over_http_is_pure_code(self):
@@ -1393,7 +1397,7 @@ class HttpTests(unittest.TestCase):
             {"index": 0, "answer": {"type": "noul", "noul": 0.9}, "label": "yes"},
             {"index": 1, "answer": {"type": "noul", "noul": 0.3}, "label": "yes"},
         ]
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST", "/api/workbench/calibrate", json.dumps({"rows": rows}), self.post_headers()
             )
@@ -1414,8 +1418,8 @@ class HttpTests(unittest.TestCase):
     def test_datasets_over_http(self):
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")),
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")),
         ):
             rows = '{"text": "Charged twice", "_expect": {"dept": "billing"}}\nplain row'
             status, _, body = self.request(
@@ -1482,8 +1486,8 @@ class HttpTests(unittest.TestCase):
     def test_test_split_over_http(self):
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")),
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")),
         ):
             rows = "\n".join(json.dumps({"text": "row %d" % i, "_expect": {"refund": i % 2 == 0}}) for i in range(8))
             self.request(
@@ -1521,12 +1525,12 @@ class HttpTests(unittest.TestCase):
         boom = AssertionError("an estimate must not call the model")
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=boom),
-            patch.object(server.client, "models", side_effect=boom),
-            patch.object(server.client.guard, "check", side_effect=boom),
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one", side_effect=boom),
+            patch.object(self.app.client, "models", side_effect=boom),
+            patch.object(self.app.client.guard, "check", side_effect=boom),
         ):
-            before = server.client.guard.snapshot()
+            before = self.app.client.guard.snapshot()
             questions = {"refund": {"type": "noul", "instructions": "Wants money back?"}}
             body = {"kind": "bulk", "rows": "first row\nsecond row\nthird row", "questions": questions}
             status, _, raw = self.request("POST", "/api/workbench/estimate", json.dumps(body), self.post_headers())
@@ -1560,7 +1564,7 @@ class HttpTests(unittest.TestCase):
                 "POST", "/api/workbench/estimate", json.dumps(body), {"Content-Type": "application/json"}
             )
             self.assertEqual(forged, 403, "a POST needs the session token")
-            self.assertEqual(server.client.guard.snapshot(), before)
+            self.assertEqual(self.app.client.guard.snapshot(), before)
 
     def test_saved_spend_preview_rejects_a_replaced_dataset(self):
         questions = {"refund": {"type": "noul", "instructions": "Wants money back?"}}
@@ -1572,11 +1576,11 @@ class HttpTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected paid call")) as call,
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected paid call")) as call,
         ):
-            server.workbench.save_dataset(spec)
-            server.checks.save_check("refunds", {"gates": {"refund": 0.8}, "model": "jev-1.14.0", "min_accuracy": 0.9})
+            workbench.save_dataset(spec)
+            checks.save_check("refunds", {"gates": {"refund": 0.8}, "model": "jev-1.14.0", "min_accuracy": 0.9})
             body = {"id": "refunds", "model": "jev-1.13.0"}
             requests = {
                 "check": ("run", body),
@@ -1588,7 +1592,7 @@ class HttpTests(unittest.TestCase):
                 status, result = post("/api/workbench/estimate", dict(payload, kind=kind))
                 self.assertEqual(status, 200, result)
                 revisions[kind] = result["preview_revision"]
-            server.workbench.save_dataset(dict(spec, rows=[{"text": "refund another order"}, {"text": "thanks"}]))
+            workbench.save_dataset(dict(spec, rows=[{"text": "refund another order"}, {"text": "thanks"}]))
             for kind, (route, payload) in requests.items():
                 with self.subTest(kind=kind):
                     status, result = post(
@@ -1603,9 +1607,9 @@ class HttpTests(unittest.TestCase):
         fake = FakeClient(lambda state, qs: {"refund": 0.98 if "refund" in state["text"] else 0.05})
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")),
-            patch.object(server.client, "models", return_value={"models": [{"name": "jev-latest"}]}),
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")),
+            patch.object(self.app.client, "models", return_value={"models": [{"name": "jev-latest"}]}),
         ):
             rows = "\n".join(
                 json.dumps({"text": t, "_expect": {"refund": label}})
@@ -1643,7 +1647,7 @@ class HttpTests(unittest.TestCase):
             )
             self.assertEqual(status, 200, body)
             self.assertEqual(
-                json.loads(body)["dataset"]["check"]["model"], server.client.model, "a blank model is the current one"
+                json.loads(body)["dataset"]["check"]["model"], self.app.client.model, "a blank model is the current one"
             )
             bad, _, err = self.request(
                 "POST",
@@ -1657,7 +1661,7 @@ class HttpTests(unittest.TestCase):
                 "POST", "/api/workbench/checks/run", json.dumps({"id": "refunds"}), {"Content-Type": "application/json"}
             )
             self.assertEqual(forged, 403, "running a check spends budget, so it needs the session token")
-            with patch.object(server.client, "system_one", side_effect=fake.system_one):
+            with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
                 status, _, body = self.request(
                     "POST",
                     "/api/workbench/checks/run",
@@ -1677,7 +1681,7 @@ class HttpTests(unittest.TestCase):
                 {"Content-Type": "application/json"},
             )
             self.assertEqual(forged, 403, "comparing new rows spends budget, so it needs the session token")
-            with patch.object(server.client, "system_one", side_effect=fake.system_one):
+            with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
                 status, _, body = self.request(
                     "POST",
                     "/api/workbench/checks/drift",
@@ -1697,7 +1701,7 @@ class HttpTests(unittest.TestCase):
             )
             self.assertEqual(forged, 403, "trying a new version spends budget, so it needs the session token")
             fake.models.clear()
-            with patch.object(server.client, "system_one", side_effect=fake.system_one):
+            with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
                 status, _, body = self.request(
                     "POST",
                     "/api/workbench/checks/upgrade",
@@ -1706,7 +1710,7 @@ class HttpTests(unittest.TestCase):
                 )
             self.assertEqual(status, 200, body)
             rep = json.loads(body)
-            self.assertEqual(fake.models, [server.client.model] * 2 + ["jev-1.15.0"] * 2)
+            self.assertEqual(fake.models, [self.app.client.model] * 2 + ["jev-1.15.0"] * 2)
             self.assertEqual((rep["calls"], rep["current"]["status"], rep["candidate"]["status"]), (4, "pass", "pass"))
             bad, _, err = self.request(
                 "POST",
@@ -1736,20 +1740,20 @@ class HttpTests(unittest.TestCase):
         fake = FakeClient(lambda state, qs: {"refund": 0.98})
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")),
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")),
         ):
-            server.workbench.save_dataset(
+            workbench.save_dataset(
                 {
                     "name": "Refunds",
                     "rows": [{"text": "refund me", "_expect": {"refund": True}}],
                     "questions": questions,
                 }
             )
-            server.checks.save_check(
+            checks.save_check(
                 "refunds", {"gates": {"refund": 0.5}, "model": "jev-1.14.0", "min_accuracy": 0.9, "min_coverage": 0.5}
             )
-            with patch.object(server.client, "system_one", side_effect=fake.system_one):
+            with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
                 status, _, body = self.request(
                     "POST",
                     "/api/workbench/checks/drift",
@@ -1772,7 +1776,7 @@ class HttpTests(unittest.TestCase):
             saved = json.loads(body)
             self.assertEqual(saved["added"], 1)
             self.assertNotIn("audit", saved)
-            dataset = server.workbench.load_dataset("refunds")
+            dataset = workbench.load_dataset("refunds")
             self.assertEqual(
                 dataset["rows"][-1], {"text": "New refund request", "_image": "torn-bag", "_expect": {"refund": True}}
             )
@@ -1790,18 +1794,18 @@ class HttpTests(unittest.TestCase):
     def test_traffic_draft_recovery_over_http_is_protected_and_makes_no_calls_or_writes(self):
         questions = {"refund": {"type": "noul", "instructions": "Wants money back?"}}
         fake = FakeClient(lambda state, qs: {"refund": 0.98})
-        with tempfile.TemporaryDirectory() as folder, patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)):
-            server.workbench.save_dataset(
+        with tempfile.TemporaryDirectory() as folder, patch.object(workbench, "WORKBENCH_DIR", Path(folder)):
+            workbench.save_dataset(
                 {
                     "name": "Refunds",
                     "rows": [{"text": "refund me", "_expect": {"refund": True}}],
                     "questions": questions,
                 }
             )
-            server.checks.save_check(
+            checks.save_check(
                 "refunds", {"gates": {"refund": 0.5}, "model": "jev-1.14.0", "min_accuracy": 0.9, "min_coverage": 0.5}
             )
-            with patch.object(server.client, "system_one", side_effect=fake.system_one):
+            with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
                 status, _, body = self.request(
                     "POST",
                     "/api/workbench/checks/drift",
@@ -1818,10 +1822,10 @@ class HttpTests(unittest.TestCase):
                 "members": [{"line": i["line"], "row": i["row"]} for i in queue["items"]],
                 "items": [{"line": queue["items"][0]["line"], "labels": {"refund": False}}],
             }
-            saved = server.workbench.load_dataset("refunds")
+            saved = workbench.load_dataset("refunds")
             with (
-                patch.object(server.client, "system_one", side_effect=AssertionError("No model call")),
-                patch.object(server.workbench, "write_dataset", side_effect=AssertionError("No dataset write")),
+                patch.object(self.app.client, "system_one", side_effect=AssertionError("No model call")),
+                patch.object(workbench, "write_dataset", side_effect=AssertionError("No dataset write")),
             ):
                 for path in (export_path, import_path):
                     status, _, _ = self.request("POST", path, "{}", {"Content-Type": "application/json"})
@@ -1839,7 +1843,7 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(restored["labeling"]["items"][0]["labels"], {"refund": False})
                 self.assertEqual(restored["labeling"]["items"][0]["row"]["_image"], "torn-bag")
                 self.assertNotIn("estimate", restored)
-                self.assertEqual(saved, server.workbench.load_dataset("refunds"))
+                self.assertEqual(saved, workbench.load_dataset("refunds"))
                 draft["items"][0]["labels"]["refund"] = "invalid"
                 status, _, _ = self.request(
                     "POST", import_path, json.dumps({"id": "refunds", "session": draft}), self.post_headers()
@@ -1851,7 +1855,7 @@ class HttpTests(unittest.TestCase):
             {"index": 0, "answers": {"u": {"type": "noul", "noul": 0.9}}, "labels": {"u": "yes"}},
             {"index": 1, "answers": {"u": {"type": "noul", "noul": 0.6}}, "labels": {"u": "no"}},
         ]
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST", "/api/workbench/policy", json.dumps({"rows": rows, "gates": {"u": 0.5}}), self.post_headers()
             )
@@ -1893,7 +1897,7 @@ class HttpTests(unittest.TestCase):
             "v": {"type": "noul", "instructions": "Is it a refund?"},
             "w": {"type": "noul", "instructions": "Is it spam?"},
         }
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST",
                 "/api/workbench/policy/prune",
@@ -1924,7 +1928,7 @@ class HttpTests(unittest.TestCase):
             }
             for i in range(12)
         ]
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST", "/api/workbench/holdout", json.dumps({"rows": rows, "questions": ["u"]}), self.post_headers()
             )
@@ -1963,7 +1967,7 @@ class HttpTests(unittest.TestCase):
             }
             for i in range(12)
         ]
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST", "/api/workbench/answersets", json.dumps({"rows": rows, "coverage": 0.8}), self.post_headers()
             )
@@ -1984,7 +1988,7 @@ class HttpTests(unittest.TestCase):
             )
         ]
         costs = {"review": 1, "error": 3}
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST",
                 "/api/workbench/cost",
@@ -2024,7 +2028,7 @@ class HttpTests(unittest.TestCase):
             {"index": 0, "answers": {"u": {"type": "noul", "noul": 0.97}}, "labels": {"u": False}},
             {"index": 1, "answers": {"u": {"type": "noul", "noul": 0.6}}, "labels": {}},
         ]
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST",
                 "/api/workbench/review",
@@ -2048,7 +2052,7 @@ class HttpTests(unittest.TestCase):
         rows = [{"row": {"channel": "email"}, "correct": True, "automated": True}] * 20 + [
             {"row": {"channel": "chat"}, "correct": False, "automated": True}
         ] * 5
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST", "/api/workbench/slices", json.dumps({"rows": rows}), self.post_headers()
             )
@@ -2091,7 +2095,7 @@ class HttpTests(unittest.TestCase):
     def test_csv_import_over_http_is_pure_code(self):
         questions = {"u": {"type": "noul", "instructions": "Urgent?"}}
         text = "text,u\nShip it today,yes\nNo rush,maybe\n"
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST", "/api/workbench/import", json.dumps({"text": text, "questions": questions}), self.post_headers()
             )
@@ -2112,20 +2116,20 @@ class HttpTests(unittest.TestCase):
         # Both return content for the editor; only a revision-checked dataset save writes the file.
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(server.workbench, "WORKBENCH_DIR", Path(folder)),
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder)),
         ):
-            saved = server.workbench.save_dataset({"name": "Tickets", "rows": ["Ship it today"]})
-            server.workbench.save_dataset({"name": "Tickets", "rows": ["Ship it today", "No rush"]})
+            saved = workbench.save_dataset({"name": "Tickets", "rows": ["Ship it today"]})
+            workbench.save_dataset({"name": "Tickets", "rows": ["Ship it today", "No rush"]})
 
             def folder_files():
                 files = (Path(folder) / "datasets").rglob("*")
                 return sorted((p.relative_to(folder).as_posix(), p.read_bytes()) for p in files if p.is_file())
 
             before = folder_files()
-            upload = server.images.wire_asset(server.images.sample_asset("crushed-box"))
+            upload = images.wire_asset(images.sample_asset("crushed-box"))
             with (
-                patch.object(server.workbench, "write_dataset", side_effect=AssertionError("must not save")),
-                patch.object(server.workbench, "delete_dataset", side_effect=AssertionError("must not delete")),
+                patch.object(workbench, "write_dataset", side_effect=AssertionError("must not save")),
+                patch.object(workbench, "delete_dataset", side_effect=AssertionError("must not delete")),
             ):
                 imported, _, body = self.request(
                     "POST",
@@ -2148,13 +2152,13 @@ class HttpTests(unittest.TestCase):
             names = [json.loads(raw)["names"] for _, _, raw in pictures]
             self.assertEqual(names[0], names[1], "uploads are content-addressed, so a repeat changes nothing")
             self.assertEqual(folder_files(), before, "the dataset file and its history are untouched")
-            self.assertEqual(server.workbench.load_dataset(saved["id"])["rows"], ["Ship it today", "No rush"])
+            self.assertEqual(workbench.load_dataset(saved["id"])["rows"], ["Ship it today", "No rush"])
 
     def test_bulk_text_accepts_json_lines_with_labels(self):
         fake = FakeClient()
         rows = 'plain\n{"text": "labeled", "_expect": {"u": true}}'
         payload = json.dumps({"rows": rows, "questions": {"u": {"type": "noul", "instructions": "Urgent?"}}})
-        with patch.object(server.client, "system_one", side_effect=fake.system_one):
+        with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
             status, _, body = self.request("POST", "/api/workbench/bulk", payload, self.post_headers())
         self.assertEqual(status, 200, body)
         self.assertEqual([c[0] for c in fake.calls if c[0]["text"] == "labeled"], [{"text": "labeled"}])
@@ -2167,7 +2171,7 @@ class HttpTests(unittest.TestCase):
             {"questions": {"u": {"type": "noul", "instructions": "Urgent?"}}, "model": "jev-1.14.0"},
         ]
         rows = '{"text": "now", "_expect": {"u": true}}\nlater'
-        with patch.object(server.client, "system_one", side_effect=fake.system_one):
+        with patch.object(self.app.client, "system_one", side_effect=fake.system_one):
             status, _, body = self.request(
                 "POST", "/api/workbench/compare", json.dumps({"rows": rows, "variants": variants}), self.post_headers()
             )
@@ -2184,7 +2188,7 @@ class HttpTests(unittest.TestCase):
             }
             for r in run["results"]
         ]
-        with patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")):
+        with patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")):
             status, _, body = self.request(
                 "POST",
                 "/api/workbench/compare/score",
@@ -2204,8 +2208,8 @@ class HttpTests(unittest.TestCase):
         q = {"u": {"type": "noul", "instructions": "Urgent?"}}
         payload = json.dumps({"rows": "a row", "variants": [{"questions": q}, {"questions": q, "model": "gpt-9"}]})
         with (
-            patch.object(server.client, "models", return_value=listed),
-            patch.object(server.client, "system_one", side_effect=AssertionError("Unexpected API call")),
+            patch.object(self.app.client, "models", return_value=listed),
+            patch.object(self.app.client, "system_one", side_effect=AssertionError("Unexpected API call")),
         ):
             status, _, body = self.request("POST", "/api/workbench/compare", payload, self.post_headers())
             one, _, err = self.request(
@@ -2221,7 +2225,8 @@ class HttpTests(unittest.TestCase):
         variants = [{"questions": q}, {"questions": q, "perturb": "lowercase", "average_orders": True}]
         rows = [{"text": "Order", "_expect": {"dept": "sales"}}, {"text": "Held out", "_test": True}]
         with tempfile.TemporaryDirectory() as folder:
-            settings = Settings(environ={"TYPESAFE_DEFAULT_MODEL": "jev-latest"}, env_file=Path(folder) / "absent.env")
+            environ = {"TYPESAFE_DEFAULT_MODEL": "jev-latest", "JEV_LAB_QUIET": "1"}
+            settings = Settings(environ=environ, env_file=Path(folder) / "absent.env")
             client = JevClient(settings, api_key="synthetic-key")
             sent = []
             resolved = None
@@ -2243,8 +2248,8 @@ class HttpTests(unittest.TestCase):
                 return json.loads(raw)
 
             path = "/api/workbench/compare"
+            self.serve(App(settings, client))
             with (
-                patch.object(server, "client", client),
                 patch.object(client, "_post_system_one", side_effect=transport),
                 patch.object(client, "models", side_effect=AssertionError("No model list call")),
             ):
@@ -2335,18 +2340,18 @@ class HttpTests(unittest.TestCase):
         body = {"rows": rows, "variants": variants}
         original = json.dumps(body)
         with (
-            patch.object(server, "MAX_BODY_BYTES", len(original)),
-            patch.object(server.workbench, "BULK_CONCURRENCY", 1),
-            patch.object(server.client, "system_one", side_effect=complete),
-            patch.object(server.client, "models", side_effect=AssertionError("No model list call")),
+            patch.object(self.app, "max_body_bytes", len(original)),
+            patch.object(workbench, "BULK_CONCURRENCY", 1),
+            patch.object(self.app.client, "system_one", side_effect=complete),
+            patch.object(self.app.client, "models", side_effect=AssertionError("No model list call")),
         ):
             status, _, raw = self.request("POST", path, original, headers)
             self.assertEqual(status, 200, raw)
             first = json.loads(raw)
-            self.assertGreater(len(json.dumps(first["calls"]).encode()), server.MAX_BODY_BYTES)
+            self.assertGreater(len(json.dumps(first["calls"]).encode()), self.app.max_body_bytes)
             self.assertEqual(len(fake.calls), 39)
             body["retry"] = first["retry"]
-            self.assertGreater(len(json.dumps(body)), server.MAX_BODY_BYTES)
+            self.assertGreater(len(json.dumps(body)), self.app.max_body_bytes)
             status, _, raw = self.request(
                 "POST", "/api/workbench/estimate", json.dumps(dict(body, kind="compare_retry")), headers
             )
@@ -2385,9 +2390,9 @@ class HttpTests(unittest.TestCase):
         retry_path = compare_path + "/retry"
         estimate_path = "/api/workbench/estimate"
         with (
-            patch.object(server.workbench, "BULK_CONCURRENCY", 1),
-            patch.object(server.client, "system_one", side_effect=complete) as system_one,
-            patch.object(server.client, "models", side_effect=AssertionError("No model list call")),
+            patch.object(workbench, "BULK_CONCURRENCY", 1),
+            patch.object(self.app.client, "system_one", side_effect=complete) as system_one,
+            patch.object(self.app.client, "models", side_effect=AssertionError("No model list call")),
         ):
             original = post(compare_path, {"variants": variants, "rows": rows})
             self.assertEqual(original["source_row_numbers"], [1, 4])
@@ -2445,7 +2450,7 @@ class HttpTests(unittest.TestCase):
             packed = json.dumps({"rows": compact, "option_keys": option_keys, "field": "channel"})
             status, _, expected = self.request("POST", path, full, headers)
             self.assertEqual(status, 200, expected)
-            with patch.object(server, "MAX_BODY_BYTES", len(packed) - 1):
+            with patch.object(self.app, "max_body_bytes", len(packed) - 1):
                 status, _, actual = self.request("POST", path, packed, headers)
                 self.assertEqual(status, 200, actual)
                 self.assertEqual(json.loads(actual), json.loads(expected))
@@ -2459,24 +2464,24 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(status, 400, raw)
 
     def test_model_choice_is_checked_against_the_key(self):
-        self.addCleanup(server.client.set_model, None)
+        self.addCleanup(self.app.client.set_model, None)
         listed = {"models": [{"name": "jev-latest"}, {"name": "jev-preview"}]}  # the list currently holds aliases
-        with patch.object(server.client, "models", return_value=listed):
-            with self.assertRaises(server.BadRequest):
-                server.api_model({"model": "gpt-9"})
-            with self.assertRaises(server.BadRequest):
-                server.api_model({"model": "jev-1.14.0-rc1"})
-            preview = server.api_model({"model": "jev-preview"})
-            versioned = server.api_model({"model": "jev-1.14.0"})  # accepted even though it is not listed
-            status = server.api_model({"model": "jev-latest"})
+        with patch.object(self.app.client, "models", return_value=listed):
+            with self.assertRaises(BadRequest):
+                call(self.app, "/api/model", {"model": "gpt-9"})
+            with self.assertRaises(BadRequest):
+                call(self.app, "/api/model", {"model": "jev-1.14.0-rc1"})
+            preview = call(self.app, "/api/model", {"model": "jev-preview"})
+            versioned = call(self.app, "/api/model", {"model": "jev-1.14.0"})  # accepted even though it is not listed
+            status = call(self.app, "/api/model", {"model": "jev-latest"})
         self.assertEqual((preview["model"], preview["supports_box"]), ("jev-preview", True))
         self.assertEqual((versioned["model"], versioned["supports_box"]), ("jev-1.14.0", True))
         self.assertEqual((status["model"], status["supports_box"]), ("jev-latest", True))  # jev-latest is Jev 1.14
         # Choosing the configured default is not an override.
         self.assertEqual(
-            status["model_source"], "settings" if server.client.settings.model == "jev-latest" else "selected"
+            status["model_source"], "settings" if self.app.client.settings.model == "jev-latest" else "selected"
         )
-        self.assertEqual(server.api_model({"model": ""})["model_source"], "settings")
+        self.assertEqual(call(self.app, "/api/model", {"model": ""})["model_source"], "settings")
 
 
 if __name__ == "__main__":

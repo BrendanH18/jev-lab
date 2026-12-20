@@ -7,6 +7,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from helpers import call, make_app
 from jev import prelabel
 from jev.workbench import WorkbenchError
 from tests.test_prelabel import QUESTIONS
@@ -178,15 +179,14 @@ class PrelabelCSVTests(unittest.TestCase):
             prelabel.import_labels(rows, QUESTIONS, "x" * (3 * workbench.MAX_DATASET_CHARS + 1))
 
     def test_handlers_are_pure_and_registered(self):
-        import server
-
+        app = make_app(self)
         body = {"rows": self.rows, "questions": QUESTIONS}
         with (
             patch("jev.workbench.write_dataset", side_effect=AssertionError("must not save")),
-            patch.object(server.client, "system_one", side_effect=AssertionError("must not call")),
+            patch.object(app.client, "system_one", side_effect=AssertionError("must not call")),
         ):
-            result = server.ROUTES[("POST", "/api/workbench/prelabel/csv/export")](body)
-            out = server.ROUTES[("POST", "/api/workbench/prelabel/csv/import")](dict(body, text=result["csv"]))
+            result = call(app, "/api/workbench/prelabel/csv/export", body)
+            out = call(app, "/api/workbench/prelabel/csv/import", dict(body, text=result["csv"]))
             self.assertEqual(out["counts"]["matched"], 3)
 
 
