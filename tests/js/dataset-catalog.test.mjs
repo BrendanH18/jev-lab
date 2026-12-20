@@ -279,7 +279,7 @@ test("late copy responses cannot replace newer editor settings or cause duplicat
 
 test("filtering and sorting move existing dataset nodes without discarding queue edits", () => {
   const W = { bulk: { datasets: items } };
-  const rows = items.map((item) => ({ dataset: { datasetId: item.id }, style: {}, draft: { label: "human edit" } }));
+  const rows = items.map((item) => ({ dataset: { datasetId: item.id }, draft: { label: "human edit" } }));
   const list = {
     querySelectorAll: () => rows,
     append: (row) => {
@@ -322,12 +322,13 @@ test("filtering and sorting move existing dataset nodes without discarding queue
     catalogDetailsSummary,
     catalogActiveFilters,
     catalogFilterSummary,
+    more: (_key, _label, ...children) => h("details", {}, ...children),
     copyText: (text) => copied.push(text),
   })(filters);
   const select = (label) => nodes(tree).find((node) => node.attrs["aria-label"] === label);
   select("Filter datasets by held-out split").attrs.onchange({ target: { value: "with" } });
-  assert.equal(rows[0].style.display, "");
-  assert.equal(rows[1].style.display, "none");
+  assert.equal(rows[0].hidden, false);
+  assert.equal(rows[1].hidden, true);
   assert.match(dom["#dataset-search-summary"].textContent, /5 rows/);
   select("Sort datasets").attrs.onchange({ target: { value: "name" } });
   assert.deepEqual(
@@ -341,11 +342,11 @@ test("filtering and sorting move existing dataset nodes without discarding queue
   assert.deepEqual(copied, ["tickets"], "copy reflects current filtered order without loading datasets");
   select("Minimum rows without labels").attrs.oninput({ target: { value: "4" } });
   assert.ok(
-    rows.every((row) => row.style.display === "none"),
+    rows.every((row) => row.hidden === true),
     "count bounds combine with the held-out filter",
   );
   select("Filter datasets by held-out split").attrs.onchange({ target: { value: "all" } });
-  assert.equal(rows.find((row) => row.dataset.datasetId === "orders").style.display, "");
+  assert.equal(rows.find((row) => row.dataset.datasetId === "orders").hidden, false);
   assert.equal(dom["#dataset-catalog-download"].disabled, false);
   select("Sort datasets").attrs.onchange({ target: { value: "unlabeled" } });
   assert.deepEqual(
@@ -355,7 +356,7 @@ test("filtering and sorting move existing dataset nodes without discarding queue
   assert.ok(rows.every((row) => row.draft.label === "human edit"));
   select("Dataset search field").attrs.onchange({ target: { value: "notes" } });
   select("Exclude dataset phrase").attrs.oninput({ target: { value: "email" } });
-  assert.equal(rows.find((row) => row.dataset.datasetId === "tickets").style.display, "none");
+  assert.equal(rows.find((row) => row.dataset.datasetId === "tickets").hidden, true);
   select("Search datasets").attrs.oninput({ target: { value: "missing" } });
   assert.equal(dom["#dataset-search-empty"].hidden, false);
   nodes(tree)
@@ -365,7 +366,7 @@ test("filtering and sorting move existing dataset nodes without discarding queue
   assert.equal(select("Minimum rows without labels").value, "");
   assert.equal(select("Exclude dataset phrase").value, "");
   assert.equal(select("Dataset search field").value, "all");
-  assert.ok(rows.every((row) => row.style.display === ""));
+  assert.ok(rows.every((row) => row.hidden === false));
   assert.deepEqual(
     rows.map((row) => row.dataset.datasetId),
     items.map((item) => item.id),
@@ -383,7 +384,7 @@ test("filtering and sorting move existing dataset nodes without discarding queue
   for (const [label, value, expected] of addedBounds) {
     select(label).attrs.oninput({ target: { value } });
     assert.deepEqual(
-      rows.filter((row) => row.style.display === "").map((row) => row.dataset.datasetId),
+      rows.filter((row) => row.hidden === false).map((row) => row.dataset.datasetId),
       expected,
     );
     nodes(tree)
@@ -392,7 +393,7 @@ test("filtering and sorting move existing dataset nodes without discarding queue
     assert.equal(select(label).value, "");
   }
   select("Filter datasets by saved timestamp").attrs.onchange({ target: { value: "with" } });
-  assert.ok(rows.every((row) => row.style.display === "none"));
+  assert.ok(rows.every((row) => row.hidden === true));
   select("Filter datasets by saved timestamp").attrs.onchange({ target: { value: "all" } });
   for (const [sort, expected] of [
     ["tuning", ["orders", "tickets", "reviews"]],
@@ -408,11 +409,11 @@ test("filtering and sorting move existing dataset nodes without discarding queue
   }
   select("Dataset workflow preset").attrs.onchange({ target: { value: "unscored" } });
   assert.deepEqual(
-    rows.filter((row) => row.style.display === "").map((row) => row.dataset.datasetId),
+    rows.filter((row) => row.hidden === false).map((row) => row.dataset.datasetId),
     ["tickets"],
   );
   select("Dataset workflow preset").attrs.onchange({ target: { value: "evaluated" } });
-  assert.ok(rows.every((row) => row.style.display === "none"));
+  assert.ok(rows.every((row) => row.hidden === true));
   nodes(tree)
     .find((node) => node.tag === "button" && node.children[0] === "Clear dataset filters")
     .attrs.onclick();

@@ -22,6 +22,7 @@ import {
 } from "./agreement.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
+import { more } from "./workbench-bulk-labels.js";
 import { loadPictureUrls, rowText } from "./workbench-bulk-inputs.js";
 import { refreshLabeledRows } from "./workbench-datasets.js";
 import { labelOptions, queueClasses, shownAnswer } from "./workbench-review.js";
@@ -85,10 +86,10 @@ function agreementSessionPanel(id, run) {
   const preview = run.sessionPreview;
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "div",
-      { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         {
@@ -103,39 +104,32 @@ function agreementSessionPanel(id, run) {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "Recovery keeps your second labels, explicit settlement choices, and original sample. Restore needs the unchanged saved dataset and questions; saved labels stay hidden until you press Compare. Pictures travel separately.",
+      { class: "faint text-xs" },
+      "Keeps your second labels, settlement choices and the sample. Restoring needs the unchanged dataset and questions. Pictures travel separately.",
     ),
     run.sample && !run.sample.session_context
       ? h(
           "p",
-          { class: "faint" },
+          { class: "text-warning text-sm" },
           "Saving settlements changed this dataset. Remaining labels stay on this page, but the original session can no longer be downloaded. Download before saving settlements when you need recovery.",
-        )
-      : null,
-    run.pendingSettlements?.length
-      ? h(
-          "p",
-          { class: "faint" },
-          `${run.pendingSettlements.length} settlement choice${run.pendingSettlements.length === 1 ? "" : "s"} will appear after Compare.`,
         )
       : null,
     preview
       ? h(
           "div",
-          { class: "callout" },
+          { class: "stack" },
+          h("b", {}, "Agreement session preview"),
+          h(
+            "p",
+            { class: "muted" },
+            `${preview.result.counts.rows} sampled rows · ${preview.result.counts.labels} second labels · ${preview.result.counts.settlements} settlement choices. No saved changes or model calls.`,
+          ),
           h(
             "div",
-            {},
-            h("b", {}, "Agreement session preview"),
-            h(
-              "p",
-              { class: "muted" },
-              `${preview.result.counts.rows} sampled rows · ${preview.result.counts.labels} second labels · ${preview.result.counts.settlements} settlement choices. No saved changes or model calls.`,
-            ),
+            { class: "cluster" },
             h(
               "button",
-              { class: "btn sm primary", disabled: run.busy, onclick: () => acceptAgreementSession(id) },
+              { class: "btn sm", disabled: run.busy, onclick: () => acceptAgreementSession(id) },
               "Accept restored agreement session",
             ),
             h(
@@ -254,13 +248,12 @@ export function agreeButton(x) {
 export function agreePanel(x) {
   const a = agreeRun(x.id);
   const rows = h("input", {
-    class: "input sm",
+    class: "input sm num-input",
     type: "number",
     min: "1",
     max: "200",
     step: "1",
     value: a.rows,
-    style: { width: "70px" },
     "aria-label": `Rows to sample from ${x.id}`,
   });
   rows.addEventListener("input", () => {
@@ -271,20 +264,13 @@ export function agreePanel(x) {
     { class: "check-item agree" },
     h(
       "p",
-      { class: "muted", style: { fontSize: "12.5px", margin: 0 } },
-      "Every accuracy here compares answers with these labels, so it is only as good as they are. Draw a random sample of the labeled rows, and have someone who did not label them label it again, without looking at the saved labels: here, or in the CSV. ",
-      "The comparison shows, for each question, how often the two agree and Cohen's kappa, the agreement beyond chance. Nothing here calls the model.",
+      { class: "muted text-sm" },
+      "Have someone who did not label these rows label a random sample again, without looking at the saved labels. Nothing here calls the model.",
     ),
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
-      h(
-        "label",
-        { class: "faint", style: { fontSize: "12px", display: "flex", gap: "6px", alignItems: "center" } },
-        "Sample",
-        rows,
-        "labeled rows",
-      ),
+      { class: "cluster" },
+      h("label", { class: "faint cluster text-xs" }, "Sample", rows, "labeled rows"),
       h(
         "button",
         { class: "btn sm", disabled: a.busy, onclick: () => drawAgreeSample(x.id) },
@@ -293,7 +279,14 @@ export function agreePanel(x) {
           : [icon("layers"), a.sample ? "Draw a new sample" : "Draw sample"],
       ),
     ),
-    agreementSessionPanel(x.id, a),
+    a.pendingSettlements?.length
+      ? h(
+          "p",
+          { class: "muted text-sm" },
+          `${a.pendingSettlements.length} settlement choice${a.pendingSettlements.length === 1 ? "" : "s"} will appear after Compare.`,
+        )
+      : null,
+    more(`agreement:${x.id}`, "Save or restore agreement labels", agreementSessionPanel(x.id, a)),
     a.sample ? agreeSampleView(x, a) : null,
     a.report ? agreeReport(x, a) : null,
   );
@@ -342,8 +335,8 @@ function agreeSampleView(x, a) {
       { class: `queue-item${done ? " done" : ""}` },
       h(
         "div",
-        { style: { display: "flex", gap: "6px", alignItems: "center" } },
-        h("span", { class: "faint mono", style: { fontSize: "11.5px" } }, `row ${item.number}`),
+        { class: "cluster" },
+        h("span", { class: "faint mono text-xs" }, `row ${item.number}`),
         done ? h("span", { class: "badge good" }, icon("check"), "labeled") : null,
       ),
       picture ? h("img", { src: picture, alt: item.row._image, class: "row-thumb" }) : null,
@@ -378,7 +371,7 @@ function agreeSampleView(x, a) {
       ),
     );
   };
-  const file = h("input", { type: "file", accept: ".csv,.tsv,.txt", style: { display: "none" } });
+  const file = h("input", { type: "file", accept: ".csv,.tsv,.txt", hidden: true });
   file.addEventListener("change", async () => {
     const f = file.files[0];
     if (f) await compareAgreement(x.id, await f.text());
@@ -388,10 +381,10 @@ function agreeSampleView(x, a) {
   };
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "div",
-      { class: "faint", style: { fontSize: "12px" } },
+      { class: "faint text-xs" },
       `${s.items.length} of ${s.eligible} labeled rows, drawn at random. Each row asks only the questions its saved labels cover, since only those are compared. `,
       "The saved labels stay hidden until you compare; the rows box shows them if this dataset is loaded there, so label from this list.",
     ),
@@ -399,27 +392,27 @@ function agreeSampleView(x, a) {
     h("div", { class: "queue-list" }, s.items.map(card)),
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
-        { class: "btn sm primary", disabled: a.busy || !given, onclick: () => compareAgreement(x.id) },
+        { class: "btn sm", disabled: a.busy || !given, onclick: () => compareAgreement(x.id) },
         a.busy
           ? [h("span", { class: "spin" }), " Comparing…"]
           : [icon("check"), `Compare ${given} labeled row${given === 1 ? "" : "s"}`],
       ),
-      h("span", { class: "faint", style: { fontSize: "12px" } }, "or"),
+      h("span", { class: "faint text-xs" }, "or"),
       h("button", { class: "btn sm ghost", onclick: download }, icon("save"), "Download CSV"),
       h("button", { class: "btn sm ghost", disabled: a.busy, onclick: () => file.click() }, "Compare a filled-in CSV"),
       file,
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "The CSV has the rows without their labels and an empty ",
+      { class: "faint text-xs" },
+      "In the CSV, fill the ",
       h("code", {}, "label:<question>"),
-      ' column for each question; a "-" marks a label the saved labels do not have. Keep its ',
+      " columns and keep ",
       h("code", {}, "row_id"),
-      " column. Share the questions' instructions with the person labeling, as the model reads them.",
+      '. A "-" marks a label the saved labels do not have. Send the questions\' instructions along.',
     ),
   );
 }
@@ -439,10 +432,10 @@ export function agreeQuestions(questions) {
   return h(
     "details",
     { open: true },
-    h("summary", { class: "muted", style: { fontSize: "12.5px" } }, "The questions, as the model reads them"),
+    h("summary", { class: "muted text-sm" }, "The questions, as the model reads them"),
     h(
       "dl",
-      { style: { fontSize: "12.5px", margin: "6px 0 0" } },
+      { class: "label-guide" },
       Object.entries(questions).map(([qid, q]) => [
         h(
           "dt",
@@ -452,12 +445,12 @@ export function agreeQuestions(questions) {
         ),
         h(
           "dd",
-          { style: { margin: "2px 0 8px 14px" } },
+          {},
           text(q.instructions),
           options(q).length
             ? h(
                 "ul",
-                { class: "faint", style: { margin: "2px 0 0", paddingLeft: "18px" } },
+                { class: "faint" },
                 options(q).map(([name, d]) => h("li", {}, h("b", {}, name), d && d !== name ? ` · ${text(d)}` : "")),
               )
             : null,
@@ -546,7 +539,7 @@ function agreeReport(x, a) {
   };
   return h(
     "div",
-    { class: "check-report grid", id: `agree-${x.id}`, style: { gap: "8px" } },
+    { class: "check-report stack", id: `agree-${x.id}` },
     h(
       "div",
       { class: "stat-row" },
@@ -556,19 +549,19 @@ function agreeReport(x, a) {
         o.rows ? withCI(`${o.rows_agree} of ${o.rows} · ${pct(o.rows_agreement, 1)}`, o.rows_low, o.rows_high) : "—",
       ),
     ),
-    notes.length ? h("div", { class: "faint", style: { fontSize: "12px" } }, notes.join(" · ")) : null,
+    notes.length ? h("div", { class: "faint text-xs" }, notes.join(" · ")) : null,
     rep.problems_total
       ? h(
           "details",
           {},
           h(
             "summary",
-            { class: "muted", style: { fontSize: "12.5px" } },
+            { class: "muted text-sm" },
             `${plural(rep.problems_total, "label")} that fit no answer, skipped`,
           ),
           h(
             "ul",
-            { class: "faint", style: { fontSize: "12px", margin: "4px 0 0", paddingLeft: "18px" } },
+            { class: "faint text-xs" },
             rep.problems.map((p) => h("li", {}, p)),
             rep.problems_total > rep.problems.length
               ? h("li", {}, `…and ${rep.problems_total - rep.problems.length} more`)
@@ -614,7 +607,7 @@ function agreeReport(x, a) {
                   ),
                   h(
                     "td",
-                    { style: { fontSize: "12px" } },
+                    { class: "text-xs" },
                     q.mixups.length
                       ? `saved ${shownAnswer(q.mixups[0].first)}, second ${shownAnswer(q.mixups[0].second)} · ${plural(q.mixups[0].rows, "row")}`
                       : "none",
@@ -634,8 +627,8 @@ function agreeReport(x, a) {
           h("h3", { class: "cal-h" }, `Where they differ · ${rep.disagreements_total}`),
           h(
             "p",
-            { class: "faint", style: { fontSize: "12.5px", margin: 0 } },
-            "Settle each one: keep the saved label, take the second, choose another, or leave the row unlabeled for that question. A difference often means the question can be read two ways; sharpen its instructions or option descriptions too.",
+            { class: "faint text-xs" },
+            "Keep the saved label, take the second, choose another, or leave the row unlabeled for that question. A difference often means the question can be read two ways.",
           ),
           h(
             "div",
@@ -659,12 +652,7 @@ function agreeReport(x, a) {
                   h(
                     "tr",
                     {},
-                    h(
-                      "td",
-                      { class: "row", style: { maxWidth: "320px" } },
-                      h("span", { class: "faint mono" }, `${d.number} `),
-                      rowText(d.row),
-                    ),
+                    h("td", { class: "row" }, h("span", { class: "faint mono" }, `${d.number} `), rowText(d.row)),
                     h("td", { class: "mono" }, d.question),
                     h("td", {}, shownAnswer(d.first)),
                     h("td", {}, shownAnswer(d.second)),
@@ -677,16 +665,16 @@ function agreeReport(x, a) {
           rep.disagreements_total > rep.disagreements.length
             ? h(
                 "p",
-                { class: "faint", style: { fontSize: "12px", margin: 0 } },
+                { class: "faint text-xs" },
                 `Showing the first ${rep.disagreements.length}; settle these and compare again for the rest.`,
               )
             : null,
           h(
             "div",
-            { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+            { class: "cluster" },
             h(
               "button",
-              { class: "btn sm primary", disabled: a.busy || !settled.length, onclick: () => saveSettled(x.id) },
+              { class: "btn sm", disabled: a.busy || !settled.length, onclick: () => saveSettled(x.id) },
               icon("save"),
               settled.length
                 ? `Save settled labels on ${settled.length} row${settled.length === 1 ? "" : "s"} to “${x.name || x.id}”`
@@ -694,7 +682,7 @@ function agreeReport(x, a) {
             ),
             h(
               "span",
-              { class: "faint", style: { fontSize: "12px" } },
+              { class: "faint text-xs" },
               "Only labels that change the saved one are written. Rows and labels are saved, never answers.",
             ),
           ),
@@ -702,9 +690,8 @@ function agreeReport(x, a) {
       : null,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "Kappa is 1 when the two always agree and 0 when they agree only as often as two people labeling at random with the same label mix would. ",
-      "When two people agree on fewer labels than a target accuracy, an accuracy measured near that target depends on who labeled the rows as much as on the model: settle the differences, or sharpen the question, before you tune to it. ",
+      { class: "faint text-xs" },
+      "Kappa is 1 when the two always agree and 0 when they agree only as often as chance. An accuracy near or above this agreement depends on who labeled the rows as much as on the model. ",
       o.rows && o.rows < 50 ? `${plural(o.rows, "row")} give a wide interval; sample more to rely on it.` : "",
     ),
   );

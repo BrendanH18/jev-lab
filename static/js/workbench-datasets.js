@@ -24,6 +24,7 @@ import {
 import { createHistory } from "./history.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
+import { more } from "./workbench-bulk-labels.js";
 import { rowsText, bulkUnsaved, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { replaceRows, settleLabels } from "./workbench-bulk.js";
 import { recalibrate } from "./workbench-calibrate.js";
@@ -31,7 +32,7 @@ import { checkItem, reloadCheckSlices } from "./workbench-checks.js";
 import { repolicy } from "./workbench-policy.js";
 import { agreeButton, agreePanel } from "./workbench-dataset-agreement.js";
 import { bundleImportForm, exportBundle } from "./workbench-dataset-bundles.js";
-import { testControl } from "./workbench-dataset-holdout.js";
+import { testControl, testSummary } from "./workbench-dataset-holdout.js";
 import { preparedLabelsUnsaved } from "./workbench-labeling.js";
 import { confirmReviewDiscard } from "./workbench-review.js";
 
@@ -325,9 +326,6 @@ export function renderDatasets() {
   withQ.addEventListener("change", () => {
     d.withQuestions = withQ.checked;
   });
-  const labeledText = (x) =>
-    `${x.rows} row${x.rows === 1 ? "" : "s"} · ${x.labeled} labeled` +
-    (x.questions ? ` · ${x.questions} question${x.questions === 1 ? "" : "s"}` : "");
   const catalogOrder = sortedCatalog(b.datasets, filters.sort);
   return h(
     "div",
@@ -335,14 +333,14 @@ export function renderDatasets() {
     h(
       "div",
       { class: "panel-head" },
-      h("h2", {}, "Datasets · data/workbench/datasets/"),
+      h("h2", {}, "Datasets"),
       h("div", { class: "spacer" }),
       h(
         "span",
         {
           class: "badge warning",
           id: "ds-unsaved",
-          style: { display: bulkUnsaved() ? "" : "none" },
+          hidden: !bulkUnsaved(),
           title: "A reload would lose these rows or labels",
         },
         "Unsaved rows or labels",
@@ -350,35 +348,31 @@ export function renderDatasets() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
+      { class: "panel-body stack gap-3" },
       h(
         "div",
-        { class: "grid", style: { gap: "6px" } },
+        { class: "dataset-save" },
         name,
         notes,
         h(
-          "label",
-          { class: "toggle", style: { gap: "6px" } },
-          withQ,
-          h("span", { class: "track" }),
-          "Save the selected questions with the rows",
-        ),
-        h(
-          "div",
-          {},
-          h(
-            "button",
-            { class: "btn sm", id: "dataset-save", disabled: b.datasetSaveBusy, onclick: saveDataset },
-            b.datasetSaveBusy ? "Saving rows and labels…" : [icon("check"), "Save rows and labels"],
-          ),
+          "button",
+          { class: "btn", id: "dataset-save", disabled: b.datasetSaveBusy, onclick: saveDataset },
+          b.datasetSaveBusy ? "Saving rows and labels…" : [icon("check"), "Save rows and labels"],
         ),
       ),
       h(
-        "p",
-        { class: "faint", style: { fontSize: "12px" } },
-        "Saves the rows box, with the labels you chose in the results table, as one JSON file you can commit. Only rows and labels are saved, never answers: run a loaded dataset to get answers.",
+        "label",
+        { class: "toggle" },
+        withQ,
+        h("span", { class: "track" }),
+        "Save the selected questions with the rows",
       ),
-      bundleImportForm(),
+      h(
+        "p",
+        { class: "faint text-xs" },
+        (b.datasets.length ? "" : "No saved datasets yet. ") +
+          "Saves the rows box and your labels to data/workbench/datasets/, never the model's answers.",
+      ),
       b.datasets.some((x) => x.check)
         ? h(
             "datalist",
@@ -386,78 +380,91 @@ export function renderDatasets() {
             (W.compare.models || []).map((n) => h("option", { value: n })),
           )
         : null,
-      datasetSearchControls(filters),
       b.datasets.length
-        ? h(
-            "div",
-            { id: "dataset-search-results" },
-            catalogOrder.map((x) =>
-              h(
-                "div",
-                {
-                  class: "item dataset-search-item",
-                  "data-dataset-id": x.id,
-                  style: { display: matchesCatalog(x, filters) ? "" : "none" },
-                },
-                h(
-                  "div",
-                  { class: "grid", style: { gap: "2px" } },
-                  h(
-                    "div",
-                    { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
-                    h("b", {}, x.name || x.id),
-                    h("code", { class: "faint" }, x.id),
-                    x.id === d.id ? h("span", { class: "badge" }, "loaded") : null,
-                  ),
-                  h(
-                    "span",
-                    { class: "faint", style: { fontSize: "12px" } },
-                    labeledText(x) + (x.saved_at ? ` · saved ${x.saved_at.slice(0, 10)}` : ""),
-                  ),
-                  h("span", { class: "faint", style: { fontSize: "12px" } }, catalogProgress(x)),
-                  x.notes ? h("span", { class: "muted", style: { fontSize: "12px" } }, x.notes) : null,
-                ),
-                h(
-                  "div",
-                  { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
-                  h("button", { class: "btn sm", onclick: () => loadDataset(x.id) }, "Load"),
-                  h(
-                    "button",
-                    {
-                      class: "btn sm",
-                      disabled: b.datasetCopyBusy || !canCopyDataset(x),
-                      title: canCopyDataset(x)
-                        ? "Load rows, labels, questions and rules under a new name; save explicitly"
-                        : "Use Download ZIP and Import to copy the held-out evaluation history too",
-                      onclick: () => loadDatasetCopy(x.id),
-                    },
-                    "Load as copy",
-                  ),
-                  h("button", { class: "btn sm", onclick: () => exportBundle(x.id) }, "Download ZIP"),
-                  x.labeled && x.questions ? agreeButton(x) : null,
-                  testControl(x),
-                  x.id === d.id ? datasetHistory.button(x.id) : null,
-                  W.guides?.toggle(x),
-                  h(
-                    "button",
-                    {
-                      class: "btn sm ghost danger",
-                      "aria-label": `Delete ${x.id}`,
-                      onclick: () => deleteDataset(x.id, x.revision),
-                    },
-                    icon("trash"),
-                  ),
-                ),
-                x.check ? checkItem(x) : null,
-                b.agreeRuns[x.id]?.open ? agreePanel(x) : null,
-                W.guides?.panel(x),
-                x.id === d.id ? datasetHistory.panel(x.id) : null,
-              ),
-            ),
-          )
-        : h("div", { class: "empty" }, "No saved datasets yet. Label some rows, name them, and save."),
-      datasetHistory.deleted(),
+        ? [datasetSearchControls(filters), h("div", { id: "dataset-search-results" }, catalogOrder.map(datasetItem))]
+        : null,
+      more(
+        "datasets",
+        "Import or recover a dataset",
+        h("div", { class: "stack gap-4" }, bundleImportForm(), datasetHistory.deleted()),
+      ),
     ),
+  );
+}
+
+// One saved dataset: what it holds, Load, and its check. Everything else waits behind a disclosure.
+function datasetItem(x) {
+  const b = W.bulk;
+  const loaded = x.id === b.dataset.id;
+  const copyable = canCopyDataset(x);
+  return h(
+    "div",
+    { class: "item dataset-search-item", "data-dataset-id": x.id, hidden: !matchesCatalog(x, b.datasetSearch) },
+    h(
+      "div",
+      { class: "dataset-head" },
+      h(
+        "div",
+        { class: "stack gap-1" },
+        h(
+          "div",
+          { class: "cluster" },
+          h("b", {}, x.name || x.id),
+          h("code", { class: "faint" }, x.id),
+          loaded ? h("span", { class: "badge" }, "loaded") : null,
+        ),
+        h(
+          "span",
+          { class: "faint text-xs" },
+          `${x.rows} row${x.rows === 1 ? "" : "s"} · ${x.labeled} labeled` +
+            (x.questions ? ` · ${x.questions} question${x.questions === 1 ? "" : "s"}` : "") +
+            (x.saved_at ? ` · saved ${x.saved_at.slice(0, 10)}` : ""),
+        ),
+        h("span", { class: "faint text-xs" }, catalogProgress(x)),
+        testSummary(x),
+        x.notes ? h("span", { class: "muted text-xs" }, x.notes) : null,
+      ),
+      h("button", { class: "btn sm", onclick: () => loadDataset(x.id) }, "Load"),
+    ),
+    more(
+      `dataset:${x.id}`,
+      "More dataset actions",
+      h(
+        "div",
+        { class: "cluster" },
+        h(
+          "button",
+          {
+            class: "btn sm",
+            disabled: b.datasetCopyBusy || !copyable,
+            title: copyable
+              ? "Load rows, labels, questions and rules under a new name; save explicitly"
+              : "Use Download ZIP and Import to copy the held-out evaluation history too",
+            onclick: () => loadDatasetCopy(x.id),
+          },
+          "Load as copy",
+        ),
+        h("button", { class: "btn sm", onclick: () => exportBundle(x.id) }, "Download ZIP"),
+        x.labeled && x.questions ? agreeButton(x) : null,
+        testControl(x),
+        loaded ? datasetHistory.button(x.id) : null,
+        W.guides?.toggle(x),
+        h(
+          "button",
+          {
+            class: "btn sm danger",
+            "aria-label": `Delete ${x.id}`,
+            onclick: () => deleteDataset(x.id, x.revision),
+          },
+          icon("trash"),
+          "Delete",
+        ),
+      ),
+    ),
+    x.check ? checkItem(x) : null,
+    b.agreeRuns[x.id]?.open ? agreePanel(x) : null,
+    W.guides?.panel(x),
+    loaded ? datasetHistory.panel(x.id) : null,
   );
 }
 
@@ -492,7 +499,7 @@ function datasetSearchControls(filters) {
     ordered().forEach((item) => {
       const row = nodes.get(item.id);
       if (row) {
-        row.style.display = matches.has(item.id) ? "" : "none";
+        row.hidden = !matches.has(item.id);
         list.append(row);
       }
     });
@@ -505,7 +512,7 @@ function datasetSearchControls(filters) {
     const summaryCopy = $("#dataset-catalog-copy-summary");
     if (summaryCopy) summaryCopy.disabled = !shown.length;
     const empty = $("#dataset-search-empty");
-    if (empty) empty.hidden = !W.bulk.datasets.length || !!shown.length;
+    if (empty) empty.hidden = !!shown.length;
     const download = $("#dataset-catalog-download");
     if (download) download.disabled = !shown.length;
     const idsCopy = $("#dataset-catalog-copy-ids");
@@ -514,8 +521,10 @@ function datasetSearchControls(filters) {
     if (jsonDownload) jsonDownload.disabled = !shown.length;
     const active = catalogActiveFilters(filters);
     const activeCount = $("#dataset-catalog-active-count");
-    if (activeCount)
+    if (activeCount) {
       activeCount.textContent = `${active.length} active dataset filter${active.length === 1 ? "" : "s"}`;
+      activeCount.hidden = !active.length;
+    }
     const filterSummary = $("#dataset-catalog-filter-summary");
     if (filterSummary) filterSummary.textContent = catalogFilterSummary(filters);
     $("#dataset-catalog-filter-chips")?.replaceChildren?.(...activeChips());
@@ -542,31 +551,27 @@ function datasetSearchControls(filters) {
     (controls[key] = h(
       "select",
       {
-        class: "input",
+        class: "input sm",
         "aria-label": label,
         onchange: (event) => setFilter(key, event.target.value),
       },
       options.map(([value, text]) => h("option", { value, selected: filters[key] === value }, text)),
     ));
-  const numberFilter = (key, label, range) =>
+  const field = (key, label, attrs) =>
     h(
       "label",
-      { class: "faint" },
+      { class: "field" },
       label,
-      " ",
       (controls[key] = h("input", {
         class: "input sm",
-        type: "number",
-        min: 0,
-        ...range,
+        ...attrs,
         value: filters[key],
         "aria-label": label,
-        style: { width: "90px" },
         oninput: (event) => setFilter(key, event.target.value),
       })),
     );
-  const countFilter = (key, label) => numberFilter(key, label, { step: 1 });
-  const shareFilter = (key, label) => numberFilter(key, label, { max: 100, step: "any" });
+  const countFilter = (key, label) => field(key, label, { type: "number", min: 0, step: 1 });
+  const shareFilter = (key, label) => field(key, label, { type: "number", min: 0, max: 100, step: "any" });
   const applyFilters = (next, saveUndo = true) => {
     if (saveUndo) remember();
     Object.assign(filters, next);
@@ -579,350 +584,297 @@ function datasetSearchControls(filters) {
     search.focus();
   };
   const shown = visible();
+  const active = catalogActiveFilters(filters).length;
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     search,
-    h(
-      "div",
-      { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
-      select("searchField", "Dataset search field", [
-        ["all", "Name, ID and notes"],
-        ["name", "Name only"],
-        ["id", "ID only"],
-        ["notes", "Notes only"],
-      ]),
-      select("searchMode", "Dataset search matching", [
-        ["phrase", "Match phrase"],
-        ["all-words", "Match every word"],
-        ["any-word", "Match any word"],
-        ["exact-field", "Match a whole metadata field"],
-      ]),
-      (controls.exclude = h("input", {
-        class: "input",
-        type: "search",
-        value: filters.exclude,
-        placeholder: "Exclude matching phrase",
-        "aria-label": "Exclude dataset phrase",
-        oninput: (event) => setFilter("exclude", event.target.value),
-      })),
-      select("notes", "Filter datasets by notes", [
-        ["all", "Any notes"],
-        ["with", "With notes"],
-        ["without", "Without notes"],
-      ]),
-      h(
-        "label",
-        { class: "faint" },
-        "Quick view ",
-        h(
-          "select",
-          {
-            class: "input",
-            "aria-label": "Dataset workflow preset",
-            onchange: (event) => {
-              applyFilters(catalogPreset(event.target.value));
-              event.target.value = "";
-            },
-          },
-          h("option", { value: "" }, "Choose a workflow…"),
-          h("option", { value: "label" }, "Continue partial labeling"),
-          h("option", { value: "unlabeled" }, "Start labeling"),
-          h("option", { value: "check" }, "Prepare a saved check"),
-          h("option", { value: "unscored" }, "Held-out splits never scored"),
-          h("option", { value: "evaluated" }, "Held-out splits already scored"),
-        ),
-      ),
-      select("check", "Filter datasets by saved check", [
-        ["all", "All checks"],
-        ["with", "With a saved check"],
-        ["without", "Without a saved check"],
-      ]),
-      select("labels", "Filter datasets by labeling status", [
-        ["all", "All labeling states"],
-        ["none", "No rows labeled"],
-        ["some", "Some rows labeled"],
-        ["every", "Every row has a label"],
-      ]),
-      select("questions", "Filter datasets by saved questions", [
-        ["all", "All question states"],
-        ["with", "With saved questions"],
-        ["without", "Without saved questions"],
-      ]),
-      select("timestamp", "Filter datasets by saved timestamp", [
-        ["all", "Any saved timestamp"],
-        ["with", "With a saved timestamp"],
-        ["without", "Without a saved timestamp"],
-      ]),
-      select("test", "Filter datasets by held-out split", [
-        ["all", "All test splits"],
-        ["with", "With held-out rows"],
-        ["without", "Without held-out rows"],
-      ]),
-      select("guidelines", "Filter datasets by labeling guidelines", [
-        ["all", "All guideline states"],
-        ["with", "With guidelines"],
-        ["without", "Without guidelines"],
-      ]),
-      select("sort", "Sort datasets", [
-        ["saved", "Saved order"],
-        ["label-share-desc", "Highest labeled share first"],
-        ["newest", "Newest saved first"],
-        ["oldest", "Oldest saved first"],
-        ["label-share", "Lowest labeled share first"],
-        ["name", "Name A–Z"],
-        ["name-desc", "Name Z–A"],
-        ["rows", "Most rows first"],
-        ["rows-asc", "Fewest rows first"],
-        ["labeled", "Most labeled rows first"],
-        ["unlabeled", "Most rows without labels"],
-        ["questions", "Most questions first"],
-        ["held-out", "Most held-out rows first"],
-        ["labeled-asc", "Fewest labeled rows first"],
-        ["unlabeled-asc", "Fewest rows without labels"],
-        ["questions-asc", "Fewest questions first"],
-        ["held-out-asc", "Fewest held-out rows first"],
-        ["guidelines", "Most guideline questions first"],
-        ["guidelines-asc", "Fewest guideline questions first"],
-        ["tuning", "Most tuning rows first"],
-        ["tuning-asc", "Fewest tuning rows first"],
-        ["looks", "Most test evaluations first"],
-        ["looks-asc", "Fewest test evaluations first"],
-        ["tuning-labeled", "Most labeled tuning rows first"],
-        ["tuning-labeled-asc", "Fewest labeled tuning rows first"],
-        ["held-out-share", "Highest held-out row share first"],
-        ["held-out-share-asc", "Lowest held-out row share first"],
-        ["guideline-share", "Highest guideline share first"],
-        ["guideline-share-asc", "Lowest guideline share first"],
-        ["tuning-unlabeled", "Most tuning rows without labels"],
-        ["tuning-unlabeled-asc", "Fewest tuning rows without labels"],
-        ["held-out-unlabeled", "Most held-out rows without labels"],
-        ["held-out-unlabeled-asc", "Fewest held-out rows without labels"],
-        ["tuning-label-share", "Highest tuning labeled share first"],
-        ["tuning-label-share-asc", "Lowest tuning labeled share first"],
-        ["held-out-label-share", "Highest held-out labeled share first"],
-        ["held-out-label-share-asc", "Lowest held-out labeled share first"],
-      ]),
-    ),
-    h(
-      "details",
-      {},
-      h("summary", {}, "Filter by counts"),
+    more(
+      "catalog",
+      "Filters, sorting and catalog tools",
       h(
         "div",
-        { style: { display: "flex", gap: "8px", flexWrap: "wrap", paddingTop: "8px" } },
-        countFilter("minRows", "Minimum rows"),
-        countFilter("maxRows", "Maximum rows"),
-        countFilter("minLabeled", "Minimum labeled rows"),
-        countFilter("maxLabeled", "Maximum labeled rows"),
-        countFilter("minUnlabeled", "Minimum rows without labels"),
-        countFilter("minQuestions", "Minimum saved questions"),
-        countFilter("maxQuestions", "Maximum saved questions"),
-        countFilter("maxUnlabeled", "Maximum rows without labels"),
-        countFilter("minHeldOut", "Minimum held-out rows"),
-        countFilter("maxHeldOut", "Maximum held-out rows"),
-        countFilter("minGuidelines", "Minimum guideline questions"),
-        countFilter("maxGuidelines", "Maximum guideline questions"),
-        countFilter("minTuning", "Minimum tuning rows"),
-        countFilter("maxTuning", "Maximum tuning rows"),
-        countFilter("minLooks", "Minimum test evaluations"),
-        countFilter("maxLooks", "Maximum test evaluations"),
-        shareFilter("minLabelShare", "Minimum labeled share (%)"),
-        shareFilter("maxLabelShare", "Maximum labeled share (%)"),
-      ),
-    ),
-    h(
-      "details",
-      {},
-      h("summary", {}, "Split labeling and guideline coverage"),
-      h(
-        "div",
-        { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
-        (controls.idPrefix = h("input", {
-          class: "input",
-          type: "search",
-          value: filters.idPrefix,
-          placeholder: "Dataset ID starts with",
-          "aria-label": "Dataset ID prefix",
-          oninput: (event) => setFilter("idPrefix", event.target.value),
-        })),
-        ...[
-          ["idSuffix", "Dataset ID suffix"],
-          ["namePrefix", "Dataset name prefix"],
-          ["nameSuffix", "Dataset name suffix"],
-        ].map(
-          ([key, label]) =>
-            (controls[key] = h("input", {
-              class: "input",
-              type: "search",
-              value: filters[key],
-              placeholder: label,
-              "aria-label": label,
-              oninput: (event) => setFilter(key, event.target.value),
-            })),
-        ),
-        select("tuningLabels", "Filter datasets by tuning row labels", [
-          ["all", "Any tuning label progress"],
-          ["none", "No tuning rows labeled"],
-          ["some", "Some tuning rows labeled"],
-          ["every", "Every tuning row has a label"],
-        ]),
-        select("heldOutLabels", "Filter datasets by held-out row labels", [
-          ["all", "Any held-out label progress"],
-          ["none", "No held-out rows labeled"],
-          ["some", "Some held-out rows labeled"],
-          ["every", "Every held-out row has a label"],
-        ]),
+        { class: "stack gap-3" },
         h(
           "div",
-          { style: { display: "flex", flexWrap: "wrap", gap: "8px" } },
-          countFilter("minTuningLabeled", "Minimum labeled tuning rows"),
-          countFilter("maxTuningLabeled", "Maximum labeled tuning rows"),
-          countFilter("minHeldOutLabeled", "Minimum labeled held-out rows"),
-          countFilter("maxHeldOutLabeled", "Maximum labeled held-out rows"),
-          countFilter("minUnguided", "Minimum questions without guidelines"),
-          countFilter("maxUnguided", "Maximum questions without guidelines"),
-          countFilter("minTuningUnlabeled", "Minimum tuning rows without labels"),
-          countFilter("maxTuningUnlabeled", "Maximum tuning rows without labels"),
-          countFilter("minHeldOutUnlabeled", "Minimum held-out rows without labels"),
-          countFilter("maxHeldOutUnlabeled", "Maximum held-out rows without labels"),
-          shareFilter("minHeldOutShare", "Minimum held-out row share (%)"),
-          shareFilter("maxHeldOutShare", "Maximum held-out row share (%)"),
-          shareFilter("minGuidelineShare", "Minimum guideline share (%)"),
-          shareFilter("maxGuidelineShare", "Maximum guideline share (%)"),
-          shareFilter("minTuningLabelShare", "Minimum tuning labeled share (%)"),
-          shareFilter("maxTuningLabelShare", "Maximum tuning labeled share (%)"),
-          shareFilter("minHeldOutLabelShare", "Minimum held-out labeled share (%)"),
-          shareFilter("maxHeldOutLabelShare", "Maximum held-out labeled share (%)"),
-        ),
-        h(
-          "p",
-          { class: "faint", style: { margin: 0 } },
-          "Split shares count rows, including unlabeled rows. Guideline share counts saved questions with human guidance. Shares with no rows or questions are unavailable. Label progress does not establish validity.",
-        ),
-      ),
-    ),
-    h(
-      "div",
-      { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-      ...[
-        ["savedAfter", "Saved on or after"],
-        ["savedBefore", "Saved on or before"],
-      ].map(([key, label]) =>
-        h(
-          "label",
-          { class: "faint" },
-          label,
-          " ",
-          (controls[key] = h("input", {
-            class: "input",
-            type: "date",
-            value: filters[key],
-            "aria-label": label,
-            oninput: (event) => setFilter(key, event.target.value),
+          { class: "dataset-filters" },
+          select("searchField", "Dataset search field", [
+            ["all", "Name, ID and notes"],
+            ["name", "Name only"],
+            ["id", "ID only"],
+            ["notes", "Notes only"],
+          ]),
+          select("searchMode", "Dataset search matching", [
+            ["phrase", "Match phrase"],
+            ["all-words", "Match every word"],
+            ["any-word", "Match any word"],
+            ["exact-field", "Match a whole metadata field"],
+          ]),
+          (controls.exclude = h("input", {
+            class: "input sm",
+            type: "search",
+            value: filters.exclude,
+            placeholder: "Exclude matching phrase",
+            "aria-label": "Exclude dataset phrase",
+            oninput: (event) => setFilter("exclude", event.target.value),
           })),
+          select("notes", "Filter datasets by notes", [
+            ["all", "Any notes"],
+            ["with", "With notes"],
+            ["without", "Without notes"],
+          ]),
+          h(
+            "label",
+            { class: "field" },
+            "Quick view",
+            h(
+              "select",
+              {
+                class: "input sm",
+                "aria-label": "Dataset workflow preset",
+                onchange: (event) => {
+                  applyFilters(catalogPreset(event.target.value));
+                  event.target.value = "";
+                },
+              },
+              h("option", { value: "" }, "Choose a workflow…"),
+              h("option", { value: "label" }, "Continue partial labeling"),
+              h("option", { value: "unlabeled" }, "Start labeling"),
+              h("option", { value: "check" }, "Prepare a saved check"),
+              h("option", { value: "unscored" }, "Held-out splits never scored"),
+              h("option", { value: "evaluated" }, "Held-out splits already scored"),
+            ),
+          ),
+          select("check", "Filter datasets by saved check", [
+            ["all", "All checks"],
+            ["with", "With a saved check"],
+            ["without", "Without a saved check"],
+          ]),
+          select("labels", "Filter datasets by labeling status", [
+            ["all", "All labeling states"],
+            ["none", "No rows labeled"],
+            ["some", "Some rows labeled"],
+            ["every", "Every row has a label"],
+          ]),
+          select("questions", "Filter datasets by saved questions", [
+            ["all", "All question states"],
+            ["with", "With saved questions"],
+            ["without", "Without saved questions"],
+          ]),
+          select("timestamp", "Filter datasets by saved timestamp", [
+            ["all", "Any saved timestamp"],
+            ["with", "With a saved timestamp"],
+            ["without", "Without a saved timestamp"],
+          ]),
+          select("test", "Filter datasets by held-out split", [
+            ["all", "All test splits"],
+            ["with", "With held-out rows"],
+            ["without", "Without held-out rows"],
+          ]),
+          select("guidelines", "Filter datasets by labeling guidelines", [
+            ["all", "All guideline states"],
+            ["with", "With guidelines"],
+            ["without", "Without guidelines"],
+          ]),
+          select("sort", "Sort datasets", [
+            ["saved", "Saved order"],
+            ["label-share-desc", "Highest labeled share first"],
+            ["newest", "Newest saved first"],
+            ["oldest", "Oldest saved first"],
+            ["label-share", "Lowest labeled share first"],
+            ["name", "Name A–Z"],
+            ["name-desc", "Name Z–A"],
+            ["rows", "Most rows first"],
+            ["rows-asc", "Fewest rows first"],
+            ["labeled", "Most labeled rows first"],
+            ["unlabeled", "Most rows without labels"],
+            ["questions", "Most questions first"],
+            ["held-out", "Most held-out rows first"],
+            ["labeled-asc", "Fewest labeled rows first"],
+            ["unlabeled-asc", "Fewest rows without labels"],
+            ["questions-asc", "Fewest questions first"],
+            ["held-out-asc", "Fewest held-out rows first"],
+            ["guidelines", "Most guideline questions first"],
+            ["guidelines-asc", "Fewest guideline questions first"],
+            ["tuning", "Most tuning rows first"],
+            ["tuning-asc", "Fewest tuning rows first"],
+            ["looks", "Most test evaluations first"],
+            ["looks-asc", "Fewest test evaluations first"],
+            ["tuning-labeled", "Most labeled tuning rows first"],
+            ["tuning-labeled-asc", "Fewest labeled tuning rows first"],
+            ["held-out-share", "Highest held-out row share first"],
+            ["held-out-share-asc", "Lowest held-out row share first"],
+            ["guideline-share", "Highest guideline share first"],
+            ["guideline-share-asc", "Lowest guideline share first"],
+            ["tuning-unlabeled", "Most tuning rows without labels"],
+            ["tuning-unlabeled-asc", "Fewest tuning rows without labels"],
+            ["held-out-unlabeled", "Most held-out rows without labels"],
+            ["held-out-unlabeled-asc", "Fewest held-out rows without labels"],
+            ["tuning-label-share", "Highest tuning labeled share first"],
+            ["tuning-label-share-asc", "Lowest tuning labeled share first"],
+            ["held-out-label-share", "Highest held-out labeled share first"],
+            ["held-out-label-share-asc", "Lowest held-out labeled share first"],
+          ]),
+          field("savedAfter", "Saved on or after", { type: "date" }),
+          field("savedBefore", "Saved on or before", { type: "date" }),
         ),
-      ),
-    ),
-    h(
-      "div",
-      { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
-      h("button", { class: "btn sm ghost", onclick: clear }, "Clear dataset filters"),
-      h(
-        "button",
-        {
-          class: "btn sm",
-          id: "dataset-catalog-filter-undo",
-          disabled: true,
-          onclick: () => {
-            if (!previousFilters) return;
-            const restore = previousFilters;
-            previousFilters = null;
-            applyFilters(restore, false);
-          },
-        },
-        "Undo dataset filter change",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm",
-          id: "dataset-catalog-copy-ids",
-          disabled: !shown.length,
-          onclick: () => {
-            const items = visible();
-            if (items.length) copyText(catalogIds(items));
-          },
-        },
-        "Copy shown dataset IDs",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm",
-          id: "dataset-catalog-download",
-          disabled: !shown.length,
-          title: "Names and counts for the shown datasets, without inputs, label values or check configuration",
-          onclick: () => {
-            const items = visible();
-            if (!items.length) return;
-            downloadText("jev-dataset-catalog.csv", catalogCsv(items), "text/csv");
-          },
-        },
-        "Download shown catalog CSV",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm",
-          id: "dataset-catalog-json",
-          disabled: !shown.length,
-          onclick: () => {
-            const items = visible();
-            if (!items.length) return;
-            downloadText("jev-dataset-catalog.json", catalogJson(items), "application/json");
-          },
-        },
-        "Download shown catalog JSON",
-      ),
-    ),
-    h(
-      "span",
-      { class: "faint", id: "dataset-search-count", "aria-live": "polite" },
-      `${shown.length} of ${W.bulk.datasets.length} datasets shown`,
-    ),
-    h(
-      "span",
-      { class: "faint", id: "dataset-catalog-active-count", "aria-live": "polite" },
-      `${catalogActiveFilters(filters).length} active dataset filter${catalogActiveFilters(filters).length === 1 ? "" : "s"}`,
-    ),
-    h(
-      "details",
-      {},
-      h("summary", {}, "Active dataset filters"),
-      h("p", { class: "faint", id: "dataset-catalog-filter-summary" }, catalogFilterSummary(filters)),
-      h(
-        "div",
-        { id: "dataset-catalog-filter-chips", style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-        activeChips(),
-      ),
-    ),
-    h("span", { class: "faint", id: "dataset-search-summary" }, catalogSummary(shown)),
-    h(
-      "details",
-      {},
-      h("summary", {}, "Catalog summary"),
-      h(
-        "div",
-        { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
-        h(
-          "span",
-          { class: "faint", id: "dataset-search-details-summary", "aria-live": "polite" },
-          catalogDetailsSummary(shown),
+        more(
+          "catalog-counts",
+          "Filter by counts",
+          h(
+            "div",
+            { class: "dataset-filters" },
+            countFilter("minRows", "Minimum rows"),
+            countFilter("maxRows", "Maximum rows"),
+            countFilter("minLabeled", "Minimum labeled rows"),
+            countFilter("maxLabeled", "Maximum labeled rows"),
+            countFilter("minUnlabeled", "Minimum rows without labels"),
+            countFilter("minQuestions", "Minimum saved questions"),
+            countFilter("maxQuestions", "Maximum saved questions"),
+            countFilter("maxUnlabeled", "Maximum rows without labels"),
+            countFilter("minHeldOut", "Minimum held-out rows"),
+            countFilter("maxHeldOut", "Maximum held-out rows"),
+            countFilter("minGuidelines", "Minimum guideline questions"),
+            countFilter("maxGuidelines", "Maximum guideline questions"),
+            countFilter("minTuning", "Minimum tuning rows"),
+            countFilter("maxTuning", "Maximum tuning rows"),
+            countFilter("minLooks", "Minimum test evaluations"),
+            countFilter("maxLooks", "Maximum test evaluations"),
+            shareFilter("minLabelShare", "Minimum labeled share (%)"),
+            shareFilter("maxLabelShare", "Maximum labeled share (%)"),
+          ),
+        ),
+        more(
+          "catalog-splits",
+          "Split labeling and guideline coverage",
+          h(
+            "div",
+            { class: "dataset-filters" },
+            ...[
+              ["idPrefix", "Dataset ID prefix"],
+              ["idSuffix", "Dataset ID suffix"],
+              ["namePrefix", "Dataset name prefix"],
+              ["nameSuffix", "Dataset name suffix"],
+            ].map(([key, label]) => field(key, label, { type: "search" })),
+            select("tuningLabels", "Filter datasets by tuning row labels", [
+              ["all", "Any tuning label progress"],
+              ["none", "No tuning rows labeled"],
+              ["some", "Some tuning rows labeled"],
+              ["every", "Every tuning row has a label"],
+            ]),
+            select("heldOutLabels", "Filter datasets by held-out row labels", [
+              ["all", "Any held-out label progress"],
+              ["none", "No held-out rows labeled"],
+              ["some", "Some held-out rows labeled"],
+              ["every", "Every held-out row has a label"],
+            ]),
+            countFilter("minTuningLabeled", "Minimum labeled tuning rows"),
+            countFilter("maxTuningLabeled", "Maximum labeled tuning rows"),
+            countFilter("minHeldOutLabeled", "Minimum labeled held-out rows"),
+            countFilter("maxHeldOutLabeled", "Maximum labeled held-out rows"),
+            countFilter("minUnguided", "Minimum questions without guidelines"),
+            countFilter("maxUnguided", "Maximum questions without guidelines"),
+            countFilter("minTuningUnlabeled", "Minimum tuning rows without labels"),
+            countFilter("maxTuningUnlabeled", "Maximum tuning rows without labels"),
+            countFilter("minHeldOutUnlabeled", "Minimum held-out rows without labels"),
+            countFilter("maxHeldOutUnlabeled", "Maximum held-out rows without labels"),
+            shareFilter("minHeldOutShare", "Minimum held-out row share (%)"),
+            shareFilter("maxHeldOutShare", "Maximum held-out row share (%)"),
+            shareFilter("minGuidelineShare", "Minimum guideline share (%)"),
+            shareFilter("maxGuidelineShare", "Maximum guideline share (%)"),
+            shareFilter("minTuningLabelShare", "Minimum tuning labeled share (%)"),
+            shareFilter("maxTuningLabelShare", "Maximum tuning labeled share (%)"),
+            shareFilter("minHeldOutLabelShare", "Minimum held-out labeled share (%)"),
+            shareFilter("maxHeldOutLabelShare", "Maximum held-out labeled share (%)"),
+          ),
+          h(
+            "p",
+            { class: "faint text-xs mt-2" },
+            "Split shares count rows, including unlabeled rows. Guideline share counts saved questions with guidance.",
+          ),
+        ),
+        more(
+          "catalog-active",
+          "Active dataset filters",
+          h("p", { class: "muted text-sm", id: "dataset-catalog-filter-summary" }, catalogFilterSummary(filters)),
+          h("div", { class: "cluster mt-2", id: "dataset-catalog-filter-chips" }, activeChips()),
+        ),
+        more(
+          "catalog-summary",
+          "Catalog summary",
+          h("p", { class: "muted text-sm", id: "dataset-search-summary" }, catalogSummary(shown)),
+          h(
+            "p",
+            { class: "muted text-sm mt-2", id: "dataset-search-details-summary", "aria-live": "polite" },
+            catalogDetailsSummary(shown),
+          ),
+          h(
+            "p",
+            { class: "faint text-xs mt-2" },
+            "A labeled row has at least one saved label, which may be incomplete or invalid.",
+          ),
         ),
         h(
           "div",
-          { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
+          { class: "cluster" },
+          h("button", { class: "btn sm ghost", onclick: clear }, "Clear dataset filters"),
+          h(
+            "button",
+            {
+              class: "btn sm",
+              id: "dataset-catalog-filter-undo",
+              disabled: true,
+              onclick: () => {
+                if (!previousFilters) return;
+                const restore = previousFilters;
+                previousFilters = null;
+                applyFilters(restore, false);
+              },
+            },
+            "Undo dataset filter change",
+          ),
+          h(
+            "button",
+            {
+              class: "btn sm",
+              id: "dataset-catalog-copy-ids",
+              disabled: !shown.length,
+              onclick: () => {
+                const items = visible();
+                if (items.length) copyText(catalogIds(items));
+              },
+            },
+            "Copy shown dataset IDs",
+          ),
+          h(
+            "button",
+            {
+              class: "btn sm",
+              id: "dataset-catalog-download",
+              disabled: !shown.length,
+              title: "Names and counts for the shown datasets, without inputs, label values or check configuration",
+              onclick: () => {
+                const items = visible();
+                if (!items.length) return;
+                downloadText("jev-dataset-catalog.csv", catalogCsv(items), "text/csv");
+              },
+            },
+            "Download shown catalog CSV",
+          ),
+          h(
+            "button",
+            {
+              class: "btn sm",
+              id: "dataset-catalog-json",
+              disabled: !shown.length,
+              onclick: () => {
+                const items = visible();
+                if (!items.length) return;
+                downloadText("jev-dataset-catalog.json", catalogJson(items), "application/json");
+              },
+            },
+            "Download shown catalog JSON",
+          ),
           h(
             "button",
             {
@@ -937,22 +889,26 @@ function datasetSearchControls(filters) {
             "Copy shown catalog summary",
           ),
         ),
-        h(
-          "p",
-          { class: "faint", style: { margin: 0 } },
-          "Counts describe human work and recorded evaluation looks, never evaluation quality. Downloads contain the existing names, IDs, counts and timestamps only.",
-        ),
       ),
     ),
     h(
       "div",
-      { class: "empty", id: "dataset-search-empty", hidden: !W.bulk.datasets.length || !!shown.length },
-      "No datasets match these filters.",
+      { class: "cluster faint text-xs" },
+      h(
+        "span",
+        { id: "dataset-search-count", "aria-live": "polite" },
+        `${shown.length} of ${W.bulk.datasets.length} datasets shown`,
+      ),
+      h(
+        "span",
+        { id: "dataset-catalog-active-count", "aria-live": "polite", hidden: !active },
+        `${active} active dataset filter${active === 1 ? "" : "s"}`,
+      ),
     ),
     h(
-      "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "A labeled row has at least one saved label; this does not establish complete or valid labels. Filters only change the list shown.",
+      "div",
+      { class: "empty", id: "dataset-search-empty", hidden: !!shown.length },
+      "No datasets match these filters.",
     ),
   );
 }

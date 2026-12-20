@@ -107,19 +107,19 @@ export function bundleImportForm() {
   const d = b.report?.dataset;
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h("b", {}, "Import dataset bundle"),
     file,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "Preview a ZIP before saving. Bundles carry rows, human labels, questions, gate settings, test history, and pictures. The preview hides held-out labels. No model calls. Limit: 8 MiB. Review your input data before sharing it.",
+      { class: "faint text-xs" },
+      "Choosing a ZIP previews it and saves nothing. The preview hides held-out labels.",
     ),
     b.busy ? h("p", { class: "faint" }, "Reading or saving bundle…") : null,
     d
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h(
             "span",
             { class: "muted" },
@@ -129,15 +129,15 @@ export function bundleImportForm() {
             "details",
             {},
             h("summary", {}, "Preview dataset contents"),
-            h("pre", { class: "code", style: { maxHeight: "240px", overflow: "auto" } }, JSON.stringify(d, null, 2)),
+            h("pre", { class: "code" }, JSON.stringify(d, null, 2)),
           ),
           name,
           h(
             "div",
-            {},
+            { class: "cluster" },
             h(
               "button",
-              { id: "dataset-bundle-import", class: "btn sm primary", disabled: b.busy, onclick: importBundle },
+              { id: "dataset-bundle-import", class: "btn sm", disabled: b.busy, onclick: importBundle },
               "Import bundle",
             ),
             h(

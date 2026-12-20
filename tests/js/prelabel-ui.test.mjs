@@ -56,6 +56,7 @@ function harness(api) {
     "preparedLabelCsv",
     "nextPreparedLabel",
     "$",
+    "more",
     ["agreeQuestions", "labelText", "labelValue", "prepareLabels", "applyPreparedLabels", "prelabelBody"]
       .map(body)
       .join("\n") + "; return { prepareLabels, applyPreparedLabels, prelabelBody };",
@@ -81,6 +82,7 @@ function harness(api) {
     visibleLabels,
     () => null,
     () => {},
+    () => null,
     () => null,
   );
   return {
