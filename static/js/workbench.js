@@ -297,7 +297,7 @@ function pageToolsContent() {
     ),
     h(
       "details",
-      {},
+      { class: "more" },
       h("summary", {}, "Commands"),
       h(
         "div",
@@ -318,10 +318,11 @@ function pageToolsContent() {
 }
 
 function renderPageTools() {
-  const body = h("div", { class: "grid", style: { gap: "8px", marginTop: "8px" } });
+  const body = h("div", { class: "stack" });
   return h(
     "details",
     {
+      class: "more",
       open: pageToolsOpen,
       ontoggle: (event) => {
         if (!event.target.isConnected) return;

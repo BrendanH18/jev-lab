@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp, servedPath } from "./app.mjs";
+import { openMore, startBrowserApp, servedPath } from "./app.mjs";
 
 let app;
 let calls = 0;
@@ -54,6 +54,7 @@ test("Build defers checkpoints and keeps edits when the tool loads", async ({ pa
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   expect(modules).not.toContain(checkpoints);
 
+  await openMore(page.getByText("Question tools", { exact: true }));
   await page.getByText(/^Question diff and checkpoints/).click();
   await expect(page.getByRole("heading", { name: /^Checkpoints/ })).toBeVisible();
   expect(modules.filter((path) => path === checkpoints)).toHaveLength(1);

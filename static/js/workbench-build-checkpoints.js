@@ -560,7 +560,7 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
   // --- checkpoints ---
   const saveRow = h(
     "div",
-    { class: "chips" },
+    { class: "tool-row" },
     h("input", {
       class: "input sm",
       "data-role": "cp-name",
@@ -706,7 +706,6 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
       "select",
       {
         class: "input sm",
-        style: { width: "auto", maxWidth: "100%" },
         "data-role": role,
         value,
         onchange: (event) => {
@@ -734,17 +733,9 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
             "div",
             { class: "grid", "data-detail": detail.label },
             h("div", { class: "faint" }, `${detail.label} before`),
-            h(
-              "pre",
-              { "data-side": "before", style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } },
-              detail.before,
-            ),
+            h("pre", { "data-side": "before", class: "prewrap wrap-any" }, detail.before),
             h("div", { class: "faint" }, `${detail.label} after`),
-            h(
-              "pre",
-              { "data-side": "after", style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } },
-              detail.after,
-            ),
+            h("pre", { "data-side": "after", class: "prewrap wrap-any" }, detail.after),
           ),
         ),
         live && change.kind !== "removed" && change.qid
@@ -839,7 +830,7 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
       { "data-role": "compare" },
       h(
         "div",
-        { class: "chips" },
+        { class: "tool-row" },
         h(
           "label",
           {},
@@ -931,7 +922,7 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
       stale
         ? h(
             "p",
-            { class: "critical-text", "data-role": "restore-stale" },
+            { class: "text-critical", "data-role": "restore-stale" },
             "The questions changed after this preview. Preview again.",
           )
         : null,
@@ -953,7 +944,7 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
         h(
           "button",
           {
-            class: "btn sm primary",
+            class: "btn sm",
             "data-act": "apply-restore",
             disabled: !changes.length || stale || rawPending,
             onclick: () => {
@@ -1005,7 +996,7 @@ export function renderBuildCheckpoints(h, editor, state, { redraw, toast, copy, 
 
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "p",
       { class: "faint" },

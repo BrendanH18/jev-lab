@@ -26,6 +26,11 @@ export async function openBulkWith(page, questions) {
   return page.locator("#bulk-rows").getByRole("textbox");
 }
 
+// Open a disclosure by its summary, as a person would, unless it is open already.
+export async function openMore(summary) {
+  if (!(await summary.evaluate((node) => node.parentElement.open))) await summary.click();
+}
+
 // The 95% Wilson score interval as [low, high], worked from its formula rather than read from the app.
 export function wilson(correct, n) {
   const z = 1.959964;
