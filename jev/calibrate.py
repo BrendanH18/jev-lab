@@ -182,10 +182,20 @@ def _right(qtype: str, label: Any, predicted: Any) -> bool:
 
 def _label(qtype: str, raw: Any, answer: dict) -> Any:
     """The label in the answer's own terms, or ValueError with a reason a person can act on."""
+    options: list = []
+    if qtype == "choice":
+        options = list(_probs(answer))
+    elif qtype == "score":
+        options = sorted(int(k) for k in _probs(answer))
+    return label_among(qtype, raw, options)
+
+
+def label_among(qtype: str, raw: Any, options: list) -> Any:
+    """A label in its normal form, or ValueError with a reason a person can act on. options: a Choice's option keys
+    or a Score's level numbers; the other types need none."""
     if qtype == "box":
         return _edges(raw, "label")
     if qtype == "choice":
-        options = list(_probs(answer))
         if isinstance(raw, str) and raw in options:
             return raw
         raise ValueError("label %r is not one of the options" % (raw,))
@@ -198,15 +208,14 @@ def _label(qtype: str, raw: Any, answer: dict) -> Any:
         if text in ("no", "false", "0", "n"):
             return False
         raise ValueError("label %r is not yes or no" % (raw,))
-    levels = sorted(int(k) for k in _probs(answer))
     if isinstance(raw, bool):
         raise ValueError("label %r is not a level number" % (raw,))
     try:
         level = float(raw)
     except (TypeError, ValueError):
         raise ValueError("label %r is not a level number" % (raw,))
-    if not level.is_integer() or int(level) not in levels:
-        raise ValueError("label %r is not one of the levels %s" % (raw, levels))
+    if not level.is_integer() or int(level) not in options:
+        raise ValueError("label %r is not one of the levels %s" % (raw, options))
     return int(level)
 
 

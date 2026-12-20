@@ -19,7 +19,6 @@ from .workbench import LABEL_KEY, WorkbenchError
 
 def _source(rows: Any, questions: Any) -> tuple:
     rows = workbench.validate_rows(rows)
-    health.analyze(rows, questions)
     asked = workbench.validate_questions(questions) if questions not in (None, {}) else {}
     labelable = {qid: q for qid, q in asked.items() if q["type"] in decisions.LABEL_TYPES}
     return rows, labelable

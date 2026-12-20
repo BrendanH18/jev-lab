@@ -19,12 +19,10 @@ from .workbench import WorkbenchError
 def _label(question: dict, value: Any) -> tuple:
     if value is None:
         return True, None
-    qtype = question["type"]
-    # Calibrate reads label validity from the available option/level keys. No model output is needed.
-    keys = question["criteria"] if qtype == "choice" else range(len(question["criteria"])) if qtype == "score" else []
-    schema = {"probabilities": {str(key): 0.0 for key in keys}}
+    criteria = question.get("criteria") or []
+    options = [str(key) for key in criteria] if question["type"] == "choice" else range(len(criteria))
     try:
-        return True, calibrate._label(qtype, value, schema)
+        return True, calibrate.label_among(question["type"], value, options)
     except ValueError:
         return False, None
 
