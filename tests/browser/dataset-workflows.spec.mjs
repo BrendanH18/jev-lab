@@ -67,6 +67,7 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
     await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
     await page.getByRole("button", { name: "Save check to support-labels-copy" }).click();
+    await openMore(copy, "More check actions");
     await expect(copy.getByRole("button", { name: "Remove check" })).toBeVisible();
     await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
@@ -374,6 +375,7 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
     await other.getByLabel("region = west: accurate, at least").fill("98");
     await write(other, replace, 200);
     await write(page, replace, 400);
+    await openMore(page, "More check actions");
     await write(page, "Remove check", 400, "checks/delete");
     await openMore(page, "More dataset actions");
     await write(page, "Delete refund-checks", 400, "datasets/delete");
@@ -453,6 +455,7 @@ test("saved checks and version comparisons ignore repeat clicks and require a fr
     for (const kind of ["check", "upgrade"]) {
       const upgrade = kind === "upgrade";
       if (upgrade) {
+        await openMore(dataset, "More check actions");
         await dataset.getByRole("button", { name: "Try a new version" }).click();
       }
       const model = dataset.getByLabel(upgrade ? /^Model to try for/ : /^Model to ask for/);
@@ -517,6 +520,7 @@ test("an old comparison cannot overwrite a check moved in another tab", async ({
     const other = await page.context().newPage();
     await other.goto(page.url());
     const compare = async (tab, model) => {
+      await openMore(tab, "More check actions");
       await tab.getByRole("button", { name: "Try a new version" }).click();
       await tab.getByLabel(/^Model to try for/).fill(model);
       await tab.getByRole("button", { name: "Compare · 2 calls" }).click();
@@ -588,6 +592,7 @@ test("drift and version comparisons distinguish requested models from reported v
     await expect(report.getByText("2 rows · asked jev-1.14.0, reported jev-1.14.0")).toBeVisible();
     await expect(report.getByText("1 answered row without a reported version.")).toBeVisible();
 
+    await openMore(dataset, "More check actions");
     await dataset.getByRole("button", { name: "Compare new rows" }).click();
     await dataset.getByRole("textbox", { name: /^New rows to compare with/ }).fill("New refund request");
     await dataset.getByRole("button", { name: "Compare · 3 calls" }).click();

@@ -10,6 +10,7 @@ import { loadModels } from "./workbench-models.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W, advanceDatasetRevision } from "./workbench-state.js";
 import { render } from "./workbench.js";
+import { more } from "./workbench-bulk-labels.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";
 import { driftForm, pval, driftReport } from "./workbench-drift.js";
 import { newQueue, queueForm, queueView, auditReport, confirmReviewDiscard } from "./workbench-review.js";
@@ -42,11 +43,10 @@ export function checkItem(x) {
       upgrade: { open: false, model: "", running: false, report: null },
     });
   const model = h("input", {
-    class: "input sm",
+    class: "input sm model-input",
     list: "cmp-models",
     value: run.model,
     spellcheck: "false",
-    style: { maxWidth: "190px" },
     placeholder: `model: ${c.model}`,
     "aria-label": `Model to ask for the ${x.id} check`,
   });
@@ -54,13 +54,28 @@ export function checkItem(x) {
   model.addEventListener("input", () => {
     run.model = model.value;
   });
+  // A button that opens one of the check's panels below the row.
+  const toggle = (state, label, title) =>
+    h(
+      "button",
+      {
+        class: `btn sm${state.open ? " active" : ""}`,
+        "aria-expanded": String(state.open),
+        title,
+        onclick: () => {
+          state.open = !state.open;
+          render();
+        },
+      },
+      label,
+    );
   const n = Math.min(x.rows - (x.test?.rows || 0), 200); // a check reruns the rows its gate was tuned on, not the test rows
   return h(
     "div",
     { class: "check-item" },
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", fontSize: "12.5px" } },
+      { class: "cluster text-sm" },
       h("span", { class: "badge info" }, icon("check"), "Check"),
       h(
         "span",
@@ -78,7 +93,7 @@ export function checkItem(x) {
     (c.slice_targets || []).map((t) =>
       h(
         "p",
-        { class: "faint", style: { fontSize: "12.5px", margin: 0 } },
+        { class: "faint text-xs" },
         h("span", { class: "mono" }, `${t.field} = ${t.value}`),
         `: at least ${pct(t.min_accuracy, 1)} accurate · ${pct(t.min_coverage)} automated`,
       ),
@@ -86,7 +101,7 @@ export function checkItem(x) {
     Object.keys(c.answer_sets || {}).length
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px", margin: 0 } },
+          { class: "faint text-xs" },
           "Review shortlists: ",
           attachedSetsText(c.answer_sets),
           ". Thresholds and rules still decide automation.",
@@ -95,7 +110,7 @@ export function checkItem(x) {
     noteLines(x.check_notes),
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         {
@@ -109,64 +124,42 @@ export function checkItem(x) {
       ),
       model,
       estimateLine(h, api, "check", () => ({ id: x.id, model: run.model.trim() || undefined })),
+    ),
+    more(
+      `check:${x.id}`,
+      "More check actions",
       h(
-        "button",
-        {
-          class: `btn sm${run.drift.open ? " active" : ""}`,
-          "aria-expanded": String(run.drift.open),
-          title: "Do new, unlabeled rows still look like the rows this gate was tuned on?",
-          onclick: () => {
-            run.drift.open = !run.drift.open;
-            render();
+        "div",
+        { class: "cluster" },
+        toggle(
+          run.drift,
+          "Compare new rows",
+          "Do new, unlabeled rows still look like the rows this gate was tuned on?",
+        ),
+        toggle(
+          run.upgrade,
+          "Try a new version",
+          "Ask the version this gate was tuned on and a newer one the same rows, and see whether the check can move",
+        ),
+        h(
+          "button",
+          { class: "btn sm", onclick: () => exportGate({ dataset: x.id }, `the check saved with “${x.name || x.id}”`) },
+          "Export as code",
+        ),
+        toggle(
+          run.queue,
+          "Review queue",
+          "Label the rows the exported gate sent to review, and a sample it automated, then add them to this dataset",
+        ),
+        h(
+          "button",
+          {
+            class: "btn sm danger",
+            disabled: run.running || run.drift.busy,
+            onclick: () => removeCheck(x.id, x.revision),
           },
-        },
-        icon("search"),
-        "Compare new rows",
-      ),
-      h(
-        "button",
-        {
-          class: `btn sm${run.upgrade.open ? " active" : ""}`,
-          "aria-expanded": String(run.upgrade.open),
-          title:
-            "Ask the version this gate was tuned on and a newer one the same rows, and see whether the check can move",
-          onclick: () => {
-            run.upgrade.open = !run.upgrade.open;
-            render();
-          },
-        },
-        icon("layers"),
-        "Try a new version",
-      ),
-      h(
-        "button",
-        { class: "btn sm", onclick: () => exportGate({ dataset: x.id }, `the check saved with “${x.name || x.id}”`) },
-        icon("code"),
-        "Export as code",
-      ),
-      h(
-        "button",
-        {
-          class: `btn sm${run.queue.open ? " active" : ""}`,
-          "aria-expanded": String(run.queue.open),
-          title:
-            "Label the rows the exported gate sent to review, and a sample it automated, then add them to this dataset",
-          onclick: () => {
-            run.queue.open = !run.queue.open;
-            render();
-          },
-        },
-        icon("check"),
-        "Review queue",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          disabled: run.running || run.drift.busy,
-          onclick: () => removeCheck(x.id, x.revision),
-        },
-        "Remove check",
+          "Remove check",
+        ),
       ),
     ),
     run.report ? checkReport(run.report) : null,
@@ -247,35 +240,20 @@ export function renderGateExport() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "8px" } },
+      { class: "panel-body stack" },
       h(
         "p",
-        { class: "muted", style: { fontSize: "12.5px" } },
+        { class: "muted text-sm" },
         h("code", {}, g.tab === "python" ? "decide(state)" : "await decide(state)"),
         " asks every question in one call and returns ",
-        h("code", {}, "route"),
-        " (",
         h("code", {}, '"auto"'),
         " when every gated answer clears its threshold, else ",
         h("code", {}, '"review"'),
-        "), the ",
-        h("code", {}, "held"),
-        " questions, and the ",
-        h("code", {}, "answers"),
-        ". It reads each signal as Policy does, and a missing answer goes to review. Attached answer sets add candidates for review; thresholds and rules still decide automation. Run it as a script to route one row per line of standard input.",
-      ),
-      h(
-        "p",
-        { class: "muted", style: { fontSize: "12.5px" } },
-        "Picture rows keep their ",
-        h("code", {}, "_image"),
-        " names. Copy the named sample PNGs from ",
+        ". Picture rows need their files from ",
         h("code", {}, "static/img/samples/"),
-        " and uploads from ",
+        " or ",
         h("code", {}, "data/workbench/images/"),
-        " into the working directory before running. Library calls can set ",
-        h("code", {}, g.tab === "python" ? "image_dir" : "imageDir"),
-        " instead. Files stay separate from the export. Box answers return left, top, right, and bottom; only Choice, Noul, and Score decide routing.",
+        " in the working directory.",
       ),
       h(
         "div",
@@ -285,11 +263,11 @@ export function renderGateExport() {
       ),
       h(
         "p",
-        { class: "faint", style: { fontSize: "12px" } },
+        { class: "faint text-xs" },
         g.tab === "python"
           ? "pip install typesafe-sdk (Python 3.10+), then set TYPESAFE_API_KEY. Run: python gate.py < rows.jsonl"
           : "npm install @typesafe-ai/sdk (Node 22+), then set TYPESAFE_API_KEY. Run: node gate.mjs < rows.jsonl",
-        ". The thresholds fit the labeled rows they were tuned on; confirm them on your own traffic before you rely on them. Exporting makes no model call.",
+        ". The thresholds fit the labeled rows they were tuned on; confirm them on your own traffic before you rely on them.",
       ),
     ),
   );
@@ -354,11 +332,10 @@ function upgradeForm(x, run) {
   const c = x.check;
   const current = c.tuned_on || c.model;
   const model = h("input", {
-    class: "input sm",
+    class: "input sm model-input",
     list: "cmp-models",
     value: u.model,
     spellcheck: "false",
-    style: { maxWidth: "190px" },
     placeholder: "jev-latest or jev-1.15.0",
     "aria-label": `Model to try for the ${x.id} check`,
   });
@@ -369,18 +346,17 @@ function upgradeForm(x, run) {
   const n = 2 * Math.min(x.rows - (x.test?.rows || 0), 200);
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "p",
-      { class: "muted", style: { fontSize: "12.5px", margin: 0 } },
-      "Every saved row is sent to ",
+      { class: "muted text-sm" },
+      "Sends every saved row to ",
       h("code", {}, current),
-      ", the version this gate was tuned on, and to the version you name, one call per row each. ",
-      "The report judges the saved gate on both, compares them row by row, and tunes the gate again on the new version's answers at this check's targets. Nothing is saved until you move the check.",
+      ", the version this gate was tuned on, and to the version you name. Nothing is saved until you move the check.",
     ),
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       model,
       h(
         "button",
@@ -466,18 +442,14 @@ function upgradeReport(x, rep) {
   const unseen = t.unseen;
   return h(
     "div",
-    { class: "check-report grid", style: { gap: "8px" } },
+    { class: "check-report stack" },
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h("span", { class: `badge ${tone}` }, icon(ic), label),
-      h(
-        "span",
-        { class: "faint", style: { fontSize: "12px" } },
-        `${s.current.rows} rows · ${side("current")} → ${side("candidate")}`,
-      ),
+      h("span", { class: "faint text-xs" }, `${s.current.rows} rows · ${side("current")} → ${side("candidate")}`),
     ),
-    h("span", { class: "faint", style: { fontSize: "12px" } }, `Targets: ${checkTargetsText(rep.check)}`),
+    h("span", { class: "faint text-xs" }, `Targets: ${checkTargetsText(rep.check)}`),
     h(
       "div",
       { class: "scroll" },
@@ -521,7 +493,7 @@ function upgradeReport(x, rep) {
     unseen && t.gates
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px", margin: 0 } },
+          { class: "faint text-xs" },
           `The new thresholds were tuned on these rows, so their accuracy here is optimistic. Tuned on the other folds and routing each held-out group (${unseen.folds}-fold), the same tuning automates ${pct(unseen.coverage)} at `,
           unseen.accuracy === null
             ? "no measurable accuracy"
@@ -572,12 +544,8 @@ function upgradeReport(x, rep) {
     rep.changed.rows.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "4px" } },
-          h(
-            "span",
-            { class: "faint", style: { fontSize: "12px" } },
-            `Rows whose answers changed · ${rep.changed.rows_total}`,
-          ),
+          { class: "stack gap-1" },
+          h("span", { class: "faint text-xs" }, `Rows whose answers changed · ${rep.changed.rows_total}`),
           h(
             "div",
             { class: "scroll" },
@@ -592,14 +560,14 @@ function upgradeReport(x, rep) {
                     "tr",
                     {},
                     h("td", { class: "num" }, String(r.index + 1)),
-                    h("td", { class: "row", style: { maxWidth: "260px" } }, r.row),
+                    h("td", { class: "row" }, r.row),
                     h(
                       "td",
                       {},
                       Object.entries(r.changed).map(([q, a]) =>
                         h(
                           "div",
-                          { style: { fontSize: "12px" } },
+                          { class: "text-xs" },
                           h("span", { class: "mono" }, q),
                           `: ${a.current} → ${a.candidate}`,
                           r.label[q] === null || r.label[q] === undefined
@@ -620,12 +588,12 @@ function upgradeReport(x, rep) {
     rep.proposals.saved || rep.proposals.retuned
       ? h(
           "div",
-          { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+          { class: "cluster" },
           rep.proposals.saved
             ? h(
                 "button",
                 {
-                  class: `btn sm${rep.verdict === "keep" ? " primary" : ""}`,
+                  class: "btn sm",
                   onclick: () => move(rep.proposals.saved, "keeping its thresholds"),
                 },
                 icon("check"),
@@ -636,7 +604,7 @@ function upgradeReport(x, rep) {
             ? h(
                 "button",
                 {
-                  class: `btn sm${rep.verdict === "retune" ? " primary" : ""}`,
+                  class: "btn sm",
                   onclick: () =>
                     move(rep.proposals.retuned, `with thresholds ${gatesText(rep.proposals.retuned.gates)}`),
                 },
@@ -646,7 +614,7 @@ function upgradeReport(x, rep) {
             : null,
           h(
             "span",
-            { class: "faint", style: { fontSize: "12px" } },
+            { class: "faint text-xs" },
             "Saves the thresholds and the version, with the same targets. No answers are saved.",
           ),
         )
@@ -680,7 +648,7 @@ export function pinControl() {
     return versions.length > 1
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px" } },
+          { class: "faint text-xs" },
           `This run was answered by ${versions.join(" and ")}: ${b.runModel || "the model"} moved to a new version during it. Run it again before you keep these thresholds.`,
         )
       : null;
@@ -693,16 +661,16 @@ export function pinControl() {
   });
   return h(
     "div",
-    { style: { fontSize: "12.5px" } },
+    { class: "text-sm" },
     h(
       "label",
-      { for: "pol-pin", style: { display: "flex", gap: "6px", alignItems: "center" } },
+      { for: "pol-pin", class: "cluster" },
       box,
       h("span", {}, "Pin the check and the exported gate to ", h("code", {}, v)),
     ),
     h(
       "p",
-      { class: "faint", style: { margin: "4px 0 0 22px" } },
+      { class: "faint text-xs mt-1" },
       `This run asked ${b.runModel || "the current model"}, an alias, and ${v} answered it. An alias moves to a new version when TypeSafe ships one, and thresholds tuned on one version may not hold on the next. `,
       h(
         "a",
@@ -744,7 +712,7 @@ function checkVerdict(rep, bound, form) {
   const acc = Number(form.accuracy) / 100;
   const cov = Number(form.coverage) / 100;
   if (!(acc >= 0.5 && acc <= 1) || !(cov >= 0 && cov <= 1))
-    return [h("span", { style: { color: "var(--critical-text)" } }, "Accuracy takes 50–100%, automated 0–100%.")];
+    return [h("span", { class: "text-critical" }, "Accuracy takes 50–100%, automated 0–100%.")];
   const measured = bound === "lower" ? rep.accuracy_low : rep.accuracy;
   const accOk = rep.automated > 0 && measured + 1e-9 >= acc;
   const covOk = rep.coverage + 1e-9 >= cov;
@@ -841,13 +809,12 @@ function checkSliceForm(save) {
     .filter((option) => option.values.length);
   const number = (target, key, label, min) => {
     const input = h("input", {
-      class: "input sm",
+      class: "input sm num-input",
       type: "number",
       min,
       max: 100,
       step: "any",
       value: target[key] * 100,
-      style: { width: "80px" },
       "aria-label": `${target.field} = ${target.value}: ${label}`,
     });
     input.addEventListener("input", () => {
@@ -872,7 +839,7 @@ function checkSliceForm(save) {
     values();
     add = h(
       "div",
-      { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+      { class: "cluster" },
       field,
       value,
       h(
@@ -890,7 +857,7 @@ function checkSliceForm(save) {
   } else if (!warning) {
     add = h(
       "p",
-      { class: "faint", style: { margin: 0 } },
+      { class: "faint" },
       targets.length === MAX_SLICE_TARGETS
         ? `${targets.length} slice targets selected.`
         : "No unused text-valued slices in these tuning rows.",
@@ -898,18 +865,18 @@ function checkSliceForm(save) {
   }
   return h(
     "div",
-    { class: "grid", style: { gap: "8px", fontSize: "12.5px" } },
-    h("h4", { style: { margin: 0 } }, "Required slices"),
-    warning && h("p", { role: "alert", style: { color: "var(--critical-text)", margin: 0 } }, warning),
+    { class: "stack text-sm" },
+    h("h4", {}, "Required slices"),
+    warning && h("p", { role: "alert", class: "text-critical" }, warning),
     h(
       "p",
-      { class: "faint", style: { margin: 0 } },
-      `Add targets for text-valued fields in the current tuning rows, up to ${MAX_SLICE_TARGETS}. Each uses the same gates, rules, and accuracy basis as the overall check. A missing or unevaluable slice prevents a pass. Held-out rows are excluded. Saved targets stay until you remove them.`,
+      { class: "faint" },
+      `Up to ${MAX_SLICE_TARGETS} targets on text-valued fields in the tuning rows; held-out rows are excluded. A missing or unevaluable slice prevents a pass.`,
     ),
     targets.map((target, i) =>
       h(
         "div",
-        { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+        { class: "cluster" },
         h("span", { class: "mono" }, `${target.field} = ${target.value}`),
         number(target, "min_accuracy", "accurate, at least", 50),
         number(target, "min_coverage", "automated, at least", 0),
@@ -936,23 +903,22 @@ export function checkSaveBody(rep) {
   const p = b.policy;
   const title = h("h3", { class: "cal-h" }, "Save as a check");
   const blocker = checkBlocker();
-  if (blocker) return [title, h("p", { class: "faint", style: { fontSize: "12.5px" } }, blocker)];
+  if (blocker) return [title, h("p", { class: "faint text-xs" }, blocker)];
   // Until a target is typed, it follows the gates: the highest target this run meets, and its automation less a margin.
   const typed = b.checkForm;
   const form = {
     ...checkDefaults(rep, p.bound),
     ...Object.fromEntries(Object.entries(typed).filter(([, v]) => v !== null)),
   };
-  const verdict = h("div", { id: "check-verdict", style: { fontSize: "12.5px" } }, checkVerdict(rep, p.bound, form));
+  const verdict = h("div", { id: "check-verdict", class: "text-sm" }, checkVerdict(rep, p.bound, form));
   const field = (key, label, min) => {
     const input = h("input", {
-      class: "input sm",
+      class: "input sm num-input",
       type: "number",
       min,
       max: 100,
       step: 1,
       value: form[key],
-      style: { width: "84px" },
       id: `check-${key}`,
       "aria-label": label,
     });
@@ -960,13 +926,7 @@ export function checkSaveBody(rep) {
       typed[key] = form[key] = input.value;
       mount(verdict, ...checkVerdict(rep, p.bound, form));
     });
-    return h(
-      "label",
-      { style: { display: "flex", gap: "6px", alignItems: "center" } },
-      h("span", { class: "muted" }, label),
-      input,
-      "%",
-    );
+    return h("label", { class: "cluster" }, h("span", { class: "muted" }, label), input, "%");
   };
   const existing = b.datasets.find((x) => x.id === b.dataset.id)?.check;
   const model = gateModel() || "the current model";
@@ -980,14 +940,12 @@ export function checkSaveBody(rep) {
     title,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12.5px" } },
-      `Keeps these thresholds with “${b.dataset.name}”, asking ${model}, and the targets they must keep meeting. Run the check from the Datasets panel or with `,
-      h("code", {}, "uv run scripts/check.py"),
-      " after you change wording or model: it reruns every saved row and fails when a target is missed. Only targets are saved, never answers.",
+      { class: "faint text-xs" },
+      `Keeps these thresholds with “${b.dataset.name}”, asking ${model}, and the targets they must keep meeting. Rerun the check from Datasets after you change wording or model.`,
     ),
     h(
       "div",
-      { style: { display: "flex", gap: "14px", alignItems: "center", flexWrap: "wrap", fontSize: "12.5px" } },
+      { class: "cluster gap-4 text-sm" },
       field(
         "accuracy",
         p.bound === "lower" ? "accurate at 95% confidence, at least" : "accurate when automated, at least",
