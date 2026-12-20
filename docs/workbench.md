@@ -96,13 +96,18 @@ with this fictional support ticket and paste the questions into the JSON editor:
 
 **Run** makes a live, paid call. Inspect each answer and its probabilities, then open **Inspect
 JSON** to see the exact request and response. Adjust the questions or criteria and rerun to
-compare. The built-in examples provide thirteen starting patterns.
+compare. The built-in examples provide thirteen starting patterns. On a narrow screen **Run** stays
+at the foot of the window, and the page moves to the answers when they arrive.
 
-**Duplicate** copies a question under a unique ID, without expectations. The arrow buttons move
-questions, Choice options, or Score levels; moving a Score level changes its numeric meaning.
-**Undo remove** restores the last removed question. **Collapse** and **Expand** hide and show a
-question's controls without losing edits. **Question diff and checkpoints** compares authored
-questions as you edit and restores a checkpoint, for the current page session.
+On each question, the arrow buttons move it and **Duplicate** copies it under a unique ID, without
+expectations. **Undo remove** restores the last removed question. **More** holds the rest: renaming,
+inserting, copying, and **Collapse**, which hides a question's controls without losing edits until you
+choose **Expand**. Every Choice option and Score level has its own **More** to move, insert, or
+duplicate it; moving a Score level changes its numeric meaning.
+
+**Question tools**, above the list, act on several questions at once. **Question diff and
+checkpoints** there compares authored questions as you edit and restores a checkpoint, for the current
+page session.
 
 **Format JSON** indents object or array state. JSON with duplicate keys is rejected. The request
 summary counts questions by type, state bytes, and pictures, not tokens. Unapplied Raw JSON edits stay
@@ -149,7 +154,7 @@ Images and Box questions are early TypeSafe features, labeled
 [dreamer-ready](https://docs.typesafe.ai/images): fine for prototypes, but the request format and
 accuracy can change between releases.
 
-Add up to four pictures under **Images**, from the sample drawings or by uploading a PNG or JPEG.
+Open **Images** and add up to four pictures, from the sample drawings or by uploading a PNG or JPEG.
 Uploads are resized in the browser so each side is 280 to 1568 pixels, and re-encoded as JPEG.
 Each picture gets a reference such as `photo-3fa9c1d2e7`. Wherever that reference appears in the
 state or in a question, the model sees the picture instead. Adding a picture to an object state
@@ -218,12 +223,13 @@ choose **Repair expectations**, and save the corrected JSON. Every run makes new
 missing answer fails it. Pin `TYPESAFE_DEFAULT_MODEL` to a version to compare wording changes on the
 same model. If a selected test changes before the run, the batch stops before any paid call.
 
-In **Tests**, search, filter by status and question type, and sort. Status is the latest result for
-the unchanged test in this page session. **Select visible** adds the matches to your selection, and
-hidden selections stay selected until **Clear selection**. **Run selected** runs exactly the selected
-IDs, **Run all N tests** runs every saved test regardless of filters, and **Rerun N failed / errors**
-retries this session's unsuccessful tests, hidden ones included. Session spend and wall time add up
-every batch. **Clear session results** clears results and totals without deleting tests.
+In **Tests**, search the list, or open **Filters and sorting** to narrow it by status, question type,
+and more. Status is the latest result for the unchanged test in this page session. Tick the tests you
+want, or open **Selection and export** and choose **Select visible** to add the matches. Hidden
+selections stay selected until **Clear selection**. **Run selected** runs exactly the selected IDs, and
+**Run all N tests** runs every saved test regardless of filters. After a run, **Rerun N failed /
+errors** retries this session's unsuccessful tests, hidden ones included. Session spend and wall time
+add up every batch. **Clear session results** clears results and totals without deleting tests.
 
 Tests are saved in `data/workbench/` as JSON with state, questions, expectations, and notes. Sample
 drawings are saved by name; uploaded pictures go to `data/workbench/images/`, named by a hash of
@@ -1453,10 +1459,10 @@ them as `assets`, and curl sends one multipart file part per picture.
 
 These tools use local data only: none calls the model or saves a dataset.
 
-**Download Build draft** saves the unrun request (state, ordered questions, and pictures, no answers or
-API settings). **Restore Build draft** previews a draft and replaces the editor only when you accept.
-Editing a request, even while it runs, marks earlier answers outdated, so rerun before saving them as
-a test.
+Under the state in Build, open **Drafts and state tools**. **Download Build draft** saves the unrun
+request (state, ordered questions, and pictures, no answers or API settings). **Restore Build draft**
+previews a draft and replaces the editor only when you accept. Editing a request, even while it runs,
+marks earlier answers outdated, so rerun before saving them as a test.
 
 **Check Bulk inputs** builds every Bulk row's state as the paid run would and reports missing
 backticked paths and pictures by row number. Bulk runs it before spending and asks before going on
@@ -1473,14 +1479,16 @@ step.
 
 #### Editor, suite, and catalog controls
 
-In Build, search questions by ID, instructions, and criteria or filter by type, collapse or expand
-the shown ones together, move a question to either end, or copy its request JSON. Runs and exports
-always send the full request. **Format JSON** and **Compact JSON** keep values and reject duplicate
-keys.
+In Build, **Question tools** collapses or expands the shown questions together, moves them to either
+end, and copies or downloads them. From six questions on it also searches them by ID, instructions, and
+criteria and filters them by type. While a filter hides questions, the page says how many are shown.
+Runs and exports always send the full request. A question's own **More** moves it to either end or
+copies its request JSON. **Format JSON**, and **Compact JSON** under **Drafts and state tools**, keep
+values and reject duplicate keys.
 
-In Tests, filter by expectations, pictures, or selection, sort, and deselect or invert the visible
-tests. **Download selected metadata JSON** exports metadata for the whole selection, hidden tests
-included.
+In Tests, **Filters and sorting** also covers expectations, pictures, and selection. **Selection and
+export** deselects or inverts the visible tests, and its **Download selected metadata JSON** exports
+metadata for the whole selection, hidden tests included.
 
 | Endpoint | Request | Result |
 | --- | --- | --- |
