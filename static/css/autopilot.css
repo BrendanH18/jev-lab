@@ -1,5 +1,5 @@
 @layer page {
-  #scores { min-height: 100px; margin-bottom: var(--space-4); }
+  #scores { align-items: stretch; min-height: 100px; margin-bottom: var(--space-4); }
   .score-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); padding: var(--space-4) var(--space-4) 0; }
   .score-head h2 { font-size: var(--text-md); }
   .score-head .sub { color: var(--muted); font-size: var(--text-xs); }
@@ -17,7 +17,7 @@
   .row .cell > .badge { justify-self: start; }
   .row .from { font-weight: 600; overflow-wrap: anywhere; }
   .row .addr { color: var(--faint); font-size: var(--text-xs); }
-  .row .subj { color: var(--muted); }
+  .row .subj { scroll-margin-top: 64px; color: var(--muted); }
   .row :is(.addr, .subj), .row .attachment .mono, .sig { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mail-text { margin-top: var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; }
   .row .attachment { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: var(--space-2); font-size: var(--text-xs); }

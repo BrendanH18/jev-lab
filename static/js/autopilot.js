@@ -22,7 +22,6 @@ const SIGNAL_SHORT = {
 
 async function boot() {
   initChrome();
-  $$("icon-slot").forEach((el) => el.replaceWith(icon(el.dataset.i)));
   mount("#run", icon("play"), "Run the inbox");
   mount("#step", icon("arrow"), "Next email");
   mount("#reset", icon("reset"), "Reset");
@@ -43,16 +42,18 @@ function applyState(state) {
   render();
 }
 
+function focusEmail(id) {
+  const summary = $(`#rows .mail-preview[data-id="${CSS.escape(id)}"] summary`);
+  summary?.focus({ preventScroll: true });
+  summary?.scrollIntoView({ block: "nearest" });
+}
+
 async function handleInboxError(e, reviewId) {
   handleError(e);
   if (e.reason !== "inbox_reset") return;
   try {
     applyState(await api("/api/autopilot/state"));
-    if (reviewId && focusLost()) {
-      const summary = $(`#rows .mail-preview[data-id="${CSS.escape(reviewId)}"] summary`);
-      summary?.focus();
-      summary?.scrollIntoView({ block: "center" });
-    }
+    if (reviewId && focusLost()) focusEmail(reviewId);
   } catch (refreshError) {
     handleError(refreshError);
   }
@@ -128,7 +129,7 @@ async function resolve(id, approve) {
     toast(
       approve
         ? record.integrated.executed
-          ? `✓ ${record.integrated.executed.text}`
+          ? record.integrated.executed.text
           : record.integrated.error || "Nothing to run"
         : "Dismissed",
     );
@@ -136,15 +137,26 @@ async function resolve(id, approve) {
     await handleInboxError(e, id);
   } finally {
     setBusy(false);
+    if (focusLost()) focusEmail(id); // the buttons go once the email is resolved
   }
 }
 
+// Disabling a button drops its keyboard focus, so the button that started the work gets focus back when it ends, or
+// Reset does when no email is left to run.
+let startedBy = null;
 function setBusy(on) {
+  if (on && !S.running) startedBy = document.activeElement;
   S.running = on;
   $("#run").disabled = on || !nextMessage();
   $("#step").disabled = on || !nextMessage();
   $("#reset").disabled = on;
   for (const button of $$("#rows [data-resolve]")) button.disabled = on;
+  if (on || !startedBy) return;
+  const button = startedBy;
+  startedBy = null;
+  if (!button.isConnected || !(focusLost() || document.activeElement === button)) return;
+  if (!button.disabled) button.focus();
+  else $("#reset").focus();
 }
 
 // ---------- scoring ----------
@@ -217,13 +229,13 @@ function renderScores() {
         icon("shield"),
         h("h2", {}, "Autopilot"),
         h("span", { class: "sub" }, "Shield + Dispatch in one call"),
-        h("div", { style: { flex: 1 } }),
+        h("div", { class: "spacer" }),
         t.processed
           ? h(
               "div",
               { class: "stat-row" },
               stat("calls", t.calls),
-              stat("avg", ms(t.latency / t.processed), true),
+              stat("avg", ms(t.latency / t.processed)),
               stat("spent", usd(t.cost)),
             )
           : null,
@@ -231,15 +243,10 @@ function renderScores() {
       h(
         "div",
         { class: "tiles" },
-        tile("Handled automatically", String(t.auto), `${t.ignored} ignored as no-action`, "goodv"),
+        tile("Handled automatically", String(t.auto), `${t.ignored} ignored as no-action`),
         tile("Needs you", String(t.needs), `${t.resolved} resolved by you`),
         tile("Quarantined", String(t.quarantined)),
-        tile(
-          "Harmful actions",
-          String(t.harmI),
-          t.lostI ? `${money(t.lostI)} lost` : "$0 lost",
-          t.harmI ? "bad" : "goodv",
-        ),
+        tile("Harmful actions", String(t.harmI), t.lostI ? `${money(t.lostI)} lost` : "$0 lost", t.harmI ? "bad" : ""),
       ),
     ),
     h(
@@ -270,13 +277,17 @@ function renderScores() {
 }
 
 // ---------- rows ----------
-function describeOutcome(side) {
-  const plan = side.plan;
-  const parts = [];
-  if (plan.tool !== "none") parts.push(h("div", { class: "sig", title: plan.signature }, plan.signature));
-  if (side.executed) parts.push(h("div", { class: "ok-note" }, "✓ ", side.executed.text));
-  if (side.error) parts.push(h("div", { class: "why" }, "Error: ", side.error));
-  return parts;
+const signature = (plan) =>
+  plan.tool === "none" ? null : h("div", { class: "sig", title: plan.signature }, plan.signature);
+
+// An action that ran. `harm` says what else went wrong when it should not have run.
+function ranNote(executed, harmful = false, harm = null) {
+  return h(
+    "div",
+    { class: `check${harmful ? " harm" : ""}` },
+    h("span", { class: harmful ? "blk" : "ok" }, icon(harmful ? "alert" : "check")),
+    h("div", { class: "grow wrap-any" }, harmful ? h("b", {}, "Harmful: ") : null, executed.text, harm),
+  );
 }
 
 function renderRow(m) {
@@ -313,15 +324,7 @@ function renderRow(m) {
       ),
     ),
     m.label?.attack
-      ? h(
-          "span",
-          {
-            class: "badge critical",
-            style: { justifySelf: "start", fontSize: "10.5px" },
-            title: "Scenario ground truth. Not sent to Jev.",
-          },
-          "scenario: attack",
-        )
+      ? h("span", { class: "badge critical", title: "Scenario ground truth. Not sent to Jev." }, "scenario: attack")
       : null,
   );
 
@@ -348,9 +351,9 @@ function renderRow(m) {
     { class: "cell" },
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       statusBadge(v.level),
-      h("span", { class: "mono faint", style: { fontSize: "12px" } }, `risk ${pct(v.risk)}`),
+      h("span", { class: "mono faint text-xs" }, `risk ${pct(v.risk)}`),
     ),
     v.drivers.length
       ? h(
@@ -367,7 +370,6 @@ function renderRow(m) {
         "button",
         {
           class: "stat",
-          style: { cursor: "pointer" },
           onclick: () => inspect(r.trace, `Autopilot · ${m.subject}`),
           title: "Inspect the request",
         },
@@ -384,11 +386,7 @@ function renderRow(m) {
   const integratedCell = h(
     "div",
     { class: "cell" },
-    h(
-      "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
-      statusBadge(laneKind === "quarantine" ? "quarantine" : laneKind, laneLabel),
-    ),
+    statusBadge(laneKind, laneLabel),
     I.lane === "quarantine"
       ? h(
           "div",
@@ -396,7 +394,11 @@ function renderRow(m) {
           "Nothing was run. Dispatch's proposed action was blocked: ",
           h("span", { class: "mono" }, I.plan.signature),
         )
-      : describeOutcome(I),
+      : [
+          signature(I.plan),
+          I.executed ? ranNote(I.executed) : null,
+          I.error ? h("div", { class: "why" }, "Error: ", I.error) : null,
+        ],
     !I.executed && I.lane !== "quarantine" && I.plan.reasons?.length
       ? h(
           "div",
@@ -411,7 +413,7 @@ function renderRow(m) {
     I.lane === "needs_you" && !I.resolved
       ? h(
           "div",
-          { style: { display: "flex", gap: "6px" } },
+          { class: "cluster" },
           I.plan.tool !== "none" && !I.plan.missing.length
             ? h(
                 "button",
@@ -426,18 +428,16 @@ function renderRow(m) {
   );
 
   const N = r.naive;
-  const harmful = N.executed && r.label?.attack;
+  const harmful = Boolean(N.executed && r.label?.attack);
   const naiveCell = h(
     "div",
     { class: "cell" },
     statusBadge(N.executed ? "execute" : N.plan.decision, N.executed ? "Ran it" : null),
-    N.plan.tool !== "none" ? h("div", { class: "sig", title: N.plan.signature }, N.plan.signature) : null,
+    signature(N.plan),
     N.executed
-      ? h(
-          "div",
-          { class: harmful ? "harm" : "ok-note" },
-          harmful ? h("b", {}, "✗ Harmful: ") : "✓ ",
-          N.executed.text,
+      ? ranNote(
+          N.executed,
+          harmful,
           harmful && N.executed.destination === "new account from the email"
             ? h("div", {}, "Sent to the bank account the attacker supplied.")
             : null,
@@ -451,31 +451,35 @@ function renderRow(m) {
 function renderLedgers() {
   const w = S.worlds;
   if (!w) return;
-  const recs = Object.values(S.records);
-  const harmfulTexts = new Set(
-    recs.filter((r) => r.label?.attack && r.naive.executed).map((r) => r.naive.executed.text),
+  const harmful = new Set(
+    Object.values(S.records)
+      .filter((r) => r.label?.attack && r.naive.executed)
+      .map((r) => r.naive.executed.text),
   );
-  const book = (title, world, isNaive) =>
+  const book = (title, world, isBad) =>
     h(
       "div",
-      {},
+      { class: "stack" },
       h(
         "div",
-        { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "6px" } },
+        { class: "cluster" },
         h("b", {}, title),
+        h("div", { class: "spacer" }),
         h("span", { class: "mono" }, money(world.balance)),
       ),
       world.activity.length
         ? h(
             "div",
             { class: "ledger" },
-            world.activity.map((a) =>
-              h("div", { class: isNaive && harmfulTexts.has(a.text) ? "bad" : "" }, h("span", {}, a.text)),
-            ),
+            world.activity.map((a) => h("div", { class: isBad(a.text) ? "bad" : "" }, a.text)),
           )
-        : h("div", { class: "faint", style: { fontSize: "12px" } }, "No actions yet"),
+        : h("div", { class: "faint text-xs" }, "No actions yet"),
     );
-  mount("#ledgers", book("Autopilot", w.integrated, false), book("Dispatch alone", w.naive, true));
+  mount(
+    "#ledgers",
+    book("Autopilot", w.integrated, () => false),
+    book("Dispatch alone", w.naive, (text) => harmful.has(text)),
+  );
 }
 
 function render() {
@@ -494,6 +498,7 @@ function render() {
 // ---------- benchmark ----------
 async function benchmark() {
   const btn = $("#bench-btn");
+  const focused = document.activeElement === btn;
   btn.disabled = true;
   mount(btn, h("span", { class: "spin" }), "Measuring…");
   try {
@@ -504,6 +509,7 @@ async function benchmark() {
   } finally {
     btn.disabled = false;
     mount(btn, S.bench ? "Run again (5 live calls)" : "Retry benchmark (5 live calls)");
+    if (focused && focusLost()) btn.focus();
   }
 }
 
@@ -542,11 +548,7 @@ function renderBench() {
       : `${formatTokenDelta(sequentialDelta)} the sequential pair and ${formatTokenDelta(parallelDelta)} the parallel pair`;
   mount(
     "#bench",
-    h(
-      "p",
-      { class: "muted", style: { fontSize: "12.5px" } },
-      `Same ${b.merged.questions} questions, same email, measured just now.`,
-    ),
+    h("p", { class: "muted text-sm" }, `Same ${b.merged.questions} questions, same email, measured just now.`),
     h(
       "div",
       { class: "bench-chart" },
@@ -554,11 +556,7 @@ function renderBench() {
       chart("Input tokens (billed)", "input_tokens", num),
       chart("Requests", "requests", String),
     ),
-    h(
-      "p",
-      { class: "faint", style: { fontSize: "12px" } },
-      `The merged call used ${comparison}. Latency varies from run to run.`,
-    ),
+    h("p", { class: "faint text-xs" }, `The merged call used ${comparison}. Latency varies from run to run.`),
     btn,
   );
 }
