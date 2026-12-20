@@ -39,6 +39,9 @@ Shield's risk. Pill shapes are only for badges, switches and meters.
 - Labels and table headings are sentence case in the normal font. Question IDs keep the case they were typed in.
 - Monospace is for code, IDs, JSON and numbers that line up.
 - No emoji, decorative numbering or uppercase labels above headings.
+- A view shows what its main task needs: the input, the primary action and the result. Rarely used controls sit behind
+  a `<details class="more">` that says what it holds. A filter or export appears once there is something to filter or
+  export.
 - `grid split` makes two equal columns. `grid workspace` puts a form, its result and its policy side by side. Both
   stack on narrow screens.
 - Everything works at 390px wide without sideways scrolling, except wide tables inside their own scroll area.

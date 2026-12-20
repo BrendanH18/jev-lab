@@ -389,7 +389,9 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
                 csp = headers["Content-Security-Policy"]
                 self.assertIn("script-src 'self'", csp)
-                self.assertIn("style-src 'self' 'unsafe-inline';", csp)
+                self.assertIn("style-src 'self';", csp)
+                self.assertIn("require-trusted-types-for 'script'", csp)
+                self.assertNotIn("unsafe", csp)
                 self.assertIn("font-src 'none';", csp)
 
     def test_dataset_editor_routes_require_preview_and_make_no_calls_or_writes(self):

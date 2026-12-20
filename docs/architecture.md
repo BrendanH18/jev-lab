@@ -78,8 +78,8 @@ imports, so keep static imports in the form `import { a } from "./name.js";`.
 uses them, through `load()` in `dialogs.js`. They import only what every page has already loaded, so each opens with
 one request. A failed load shows a message, and the next try asks for the file again under a new address.
 `tests/js/startup-modules.test.mjs` keeps them off the startup path, and `workbench-startup.spec.mjs` limits the
-JavaScript a page loads at startup. No module may turn text into HTML, because the pages are to run with
-`require-trusted-types-for 'script'`.
+JavaScript a page loads at startup. No module may turn text into HTML or into a `style` attribute: the Content
+Security Policy in `jev/web/pages.py` blocks both.
 
 ## Judgments and policy
 

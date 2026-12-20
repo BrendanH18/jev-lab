@@ -1,4 +1,6 @@
 @layer page {
+  #workbench-guide:not(:empty) { margin-bottom: var(--space-4); }
+
   /* ---------- Build ---------- */
   .wb-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
   .cmp-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }

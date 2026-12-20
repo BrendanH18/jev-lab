@@ -44,14 +44,15 @@ THEME_SCRIPT = (
 CSP = (
     "default-src 'self'; "
     "script-src 'self' 'sha256-%s'; "
-    "style-src 'self' 'unsafe-inline'; "
+    "style-src 'self'; "
     "img-src 'self' data:; "
     "connect-src 'self'; "
     "font-src 'none'; "
     "object-src 'none'; "
     "base-uri 'none'; "
     "form-action 'none'; "
-    "frame-ancestors 'none'"
+    "frame-ancestors 'none'; "
+    "require-trusted-types-for 'script'"
 ) % base64.b64encode(hashlib.sha256(THEME_SCRIPT.encode()).digest()).decode()
 
 

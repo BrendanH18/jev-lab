@@ -52,10 +52,11 @@ The server binds to `127.0.0.1`. [`jev/security.py`](jev/security.py) and
 4. An exact `application/json` content type on nonempty bodies and a 12 MiB request-body limit, which
    leaves room for a few base64-encoded photos. Compare requests that send answers back may go
    over it by a fixed amount.
-5. A Content Security Policy restricting scripts, external stylesheets, and API connections to the
+5. A Content Security Policy restricting scripts, stylesheets, and API connections to the
    application's origin. The one inline script, which applies the stored theme before the first
-   paint, is allowed by its hash. The UI uses system fonts, so the policy blocks font downloads.
-   The policy also blocks plugins and framing.
+   paint, is allowed by its hash. Inline styles are blocked, and browsers that support Trusted Types
+   refuse any script that turns text into HTML. The UI uses system fonts, so the policy blocks font
+   downloads. The policy also blocks plugins and framing.
    Responses also use `nosniff`, a no-referrer policy, a same-origin resource policy,
    `X-Frame-Options: DENY` and a Permissions-Policy that denies browser features the app does not
    use. Pages and API answers use `no-store`. A page that another site may have opened also gets a

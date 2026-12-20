@@ -144,11 +144,6 @@ for (const { file, name, how, open } of DIALOGS) {
 
 test("shared dialogs work when the browser refuses HTML built from text", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.route(`${app.base}/shield`, async (route) => {
-    const response = await route.fetch();
-    const policy = `${response.headers()["content-security-policy"]}; require-trusted-types-for 'script'`;
-    await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": policy } });
-  });
   await page.goto(`${app.base}/shield`);
   await expect(page.locator("#key-pill")).toBeEnabled();
   await page.locator("#key-pill").click();

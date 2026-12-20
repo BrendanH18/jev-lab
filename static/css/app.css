@@ -177,6 +177,9 @@
   summary.panel-head::before { margin-right: var(--space-1); transform: rotate(-45deg); }
   [open] > summary.panel-head::before { transform: rotate(45deg); }
   details:not([open]) > .panel-head { border-bottom: 0; }
+  .more > summary { width: fit-content; padding: var(--space-1) 0; color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+  .more > summary:hover { color: var(--text); }
+  .more[open] > summary { margin-bottom: var(--space-2); color: var(--text); }
   .section-label { margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
   .divider { height: 1px; background: var(--line); }
   .empty { padding: var(--space-8) var(--space-4); color: var(--faint); font-size: var(--text-sm); text-align: center; }
@@ -289,7 +292,7 @@
   /* ---------- bars ---------- */
   .bars { display: grid; gap: var(--space-2); }
   .bar-row { display: grid; grid-template-columns: minmax(110px, 38%) 1fr 48px; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
-  .bar-row .lbl { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+  .bar-row .lbl { color: var(--muted); overflow-wrap: anywhere; }
   .bar-row .val { color: var(--muted); font: var(--text-xs) var(--mono); text-align: right; }
   .bar-row.top .lbl { color: var(--text); font-weight: 600; }
   .bar-row.top .val { color: var(--text); }
@@ -357,7 +360,7 @@
   }
   .drawer.open { box-shadow: var(--shadow); transform: none; }
   .drawer > .panel-head + div { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
-  .drawer pre { flex: 1; padding: var(--space-4); overflow: auto; line-height: 1.6; }
+  .drawer pre { flex: 1; padding: var(--space-4); overflow: auto; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
   .modal-wrap { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: var(--space-4); background: rgba(0, 0, 0, 0.55); }
   .modal, .keyboard-help { width: min(640px, 100%); max-height: 88vh; overflow: auto; box-shadow: var(--shadow); }
   .keyboard-help kbd { white-space: nowrap; }
