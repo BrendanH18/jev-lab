@@ -1,28 +1,12 @@
-import {
-  $,
-  answerCard,
-  api,
-  barRow,
-  callStats,
-  choiceBars,
-  currentStatus,
-  debounce,
-  focusLost,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  money,
-  openSettings,
-  pct,
-  photoView,
-  prepareImage,
-  statusBadge,
-  toast,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { answerCard, barRow, choiceBars } from "./answers.js";
+import { api, currentStatus, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect, openSettings } from "./dialogs.js";
+import { $, debounce, focusLost, h, mount } from "./dom.js";
+import { money, pct } from "./format.js";
+import { callStats, icon, statusBadge } from "./icons.js";
+import { photoView, prepareImage } from "./photos.js";
+import { toast } from "./toast.js";
 import { policySliders } from "./policy-sliders.js";
 
 const S = {
@@ -53,8 +37,7 @@ const KIND_LABELS = {
 };
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   S.setup = await api("/api/claims/setup");
   S.policy = { ...S.setup.policy };
   useExample(S.setup.examples[0], false);

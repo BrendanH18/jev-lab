@@ -143,7 +143,7 @@ test("example browsing preserves editing until explicit Open, resets one root, a
     },
   };
   try {
-    const { h } = await import("../../static/js/common.js");
+    const { h } = await import("../../static/js/dom.js");
     const opened = [];
     const root = renderExamplesBrowser(h, examples, (example) => {
       opened.push(example.id);

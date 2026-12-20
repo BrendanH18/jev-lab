@@ -23,7 +23,7 @@ from jev.scenarios import COMMANDS, INBOX
 from jev.shield import ShieldError
 from jev.web.app import STATIC, App, BadRequest
 from jev.web.http import Handler, Server
-from jev.web.pages import CSP, PAGES, asset_version, render_page
+from jev.web.pages import CSP, PAGES, read_assets, render_page
 from jev.web.routes import ROUTES
 
 SHIPPING_PICKS = {
@@ -481,7 +481,7 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn("invalid label", body.decode())
 
     def test_browser_assets_are_served(self):
-        for path in ("/css/app.css", "/js/common.js", "/js/../css/app.css"):
+        for path in ("/css/app.css", "/js/dom.js", "/js/../css/app.css"):
             with self.subTest(path=path):
                 status, headers, body = self.request("GET", path)
                 self.assertEqual(status, 200)
@@ -512,16 +512,20 @@ class HttpTests(unittest.TestCase):
             (static / "secret.txt").write_text("not versioned")
             script = static / "js" / "a.js"
             script.write_text("1;")
+            (static / "js" / "folder").mkdir()
+            (static / "js" / "folder" / "b.js").write_text("2;")
             self.use(static=static)
-            version = asset_version(static)
+            version, _ = read_assets(static)
             status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
             self.assertEqual((status, body), (200, b"1;"))
             self.assertEqual(headers["Cache-Control"], "private, max-age=31536000, immutable")
+            # The version does not cover files in subfolders, so an edit to one would never reach a browser that kept it.
+            self.assertEqual(self.request("GET", "/v/%s/js/folder/b.js" % version)[1]["Cache-Control"], "no-cache")
             self.assertEqual(self.request("GET", "/v/%s/secret.txt" % version)[0], 404)
             self.assertEqual(self.request("GET", "/v/%s/js/../../server.py" % version)[0], 404)
 
             script.write_text("changed;")
-            self.assertNotEqual(asset_version(static), version)
+            self.assertNotEqual(read_assets(static)[0], version)
             status, headers, body = self.request("GET", "/v/%s/js/a.js" % version)
             self.assertEqual((status, body), (200, b"changed;"))
             self.assertEqual(headers["Cache-Control"], "no-cache", "an old page must not keep the new file")

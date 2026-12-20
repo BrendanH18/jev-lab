@@ -1,4 +1,5 @@
-import { $, api, currentStatus, h, mount } from "./common.js";
+import { api, currentStatus } from "./api.js";
+import { $, h, mount } from "./dom.js";
 import { W } from "./workbench-state.js";
 
 // Shared suggestions for saved checks, upgrades, and Compare. Any model name can still be typed.

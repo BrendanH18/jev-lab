@@ -2,7 +2,7 @@
 // The server builds the requests the run would send and adds up the high estimate each live call holds against the
 // session budget, so a preview is an upper bound, never a measured cost. It makes no model call and reserves nothing.
 // The formatting and confirm logic are free of the DOM so tests/js can import them; estimateLine takes the page's h()
-// and api() so this module never imports common.js.
+// and api() so this module never imports dom.js.
 
 const ENDPOINT = "/api/workbench/estimate";
 const WAIT_MS = 400; // debounce after typing

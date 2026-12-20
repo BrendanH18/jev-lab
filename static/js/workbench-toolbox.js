@@ -1,4 +1,6 @@
-import { copyText, h, icon, mount } from "./common.js";
+import { h, mount } from "./dom.js";
+import { icon } from "./icons.js";
+import { copyText } from "./toast.js";
 import { AUDIT_CALCULATORS } from "./audit-calculators.js";
 import { formatValue, runCalculator } from "./calculator-inputs.js";
 import { INTERVAL_CALCULATORS } from "./interval-calculators.js";

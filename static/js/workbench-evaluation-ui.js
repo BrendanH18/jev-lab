@@ -1,5 +1,6 @@
 // Chart and interval controls shared by Calibrate, Policy, and Compare.
-import { h, pct } from "./common.js";
+import { h } from "./dom.js";
+import { pct } from "./format.js";
 import { render } from "./workbench.js";
 
 const SVGNS = "http://www.w3.org/2000/svg";

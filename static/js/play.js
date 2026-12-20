@@ -1,5 +1,9 @@
-import { $, api, focusLost, h, handleError, icon, initChrome, inspect, mount, ms, pct, usd } from "./common.js";
-import { installPalette } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, focusLost, h, mount } from "./dom.js";
+import { ms, pct, usd } from "./format.js";
+import { icon } from "./icons.js";
 
 const S = { game: null, pending: "", draft: "", unavailable: "" };
 const SUGGESTIONS = [
@@ -12,8 +16,7 @@ const SUGGESTIONS = [
 ];
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   await newGame();
 }
 

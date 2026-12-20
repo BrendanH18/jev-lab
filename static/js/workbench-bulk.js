@@ -1,23 +1,12 @@
 // Bulk tab: the rows box and its pictures, running the questions over every row, the results table with its
 // label controls, and the order of the panels below it.
-import {
-  $,
-  api,
-  currentStatus,
-  debounce,
-  h,
-  handleError,
-  icon,
-  mount,
-  ms,
-  num,
-  pct,
-  prepareImage,
-  statusBadge,
-  toast,
-  usd,
-} from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, currentStatus, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { ms, num, pct, usd } from "./format.js";
+import { icon, statusBadge } from "./icons.js";
+import { prepareImage } from "./photos.js";
+import { toast } from "./toast.js";
 import { bulkPreflightBody, checkBulkPreflight } from "./bulk-preflight.js";
 import { bulkRetryContext, bulkRetryRows, bulkRetryPlan, mergeBulkRetry, clearBulkRetryReports } from "./bulk-retry.js";
 import { datasetEditsBody, confirmDatasetEditsDiscard, datasetEditsUnsaved } from "./dataset-edits.js";
@@ -261,7 +250,7 @@ function currentBulkRetryPlan() {
 }
 
 let bulkRetryListening = false;
-// Every request refreshes the status a moment later (common.js), and the retry plan reads only its model. Redraw the
+// Every request refreshes the status a moment later (api.js), and the retry plan reads only its model. Redraw the
 // chooser only when that changes: a redraw while the mouse button is down on one of its controls drops the click.
 let bulkRetryModel;
 function onBulkRetryStatus() {

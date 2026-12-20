@@ -1,4 +1,4 @@
-// Plain objects standing in for common.js's h(), for tests that rebuild one render function from the page's source and
+// Plain objects standing in for dom.js's h(), for tests that rebuild one render function from the page's source and
 // read the tree it returns. Not a test file itself (no .test.mjs suffix).
 export const h = (tag, attrs = {}, ...children) => ({
   tag,

@@ -1,5 +1,8 @@
-import { $, api, callStats, debounce, focusLost, h, handleError, initChrome, inspect, mount } from "./common.js";
-import { installPalette } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, debounce, focusLost, h, mount } from "./dom.js";
+import { callStats } from "./icons.js";
 
 // draft: the customer message being typed. It survives re-renders and failed sends; a sent turn or a new chat clears it.
 const S = {
@@ -307,8 +310,7 @@ function renderResult() {
   );
 }
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   S.setup = await api("/api/counter/setup");
   S.policy = { ...S.setup.policy };
   reset(S.setup.examples[0], false);

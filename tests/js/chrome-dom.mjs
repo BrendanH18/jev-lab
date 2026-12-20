@@ -1,19 +1,19 @@
-// A small stand-in browser for testing the shared page chrome (static/js/common.js, static/js/palette.js) under Node,
-// so behaviors such as focus return, Escape, the Tab wrap, live regions and the theme are checked by running the
-// real code rather than by reading its source. Not a test file itself.
+// A small stand-in browser for testing the modules every page shares under Node, so behaviors such as focus return,
+// Escape, the Tab wrap, live regions and the theme are checked by running the real code rather than by reading its
+// source. Not a test file itself.
 //
 //   import { loadChrome } from "./chrome-dom.mjs";
-//   const { browser, common, palette, chrome } = await loadChrome();
+//   const { browser, api, chrome, dialogs, dom, theme, toast } = await loadChrome();
 //
 // loadChrome() installs the stand-ins as globals once per process (document, window, location, localStorage,
-// navigator, fetch, setTimeout, requestAnimationFrame, Node), then imports the real modules. common.js keeps state
-// across calls (the drawer, the open settings dialog), so a test closes what it opens. It supports what the chrome
-// uses and little more: elements with attributes, classes, style, focus, events with capture and bubbling, and
-// querySelector(All) with tag, .class, #id, [attr], [attr="value"], :not(...) and descendant selectors.
+// navigator, fetch, setTimeout, requestAnimationFrame, Node), then imports the real modules, each as a namespace.
+// They keep state across calls (the drawer, the open settings dialog), so a test closes what it opens. Dialogs load
+// on first use: wait for the first one with `await browser.until(() => ...)`. It supports what the chrome uses and
+// little more: elements with attributes, classes, style, focus, events with capture and bubbling, and
+// querySelector(All) with tag, .class, #id, [attr], [attr="value"], :not(...) and descendant selectors. Like the
+// page's security policy, it refuses HTML and styles given as text.
 
 import { readFileSync } from "node:fs";
-
-const VOID = new Set(["#text", "#html"]);
 
 export class FakeNode {
   constructor(tag, doc = null) {
@@ -26,7 +26,6 @@ export class FakeNode {
     this.listeners = [];
     this.style = {};
     this.text = "";
-    this.html = null;
     this._value = "";
     this.checked = false;
   }
@@ -82,6 +81,7 @@ export class FakeNode {
     };
   }
   setAttribute(name, value) {
+    if (name === "style") throw new Error("chrome-dom: a style attribute is blocked by the page's security policy");
     this.attrs[name] = String(value);
   }
   getAttribute(name) {
@@ -103,7 +103,8 @@ export class FakeNode {
     return child;
   }
   append(...nodes) {
-    for (const node of nodes) this.children.push(this.adopt(node));
+    for (const node of nodes.flatMap((node) => (node?.tag === "#fragment" ? [...node.children] : [node])))
+      this.children.push(this.adopt(node));
   }
   prepend(...nodes) {
     this.children.unshift(...nodes.map((node) => this.adopt(node)));
@@ -142,23 +143,13 @@ export class FakeNode {
     return at.tag === "#document";
   }
   get textContent() {
-    return VOID.has(this.tag)
-      ? this.tag === "#text"
-        ? this.text
-        : ""
-      : this.children.map((child) => child.textContent).join("");
+    return this.tag === "#text" ? this.text : this.children.map((child) => child.textContent).join("");
   }
   set textContent(text) {
     this.replaceChildren(String(text));
   }
-  set innerHTML(html) {
-    this.replaceChildren();
-    const node = new FakeNode("#html", this.ownerDocument);
-    node.html = String(html);
-    this.append(node);
-  }
-  get innerHTML() {
-    return this.children.map((child) => child.html ?? child.textContent).join("");
+  set innerHTML(_html) {
+    throw new Error("chrome-dom: HTML as text is blocked by the page's security policy");
   }
   addEventListener(type, handler, options) {
     const capture = options === true || options?.capture === true;
@@ -197,7 +188,7 @@ export class FakeNode {
 }
 
 const descendants = (node) =>
-  node.children.flatMap((child) => (VOID.has(child.tag) ? [] : [child, ...descendants(child)]));
+  node.children.flatMap((child) => (child.tag === "#text" ? [] : [child, ...descendants(child)]));
 
 // The nodes of static/partials/topbar.html: well-formed tags with quoted or bare attributes, and text.
 function parseHtml(html, doc) {
@@ -218,7 +209,7 @@ function parseHtml(html, doc) {
 // ---------- selectors ----------
 
 function compoundMatches(node, compound) {
-  if (VOID.has(node.tag) || node.tag === "#document") return false;
+  if (node.tag === "#text" || node.tag === "#document") return false;
   const head = compound.match(/^([a-z][a-z0-9-]*|\*)?/i)[0];
   if (head && head !== "*" && node.tag !== head.toLowerCase()) return false;
   const rest = compound.slice(head.length);
@@ -265,7 +256,7 @@ export function makeEvent(type, fields = {}) {
 }
 
 function dispatch(target, event) {
-  // A real Event (CustomEvent from common.js) has a read-only target: carry its fields over to a plain one.
+  // A real Event (CustomEvent from the modules) has a read-only target: carry its fields over to a plain one.
   if (typeof Event === "function" && event instanceof Event)
     event = makeEvent(event.type, { detail: event.detail, key: event.key });
   if (event.target === undefined || event.target === null) event.target = target;
@@ -350,6 +341,8 @@ export function installBrowser(options = {}) {
   doc.body = body;
   doc.activeElement = body;
   doc.createElement = (tag) => new FakeNode(tag, doc);
+  doc.createElementNS = (_namespace, tag) => new FakeNode(tag, doc);
+  doc.createDocumentFragment = () => new FakeNode("#fragment", doc);
   doc.createTextNode = (text) => Object.assign(new FakeNode("#text", doc), { text: String(text) });
   const meta = doc.createElement("meta");
   meta.setAttribute("name", "jev-csrf");
@@ -382,6 +375,7 @@ export function installBrowser(options = {}) {
   };
   const loc = { pathname: options.path || "/shield", hash: "", host: "127.0.0.1:8321" };
   Object.defineProperty(loc, "href", {
+    configurable: true,
     get: () => `http://127.0.0.1:8321${loc.pathname}${loc.hash}`,
     set: (value) => {
       state.navigations.push(String(value));
@@ -433,12 +427,21 @@ export function installBrowser(options = {}) {
   state.find = (selector) => doc.querySelector(selector);
   state.findAll = (selector) => doc.querySelectorAll(selector);
   state.byText = (tag, text) => doc.querySelectorAll(tag).find((node) => node.textContent.includes(text)) || null;
+  // Resolves with the first truthy result of `check`, such as a dialog whose module is loading.
+  state.until = async (check) => {
+    for (let turn = 0; turn < 5000; turn++) {
+      const result = check();
+      if (result) return result;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error(`chrome-dom: gave up waiting for ${check}`);
+  };
   state.runTimers = () => {
     const due = state.timers.splice(0);
     for (const timer of due) timer.fn();
   };
   state.button = (label) => doc.querySelectorAll("button").find((node) => node.textContent.trim() === label) || null;
-  // What server.py sends with every page: the top bar and the connection status.
+  // What jev/web/pages.py sends with every page: the top bar and the connection status.
   body.append(...parseHtml(readFileSync(new URL("../../static/partials/topbar.html", import.meta.url), "utf8"), doc));
   const status = doc.createElement("script");
   status.id = "jev-status";
@@ -448,26 +451,25 @@ export function installBrowser(options = {}) {
   return state;
 }
 
-// Installs the stand-ins and imports the real chrome modules (once per process).
+// Installs the stand-ins and imports the modules every page starts with (once per process).
 export async function loadChrome(options = {}) {
-  const state = installBrowser(options);
-  const common = await import("../../static/js/common.js");
-  const palette = await import("../../static/js/palette.js");
-  const chrome = await import("../../static/js/chrome.js");
-  return { browser: state, common, palette, chrome };
+  const browser = installBrowser(options);
+  const names = ["api", "chrome", "dialogs", "dom", "theme", "toast"];
+  const modules = await Promise.all(names.map((name) => import(`../../static/js/${name}.js`)));
+  return { browser, ...Object.fromEntries(names.map((name, index) => [name, modules[index]])) };
 }
 
 // Runs initChrome once per process and returns what loadChrome returns.
-let started = null;
+let started = false;
 export async function startChrome(options = {}) {
   const loaded = await loadChrome(options);
   if (!started) {
+    started = true;
     const main = loaded.browser.document.createElement("main");
     main.className = "page";
     main.append(loaded.browser.document.createElement("h1"));
     loaded.browser.body.append(main);
-    started = loaded.common.initChrome();
+    loaded.chrome.initChrome();
   }
-  await started;
   return loaded;
 }

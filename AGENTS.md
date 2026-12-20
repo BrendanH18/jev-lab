@@ -171,8 +171,10 @@ logic with fake answers and cannot verify model judgments.
 - `server.py` only starts an `App` (`jev/web/app.py`), which holds all server state. Add JSON handlers
   to the matching `ROUTES` in `jev/web/routes/`. They take `(app, body)`, read fields and call a module
   that does the work. `BadRequest`, `WorkbenchError` and `EnvFileError` produce 400s. `JevError`
-  carries the model error status. Use the existing `static/*.html` and
-  `static/js/*.js` entries and the shared helpers in `static/js/common.js`.
+  carries the model error status.
+- Use the existing `static/*.html` and `static/js/*.js` entries and the shared modules listed in the
+  [architecture guide](docs/architecture.md#shared-frontend-modules). Load dialogs and rarely used tools on
+  first use. Style pages with the tokens and classes in the [design rules](docs/design.md).
 - Workbench panel modules share `W` from `workbench-state.js`. Their cyclic imports permit
   only declarations of functions and constants at load time. `tests/js/workbench-modules.test.mjs`
   checks this. **Open in Workbench** transfers state, ordered questions and pictures through

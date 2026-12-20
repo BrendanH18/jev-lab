@@ -98,6 +98,7 @@
   .cal-gate { display: grid; grid-template-columns: auto minmax(160px, 1fr); align-items: center; gap: var(--space-4); font-size: var(--text-sm); }
   .cal-chart-wrap { position: relative; }
   .cal-chart { display: block; max-width: 100%; height: auto; }
+  .recal-chart { width: 100%; max-width: 440px; }
   .cal-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-bottom: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
   .cal-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; gap: var(--space-6); }
   .cal-h { margin-bottom: var(--space-2); color: var(--muted); font-size: var(--text-sm); font-weight: 600; }

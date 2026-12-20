@@ -1,5 +1,9 @@
 // Compare's scores, disagreements, and labeling handoff from the current run's answers.
-import { $, api, h, handleError, icon, mount, ms, num, pct, stat, statusBadge, toast, usd } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import { ms, num, pct, usd } from "./format.js";
+import { icon, stat, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 import { compareScorePayload } from "./compare-retry.js";
 import { PERTURBS, VARIANTS } from "./variants.js";
 import { W, canon } from "./workbench-state.js";

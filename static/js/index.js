@@ -1,28 +1,16 @@
-import {
-  $,
-  $$,
-  answerCard,
-  api,
-  callStats,
-  currentStatus,
-  debounce,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  openSettings,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { answerCard } from "./answers.js";
+import { api, currentStatus, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect, openSettings } from "./dialogs.js";
+import { $, $$, debounce, h, mount } from "./dom.js";
+import { callStats, icon } from "./icons.js";
 
 let seq = 0;
 let examples = [];
 
 async function boot() {
   $$(".ic[data-i]").forEach((el) => el.append(icon(el.dataset.i)));
-  const status = await initChrome();
-  installPalette();
+  const status = initChrome();
   const input = $("#play-text");
   try {
     examples = (await api("/api/scenarios")).hello_examples;
@@ -112,7 +100,7 @@ function setText(text) {
 function clearAnswers(message) {
   mount("#play-status");
   mount("#play-stats");
-  mount("#play-answers", h("div", { class: "empty", style: { gridColumn: "1 / -1" } }, message));
+  mount("#play-answers", h("div", { class: "empty" }, message));
 }
 
 async function ask() {

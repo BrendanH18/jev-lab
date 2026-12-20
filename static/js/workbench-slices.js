@@ -1,4 +1,6 @@
-import { $, api, debounce, h, handleError, mount, pct } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { pct } from "./format.js";
 import { W } from "./workbench-state.js";
 import { withCI } from "./workbench-evaluation-ui.js";
 import { refreshSets } from "./workbench-calibrate.js";

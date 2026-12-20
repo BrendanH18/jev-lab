@@ -12,7 +12,9 @@ import {
   restoreEditorQuestion,
 } from "./build-editing.js";
 import { parseUniqueJson } from "./build-request.js";
-import { $, copyText, h, icon, toast } from "./common.js";
+import { h } from "./dom.js";
+import { icon } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import {
   buildQuestionView,
   navigateBuildQuestion,
@@ -218,7 +220,7 @@ export function renderQuestionCard(row, i) {
   const editState = buildEditState();
   const collapsed = editState.collapsed.has(row);
   // Focus keys that follow this card through moves, renames and type changes, so a redraw gives focus back to the
-  // same card's control and never to the card that took its place (mount() in common.js).
+  // same card's control and never to the card that took its place (mount() in dom.js).
   const focusKeys = (editState.focusKeys ??= new WeakMap());
   if (!focusKeys.has(row)) focusKeys.set(row, Math.random().toString(36).slice(2));
   const questionFocusKey = (control) => `question-${focusKeys.get(row)}-${control}`;

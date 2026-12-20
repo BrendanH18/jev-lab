@@ -1,6 +1,8 @@
 // Portable ZIP bundles for saved Workbench datasets.
-import { $, api, h, handleError, toast } from "./common.js";
-import { downloadBlob } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { $, h } from "./dom.js";
+import { downloadBlob } from "./download.js";
+import { toast } from "./toast.js";
 import { slugOf } from "./dataset-catalog.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";

@@ -1,7 +1,11 @@
 // jev/testsplit.py marks a random share of a dataset's labeled rows "_test": true. The marker never reaches the model,
 // no tuning panel or Compare reads those rows, and their answers stay hidden in the results table. Scoring Policy's gate
 // on them is a deliberate step the dataset file counts, since every look at a test result can steer the next choice.
-import { api, h, handleError, icon, pct, stat, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { h } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { toast } from "./toast.js";
 import { W, advanceDatasetRevision, canon } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";

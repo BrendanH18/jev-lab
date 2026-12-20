@@ -1,5 +1,8 @@
 // Compare's cascade controls, chart, and code preview.
-import { $, copyText, h, icon, mount, ms, pct, usd } from "./common.js";
+import { $, h, mount } from "./dom.js";
+import { ms, pct, usd } from "./format.js";
+import { icon } from "./icons.js";
+import { copyText } from "./toast.js";
 import { VARIANTS } from "./variants.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";

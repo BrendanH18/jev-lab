@@ -35,7 +35,7 @@ IMMUTABLE = "private, max-age=31536000, immutable"
 VERSIONED_ASSET = re.compile(r"/v/([0-9a-f]{16})(/(?:js|css)/.+)")
 STATIC_IMPORT = re.compile(r'^(?:import|export)\b[^;"]*"\./([\w-]+\.js)";', re.MULTILINE)
 
-# Shows a stored light or dark choice before the first paint; static/js/chrome.js (THEME_KEY) owns it from there. It is
+# Shows a stored light or dark choice before the first paint; static/js/theme.js (THEME_KEY) owns it from there. It is
 # the only inline script, and the policy below names it by its hash.
 THEME_SCRIPT = (
     'try{const t=localStorage.getItem("jev:theme");'
@@ -55,13 +55,27 @@ CSP = (
 ) % base64.b64encode(hashlib.sha256(THEME_SCRIPT.encode()).digest()).decode()
 
 
-def asset_version(static: Path) -> str:
-    """Changes whenever a file in static/js or static/css is added, removed or edited."""
-    files = []
+def _stamp(stat: os.stat_result) -> tuple:
+    return stat.st_mtime_ns, stat.st_size
+
+
+def read_assets(static: Path) -> tuple[str, dict]:
+    """The asset version, which changes whenever a file in static/js or static/css is added, removed or edited, and
+    the stamp of each file it covers by URL path."""
+    stamps = {}
     for folder in ("css", "js"):
         with os.scandir(static / folder) as entries:
-            files += [(folder, e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in entries if e.is_file()]
-    return hashlib.sha256(repr(sorted(files)).encode()).hexdigest()[:16]
+            stamps.update(("/%s/%s" % (folder, e.name), _stamp(e.stat())) for e in entries if e.is_file())
+    return hashlib.sha256(repr(sorted(stamps.items())).encode()).hexdigest()[:16], stamps
+
+
+def _is_current(app: App, version: str, path: str, file: str) -> bool:
+    """Whether `file` is what `version` names, so its browser may keep it. A page asks for a dozen files at once, so
+    this checks the one file against the stamps its page was rendered with rather than reading the folders again."""
+    if app.assets is None:  # a page from before this server started
+        app.assets = read_assets(app.static)
+    current, stamps = app.assets
+    return version == current and stamps.get(path) == _stamp(os.stat(file))
 
 
 @functools.lru_cache(maxsize=32)
@@ -87,7 +101,8 @@ def top_bar(static: Path, path: str) -> str:
 def render_page(app: App, path: str) -> bytes:
     """A page with everything its first paint needs: the top bar, the stored theme, the session token and the status."""
     html = (app.static / PAGES[path]).read_text(encoding="utf-8")
-    version = asset_version(app.static)
+    app.assets = read_assets(app.static)
+    version = app.assets[0]
     entry = re.search(r'<script type="module" src="/js/([\w-]+\.js)"', html)
     modules = module_graph(app.static / "js", entry[1], version) if entry else ()
     head = (
@@ -129,8 +144,10 @@ def respond(app: App, path: str, if_none_match: Iterable[str]) -> Response:
     data = Path(file).read_bytes()
     if is_html:
         return Response(200, data, content_type)
-    # A page older than the last edit gets today's file, which its browser must not keep under the old version.
-    cache = IMMUTABLE if versioned and versioned[1] == asset_version(app.static) else "no-cache"
+    # A page older than the last edit gets today's file, which its browser must not keep under the old version. Checked
+    # after reading, so an edit in between counts.
+    current = bool(versioned) and _is_current(app, versioned[1], versioned[2], file)
+    cache = IMMUTABLE if current else "no-cache"
     etag = '"%s"' % hashlib.sha256(data).hexdigest()
     condition = ",".join(if_none_match)
     tags = (tag.strip().removeprefix("W/") for tag in condition.split(","))

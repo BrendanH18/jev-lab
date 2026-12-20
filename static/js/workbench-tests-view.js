@@ -1,5 +1,7 @@
 // View state, saved test visibility, and actions available from the saved test list.
-import { $, api, toast } from "./common.js";
+import { api } from "./api.js";
+import { $ } from "./dom.js";
+import { toast } from "./toast.js";
 import {
   firstVisibleSuiteIds,
   pruneTestResults,

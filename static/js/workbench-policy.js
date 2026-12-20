@@ -1,6 +1,10 @@
 // Policy: consistency rules (jev/rules.py), gates over several questions, "Do the gates earn their place?"
 // (jev/prune.py) and accuracy by slice (jev/slices.py).
-import { $, api, copyText, debounce, h, handleError, icon, mount, pct, stat, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { tuningResults, bulkQuestionsForResult } from "./workbench-bulk.js";

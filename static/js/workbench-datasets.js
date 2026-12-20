@@ -1,6 +1,9 @@
 // Saved Workbench datasets: editor actions, catalog filters and revision history.
-import { $, api, copyText, h, handleError, icon, toast } from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { $, h } from "./dom.js";
+import { downloadText } from "./download.js";
+import { icon } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import {
   catalogDefaults,
   matchesCatalog,

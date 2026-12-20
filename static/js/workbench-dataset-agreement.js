@@ -2,8 +2,12 @@
 // person can label them blind, here or in a downloaded CSV. Comparing the two label sets shows, per question, how often
 // two people agree and Cohen's kappa; the rows where they differ can be settled and written back to the dataset, rows
 // and labels only. Nothing here calls the model.
-import { $, api, h, handleError, icon, pct, stat, toast } from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { $, h } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { toast } from "./toast.js";
 import {
   secondItems,
   settleKey,

@@ -1,5 +1,8 @@
 // Explicit human repairs and redundant-copy cleanup. Apply changes the editor, never a saved dataset.
-import { api, h, handleError, photoView, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { h } from "./dom.js";
+import { photoView } from "./photos.js";
+import { toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { bulkQuestions, loadPictureUrls, rowsPayload, rowsText, syncAttachedSets } from "./workbench-bulk-inputs.js";
 import { settleLabels } from "./workbench-bulk.js";

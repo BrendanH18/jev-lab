@@ -1,5 +1,11 @@
 // Build answers, question check and export output, and saving a test.
-import { $, answerCard, api, copyText, h, icon, pct, photoView, statusBadge, toast } from "./common.js";
+import { answerCard } from "./answers.js";
+import { api } from "./api.js";
+import { $, h } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, statusBadge } from "./icons.js";
+import { photoView } from "./photos.js";
+import { copyText, toast } from "./toast.js";
 import { buildRawText } from "./workbench-build-editor.js";
 import { imageFor } from "./build-box-image.js";
 import { imagesPayload } from "./workbench-build-inputs.js";

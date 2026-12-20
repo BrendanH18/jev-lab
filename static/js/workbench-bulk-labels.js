@@ -1,5 +1,6 @@
 // Bulk and Review share the label picker and rescore the same results when a label changes.
-import { h, toast } from "./common.js";
+import { h } from "./dom.js";
+import { toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { answerClasses, labelText, labelValue, recalibrate } from "./workbench-calibrate.js";
 import { repolicy } from "./workbench-policy.js";

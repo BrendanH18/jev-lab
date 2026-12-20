@@ -1,5 +1,9 @@
 // Bulk's CSV import (jev/csvimport.py) and dataset health (jev/health.py).
-import { $, api, debounce, h, handleError, icon, mount, num, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { num } from "./format.js";
+import { icon } from "./icons.js";
+import { toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { healthContext, rowLineFor, rowsText, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { render } from "./workbench.js";

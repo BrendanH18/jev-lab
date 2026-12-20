@@ -1,5 +1,9 @@
 // Calibrate's analysis reports: probability maps, answer diagnostics and the threshold sweep.
-import { $, api, copyText, h, icon, mount, pct, stat } from "./common.js";
+import { api } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { copyText } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { tuningResults } from "./workbench-bulk.js";
 import { rowText } from "./workbench-bulk-inputs.js";
@@ -90,7 +94,7 @@ function probabilityMapsReport(rep) {
       viewBox: "0 0 340 260",
       role: "img",
       "aria-label": "Cross-validated reliability: stated probability versus observed correctness",
-      style: "width:100%;max-width:440px",
+      class: "recal-chart",
     },
     svg("line", { x1: 40, y1: 220, x2: 300, y2: 20, stroke: "currentColor", "stroke-dasharray": "4 4" }),
     svg("path", { d: "M40 20V220H300", fill: "none", stroke: "currentColor" }),

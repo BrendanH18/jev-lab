@@ -223,6 +223,9 @@
   .toggle input:checked + .track { background: var(--text); }
   .toggle input:checked + .track::after { transform: translateX(12px); }
   .toggle input:disabled + .track { opacity: 0.5; }
+  .toggle.top { align-items: flex-start; }
+  .toggle.top .track { margin-top: 2px; }
+  .form-error { min-height: 1.5em; color: var(--critical-text); font-size: var(--text-sm); }
   .slider { display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: center; gap: 0 var(--space-2); font-size: var(--text-sm); }
   .slider > :is(label, .name) { grid-column: 1 / -1; color: var(--muted); }
   .slider output { font: var(--text-xs) var(--mono); text-align: right; }
@@ -387,7 +390,7 @@
   @keyframes pop { from { opacity: 0; } }
   @keyframes flash { from { background: var(--series-soft); } }
 
-  /* ---------- keyboard access (static/js/common.js initChrome, static/js/chrome.js) ---------- */
+  /* ---------- keyboard access (initChrome in static/js/chrome.js) ---------- */
   /* Skip to content: the first thing Tab reaches. Off screen until it has focus, then at the top left. */
   .skip-link {
     position: absolute; left: 12px; top: 8px; z-index: 130; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm);

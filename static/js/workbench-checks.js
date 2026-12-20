@@ -1,7 +1,11 @@
 // Checks (jev/checks.py): a Policy gate saved with a dataset, rerun live; the gate export (jev/gate.py), the
 // model upgrade (jev/upgrade.py) and Policy's "Save as a check" form.
-import { $, api, copyText, h, handleError, icon, mount, pct, stat, toast, usd } from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct, usd } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import { loadModels } from "./workbench-models.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W, advanceDatasetRevision } from "./workbench-state.js";

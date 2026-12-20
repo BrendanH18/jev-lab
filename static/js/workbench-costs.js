@@ -1,5 +1,8 @@
 // Costs (jev/cost.py) for Calibrate and Policy, and Holdout: thresholds tuned on some rows, judged on the rest.
-import { $, api, debounce, h, handleError, icon, mount, money, pct, stat, statusBadge } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { money, pct } from "./format.js";
+import { icon, stat, statusBadge } from "./icons.js";
 import { W } from "./workbench-state.js";
 import { bulkQuestionsForResult } from "./workbench-bulk.js";
 import { svg, withCI } from "./workbench-evaluation-ui.js";
