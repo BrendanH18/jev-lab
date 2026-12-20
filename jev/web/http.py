@@ -60,7 +60,6 @@ DENIED_FEATURES = (
 )
 SECURITY_HEADERS = {
     "Content-Security-Policy": pages.CSP,
-    "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": ", ".join(feature + "=()" for feature in DENIED_FEATURES),
     "Referrer-Policy": "no-referrer",
@@ -231,6 +230,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         for name, value in SECURITY_HEADERS.items():
             self.send_header(name, value)
+        # Takes this window away from a page of another site that opened it. The browser starts a new process to do
+        # that, which added 35 to 95 ms to a page load, so it is left out when no other site was involved: the address
+        # bar, a bookmark or the app's own links. A refused request line leaves `headers` unset.
+        headers = getattr(self, "headers", None) or {}
+        if headers.get("Sec-Fetch-Site") not in ("none", "same-origin"):
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.end_headers()
         if response.status != 304 and self.command != "HEAD":
             self.wfile.write(response.body)

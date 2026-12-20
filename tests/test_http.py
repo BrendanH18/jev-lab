@@ -102,7 +102,7 @@ class ApiAccessTests(ServerCase):
 
     def test_pages_and_static_files_need_no_token(self):
         self.start()
-        for path in ("/", "/workbench", "/css/app.css", "/js/common.js"):
+        for path in ("/", "/workbench", "/css/app.css", "/js/dom.js"):
             with self.subTest(path=path):  # as when following a link from another site
                 self.assertEqual(self.request("GET", path, headers={"Sec-Fetch-Site": "cross-site"})[0], 200)
 
@@ -142,7 +142,6 @@ class ResponseTests(ServerCase):
 
     def test_the_headers_deny_framing_sharing_and_unused_features(self):
         self.assertEqual(SECURITY_HEADERS["X-Frame-Options"], "DENY")
-        self.assertEqual(SECURITY_HEADERS["Cross-Origin-Opener-Policy"], "same-origin")
         self.assertEqual(SECURITY_HEADERS["Cross-Origin-Resource-Policy"], "same-origin")
         features = SECURITY_HEADERS["Permissions-Policy"]
         for feature in ("camera", "microphone", "geolocation", "clipboard-read", "usb"):
@@ -151,6 +150,19 @@ class ResponseTests(ServerCase):
         directives = re.split(r";\s*", SECURITY_HEADERS["Content-Security-Policy"])
         for directive in ("default-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"):
             self.assertIn(directive, directives)
+
+    def test_a_page_another_site_may_have_opened_cuts_that_site_off(self):
+        self.start()
+        for site, expected in (
+            ({"Sec-Fetch-Site": "cross-site"}, ["same-origin"]),
+            ({"Sec-Fetch-Site": "same-site"}, ["same-origin"]),  # another port on this computer
+            ({}, ["same-origin"]),  # a browser that does not say
+            ({"Sec-Fetch-Site": "none"}, None),  # the address bar or a bookmark
+            ({"Sec-Fetch-Site": "same-origin"}, None),
+        ):
+            with self.subTest(site=site):
+                _, received, _ = self.request("GET", "/", headers=site)
+                self.assertEqual(received.get_all("Cross-Origin-Opener-Policy"), expected)
 
     def test_unexpected_errors_keep_their_text_in_the_terminal(self):
         self.start()
