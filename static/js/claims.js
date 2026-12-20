@@ -42,7 +42,6 @@ async function boot() {
   S.setup = await api("/api/claims/setup");
   S.policy = { ...S.setup.policy };
   useExample(S.setup.examples[0], false);
-  renderResult();
   renderPolicy();
   renderModelNote();
   window.addEventListener("jev:status", renderModelNote);
@@ -53,13 +52,10 @@ function claimNote(note) {
 }
 
 function updateClaim({ order = S.order, note = S.note, image = S.image }) {
-  const changed =
-    order !== S.order ||
-    (note !== S.note && claimNote(note) !== claimNote(S.note)) ||
-    image?.sample !== S.image?.sample ||
-    image?.data_base64 !== S.image?.data_base64;
+  const newPhoto = image?.sample !== S.image?.sample || image?.data_base64 !== S.image?.data_base64;
+  const changed = newPhoto || order !== S.order || (note !== S.note && claimNote(note) !== claimNote(S.note));
   Object.assign(S, { order, note, image });
-  if (changed && S.result) {
+  if (newPhoto || (changed && S.result)) {
     S.result = null;
     renderResult();
   }
@@ -124,8 +120,12 @@ function renderForm() {
       },
     },
     icon("upload"),
-    h("span", {}, "Upload or drop a photo"),
-    h("span", { class: "faint text-xs" }, "Resized in your browser to fit 280–1568 px"),
+    h(
+      "div",
+      {},
+      "Upload or drop a photo",
+      h("div", { class: "faint text-xs" }, "Resized in your browser to fit 280–1568 px"),
+    ),
   );
   drop.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -186,38 +186,13 @@ function renderForm() {
       { class: "order-facts" },
       h("dt", {}, "Items"),
       h("dd", {}, order.items),
-      h("dt", {}, "Customer"),
-      h("dd", {}, order.customer),
-      h("dt", {}, "Total"),
-      h("dd", { class: "mono" }, money(order.total)),
       h("dt", {}, "Status"),
       h("dd", {}, order.status === "delivered" ? `Delivered ${order.days_since_delivery} days ago` : order.status),
       h("dt", {}, "Refunded"),
       h("dd", {}, order.refunded ? "Yes" : "No"),
     ),
     h("label", { class: "field" }, h("span", {}, "Customer's note"), note),
-    h(
-      "div",
-      { class: "field" },
-      h("span", {}, "Photo"),
-      S.image
-        ? h(
-            "div",
-            { class: "picked" },
-            photoView(S.image.url, [], { alt: S.image.about || S.image.name || "Uploaded photo" }),
-            h(
-              "div",
-              { class: "faint text-xs" },
-              S.image.sample
-                ? `Sample drawing: ${S.image.about}`
-                : `${S.image.name} · resized to ${S.image.width}×${S.image.height} JPEG`,
-            ),
-          )
-        : null,
-      thumbs,
-      drop,
-      file,
-    ),
+    h("div", { class: "field" }, h("span", {}, "Photo"), thumbs, drop, file),
     run,
   );
   if (selection && !S.running) {
@@ -305,14 +280,31 @@ function inspectResult() {
   });
 }
 
+// Before a check, the result panel shows the chosen photo where the checked one will be.
+function renderPhoto() {
+  const { url, about, name, sample, width, height } = S.image;
+  const caption = sample ? `Sample drawing: ${about}` : `${name} · resized to ${width}×${height} JPEG`;
+  mount(
+    "#result",
+    h("div", { class: "panel-head" }, icon("image"), h("h2", {}, "Photo to check")),
+    h(
+      "div",
+      { class: "panel-body result-grid" },
+      photoView(url, [], { alt: about || name || "Uploaded photo", caption }),
+      h(
+        "p",
+        { class: "muted" },
+        "Check the claim to see the decision here. One call answers every photo question at once.",
+      ),
+    ),
+  );
+}
+
 function renderResult() {
   const r = S.result;
-  $("#run").disabled = checkBlocked();
-  if (!r)
-    return mount(
-      "#result",
-      h("div", { class: "empty" }, "Pick a photo and check the claim. One call answers every photo question at once."),
-    );
+  const run = $("#run");
+  if (run) run.disabled = checkBlocked(); // the photo is drawn before the form on the first load
+  if (!r) return renderPhoto();
   if (r.policyRev !== S.policyRev) {
     return mount(
       "#result",

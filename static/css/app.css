@@ -174,7 +174,8 @@
   }
   .panel-head :is(h2, h3), summary.panel-head { font-size: var(--text-md); font-weight: 600; }
   .panel-body { padding: var(--space-4); }
-  summary.panel-head::before { margin-right: var(--space-1); transform: rotate(-45deg); }
+  summary.panel-head { flex-wrap: nowrap; }
+  summary.panel-head::before { flex: none; margin-right: var(--space-1); transform: rotate(-45deg); }
   [open] > summary.panel-head::before { transform: rotate(45deg); }
   details:not([open]) > .panel-head { border-bottom: 0; }
   .more > summary { width: fit-content; padding: var(--space-1) 0; color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
@@ -244,11 +245,6 @@
   .tabbar .tab.active { border-bottom-color: var(--text); background: none; }
   .segmented { padding: 2px; border-radius: var(--radius-sm); background: var(--panel-3); }
   .segmented .tab.active { background: var(--panel); }
-  .dropzone {
-    display: grid; place-items: center; gap: var(--space-1); padding: var(--space-4); border: 1px dashed var(--line-strong);
-    border-radius: var(--radius-sm); color: var(--muted); cursor: pointer; font-size: var(--text-sm); text-align: center;
-  }
-  .dropzone.over { border-color: var(--text); background: var(--panel-3); }
 
   /* ---------- figures and status ---------- */
   .stat-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }

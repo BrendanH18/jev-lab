@@ -137,6 +137,26 @@ for (const [path, fill] of Object.entries(PAGES)) {
   });
 }
 
+test("Claims and Compare show their main button before any scrolling", async ({ page }) => {
+  const sizes = [
+    { width: 390, height: 844 },
+    { width: 1440, height: 900 },
+  ];
+  const onScreen = async (selector) => {
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
+    }
+  };
+  await open(page, "/claims");
+  await onScreen("#run");
+  await page.goto(`${app.base}/workbench`);
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  await page.getByRole("tab", { name: "Compare", exact: true }).click();
+  await page.evaluate(() => scrollTo(0, 0));
+  await onScreen("#cmp-run");
+});
+
 test("every Workbench tab holds its layout at every width in both themes", async ({ page }) => {
   const errors = await open(page, "/workbench");
   await page.getByRole("button", { name: "Run", exact: true }).click();

@@ -6,8 +6,10 @@
   one set of sizes and spacing, described in `docs/design.md`.
 - In the Workbench, the main task comes first. Bulk has its questions, estimate and **Run** beside the rows, with
   **Datasets** below. Build keeps **Run** in reach on a phone. Tests starts with the list, or with a way to Build when
-  there are none. Less used controls moved under **More**, **More dataset actions**, **More check actions** and similar
-  headings, and stay open while you work.
+  there are none. Compare starts with **Run** and its estimate. Less used controls moved under **More**, **More dataset
+  actions**, **More check actions** and similar headings, and stay open while you work.
+- Claims shows the chosen photo in the middle of the page, where the result marks the damage, so **Check claim** is on
+  screen without scrolling.
 - Find shows long questions in full. Shield, Find, Autopilot and Dispatch give keyboard focus back after a run, and
   holding Enter in Dispatch no longer runs the next action. Counter's chart marks each line with its own shape.
 - The home and demo pages load about half as much JavaScript, and the Workbench about a fifth less. Settings, the

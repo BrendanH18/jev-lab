@@ -87,7 +87,7 @@ test("Claims shows the returned facts for the checked order and ignores a late p
   await setImmediate();
   assert.equal(refunded(), "No");
   assert.equal(browser.find("#claim-form option[selected]").value, "A-1042");
-  assert.match(browser.find("#result").textContent, /Pick a photo and check the claim/);
+  assert.match(browser.find("#result").textContent, /Check the claim to see the decision here/);
 
   const otherSelect = browser.find("#claim-form select");
   otherSelect.value = id;

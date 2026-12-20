@@ -44,7 +44,8 @@ Shield's risk. Pill shapes are only for badges, switches and meters.
   filter or export appears once there is something to filter or export.
 - `grid split` makes two equal columns. `grid workspace` puts a form, its result and its policy side by side. Both
   stack on narrow screens.
-- Everything works at 390px wide without sideways scrolling, except wide tables inside their own scroll area.
+- Everything works at 390px wide without sideways scrolling, except wide tables and generated code inside their own
+  scroll area.
 
 ## Utilities
 
