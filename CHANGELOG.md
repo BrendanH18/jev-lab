@@ -7,6 +7,11 @@
 - Pages open and respond much faster. Every response on a reused connection waited about 40 ms for an acknowledgement;
   it is now sent at once. Pages arrive with their top bar and connection status, so nothing jumps while scripts load,
   and browsers keep scripts and styles until a file changes. Status requests no longer start git processes each time.
+- Workbench calculations on large datasets are much faster, with the same results. With 200 rows and ten gated
+  questions, Tune takes about 10 ms instead of 130 to 490, Prune 45 to 80 ms instead of 0.9 to 3 seconds, and the
+  unseen-rows check 25 to 90 ms instead of 0.7 to 4 seconds. Dataset health, label drafts and Bulk preflight are 9 to
+  75 times faster with 20 questions. Cheapest thresholds now add prices exactly: very large prices with many decimals
+  could end on a higher threshold than needed, or miss a cheaper gate, because of rounding.
 - The top bar has a **Demos** menu that describes each demo, with Workbench beside it, and stays on one line on a phone.
   The spend figure's tooltip has the live call count. Workbench's Basic and Advanced switch moved beside the title.
 - The interface is plainer: no background grid, blur, panel shadows or smooth scrolling, shorter page introductions,

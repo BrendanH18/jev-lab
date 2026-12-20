@@ -1,13 +1,14 @@
 """Prune retunes a Policy gate without each question, over answers Bulk already returned; these tests pin it."""
 
 import json
+import random
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jev import prune  # noqa: E402
+from jev import policy, prune  # noqa: E402
 from jev.calibrate import CalibrationError  # noqa: E402
 from jev.workbench import WorkbenchError  # noqa: E402
 
@@ -82,6 +83,32 @@ class PruneTests(unittest.TestCase):
         self.assertEqual(r["labeled"], 19)
         self.assertEqual(by["refund"]["off"]["labeled"], 19)
         self.assertEqual(by["refund"]["dropped"]["labeled"], 20)
+
+    def test_dropping_a_question_matches_tuning_the_others_alone(self):
+        rng = random.Random(3)
+        data = []
+        for i in range(60):
+            answers = {q: {"type": "noul", "noul": rng.choice((0.05, 0.3, 0.6, 0.8, 0.95, 1.0))} for q in "abc"}
+            labels = {q: (a["noul"] >= 0.5) == (rng.random() < 0.85) for q, a in answers.items()}
+            spoiled = rng.choice("abc")
+            change = rng.randrange(8)
+            if change == 0:
+                answers[spoiled] = {"type": "noul", "noul": "unreadable"}
+            elif change == 1:
+                labels[spoiled] = rng.choice(("maybe", None, ""))
+            elif change == 2:
+                del labels[spoiled]
+            data.append({"index": i, "answers": answers, "labels": labels})
+        for rule in (None, "if a = yes then b = yes"):
+            for bound in ("estimate", "lower"):
+                for g in prune.prune(data, ["a", "b", "c"], bound=bound, target=0.9, rules=rule)["gated"]:
+                    others = [q for q in "abc" if q != g["qid"]]
+                    tuned = policy.tune(data, others, bound=bound, rules=rule)
+                    alone = next(t for t in tuned["targets"] if t["target"] == 0.9)
+                    with self.subTest(dropped=g["qid"], rule=rule, bound=bound):
+                        self.assertEqual(g["dropped"]["labeled"], tuned["labeled"])
+                        for key in ("gates", "automated", "coverage", "accuracy", "low", "high"):
+                            self.assertEqual(g["dropped"][key], alone[key], key)
 
     def test_unused_questions_and_each_share_of_the_question_text(self):
         r = prune.prune(rows(), ["dept", "refund"], request=REQUEST)

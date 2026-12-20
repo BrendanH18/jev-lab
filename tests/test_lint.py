@@ -252,9 +252,9 @@ class AdvisoryCheckTests(unittest.TestCase):
             "lint_criteria": {"lint"},
             "lint_wording": {"lint"},
             "health_labels": {"advisory", "calibrate", "decisions", "health", "holdout", "testsplit", "workbench"},
-            "preflight_secrets": {"advisory", "lint"},
+            "preflight_secrets": {"advisory"},
         }
-        standard_library = {"__future__", "itertools", "json", "logging", "re", "typing", "unicodedata"}
+        standard_library = {"__future__", "functools", "itertools", "json", "logging", "re", "typing", "unicodedata"}
         for name, helpers in checked_modules.items():
             source = Path(lint.__file__).with_name(name + ".py")
             for node in ast.walk(ast.parse(source.read_text())):
