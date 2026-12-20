@@ -3,7 +3,7 @@
 // two people agree and Cohen's kappa; the rows where they differ can be settled and written back to the dataset, rows
 // and labels only. Nothing here calls the model.
 import { api, handleError } from "./api.js";
-import { $, h } from "./dom.js";
+import { $, h, more } from "./dom.js";
 import { downloadText } from "./download.js";
 import { pct } from "./format.js";
 import { icon, stat } from "./icons.js";
@@ -22,7 +22,6 @@ import {
 } from "./agreement.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
-import { more } from "./workbench-bulk-labels.js";
 import { loadPictureUrls, rowText } from "./workbench-bulk-inputs.js";
 import { refreshLabeledRows } from "./workbench-datasets.js";
 import { labelOptions, queueClasses, shownAnswer } from "./workbench-review.js";

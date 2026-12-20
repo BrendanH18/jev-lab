@@ -73,9 +73,9 @@ test("restoring a downloaded Review session recovers drafts and the original bli
 
   const openQueue = async (tab) => {
     await tab.goto(workbench);
-    await openMore(tab, "More check actions");
+    await openMore(tab.getByText("More check actions", { exact: true }));
     await tab.getByRole("button", { name: "Review queue", exact: true }).click();
-    await openMore(tab, "Save or restore this review");
+    await openMore(tab.getByText("Save or restore this review", { exact: true }));
     await tab.getByRole("textbox", { name: `Gate decisions for ${id}` }).fill(decisions);
   };
   const reviewRow = (tab) => tab.locator(".queue-item").filter({ hasText: "Can I change my order?" });
@@ -141,7 +141,7 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   }
 
   // The spreadsheet reviewer independently enters the same refund label as the gate.
-  await openMore(page, "Label in a spreadsheet");
+  await openMore(page.getByText("Label in a spreadsheet", { exact: true }));
   const labeling = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download labeling CSV", exact: true }).click();
   const [header, firstRow] = (await readFile(await (await labeling).path(), "utf8")).trimEnd().split("\n");

@@ -45,7 +45,7 @@ test("restoring a replaced dataset reloads its original rows and human labels", 
   expect(confirmations).toHaveLength(1);
   expect(confirmations[0]).toContain("Human labels: 0 added, 1 removed, 1 changed.");
 
-  await openMore(dataset, "More dataset actions");
+  await openMore(dataset.getByText("More dataset actions", { exact: true }));
   await dataset.getByRole("button", { name: "History", exact: true }).click();
   await dataset.getByRole("button", { name: "Preview restore" }).click();
   await expect(dataset.getByText(/Human labels: 1 added, 0 removed, 1 changed\./)).toBeVisible();

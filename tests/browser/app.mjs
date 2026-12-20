@@ -17,9 +17,6 @@ export function watchErrors(page, errors = []) {
   return errors;
 }
 
-// Open a disclosure before using what it holds, as a person would.
-export const openMore = (scope, label) => scope.getByText(label, { exact: true }).click();
-
 // From the Workbench's Build tab, replace the questions through Raw JSON and open Bulk. Resolves to the rows box.
 export async function openBulkWith(page, questions) {
   await page.getByRole("button", { name: "Raw JSON", exact: true }).click();

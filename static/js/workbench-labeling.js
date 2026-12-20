@@ -1,6 +1,6 @@
 // Labels: pre-run labeling of missing labels (jev/prelabel.py) and the Review labels panel (jev/review.py).
 import { api, handleError } from "./api.js";
-import { $, debounce, h, mount } from "./dom.js";
+import { $, debounce, h, more, mount } from "./dom.js";
 import { downloadText } from "./download.js";
 import { pct } from "./format.js";
 import { icon, statusBadge } from "./icons.js";
@@ -10,7 +10,6 @@ import { labelProgress, visibleLabels, nextLabel, labelShortcut } from "./prelab
 import { W, canon } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
 import { render } from "./workbench.js";
-import { more } from "./workbench-bulk-labels.js";
 import {
   rowsText,
   loadPictureUrls,

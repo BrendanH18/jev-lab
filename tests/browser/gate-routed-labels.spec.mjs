@@ -107,7 +107,7 @@ test("Review queue turns a gate's decisions into labeled rows and scores the bli
   // Step 1: export the saved check's gate and route the rows with it.
   await page.goto(workbench);
   const card = page.locator(`[data-dataset-id="${id}"]`);
-  await openMore(card, "More check actions");
+  await openMore(card.getByText("More check actions", { exact: true }));
   await card.getByRole("button", { name: "Export as code", exact: true }).click();
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download gate.py", exact: true }).click();

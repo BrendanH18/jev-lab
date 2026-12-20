@@ -459,7 +459,7 @@
   .faint { color: var(--faint); }
   .text-good { color: var(--good-text); }
   .text-warning { color: var(--warning-text); }
-  .text-critical, .critical-text { color: var(--critical-text); }
+  .text-critical { color: var(--critical-text); }
   .grow { flex: 1; min-width: 0; }
   .measure { max-width: 72ch; }
   .nowrap { white-space: nowrap; }

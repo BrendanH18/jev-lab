@@ -1,13 +1,13 @@
 // Compare's scores, disagreements, and labeling handoff from the current run's answers.
 import { api, handleError } from "./api.js";
-import { $, h, mount } from "./dom.js";
+import { $, h, more, mount } from "./dom.js";
 import { ms, num, pct, usd } from "./format.js";
 import { icon, stat, statusBadge } from "./icons.js";
 import { toast } from "./toast.js";
 import { compareScorePayload } from "./compare-retry.js";
 import { PERTURBS, VARIANTS } from "./variants.js";
 import { W, canon } from "./workbench-state.js";
-import { applyBuildQuestions, moreDetails, toQuestions } from "./workbench-build.js";
+import { applyBuildQuestions, toQuestions } from "./workbench-build.js";
 import { navigateGuideStep, render } from "./workbench.js";
 import { loadPictureUrls, rowsPayload, rowText, syncAttachedSets } from "./workbench-bulk-inputs.js";
 import {
@@ -614,7 +614,7 @@ function cmpSweepTable(rep) {
     h("td", {}, `${p.automated} · ${pct(p.coverage)}`),
     h("td", {}, p.accuracy === null ? "—" : withCI(pct(p.accuracy, 1), p.low, p.high)),
   ];
-  return moreDetails(
+  return more(
     "compare-curves",
     "Curves as a table",
     h(

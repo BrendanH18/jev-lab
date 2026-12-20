@@ -49,12 +49,17 @@ test("nothing is set in uppercase", () => {
   );
 });
 
-test("the demo pages' scripts set style only for values computed at run time", () => {
-  const demos = pages.map((name) => name.replace(".html", "")).filter((name) => name !== "workbench");
-  const found = demos.flatMap((name) =>
-    [...read(`js/${name}.js`).matchAll(/\bstyle:\s*\{([^}]*)\}/g)]
-      .filter(([, body]) => /:\s*(["'\d]|`[^$`]*`)/.test(body))
-      .map(([text]) => `${name}.js: ${text}`),
-  );
+test("scripts set a style only to values computed at run time", () => {
+  const found = [];
+  const fixed = /^(?:"[^"]*"|'[^']*'|`[^`$]*`|-?[\d.]+)$/;
+  for (const name of readdirSync(new URL("js/", root)).filter((file) => file.endsWith(".js"))) {
+    const code = read(`js/${name}`);
+    for (const [, body] of code.matchAll(/\bstyle: \{([^{}]*(?:\$\{[^}]*\}[^{}]*)*)\}/g))
+      for (const [, property, value] of body.matchAll(/([\w-]+):\s*((?:`[^`]*`|"[^"]*"|\([^)]*\)|[^,`"(])+)/g))
+        if (fixed.test(value.trim())) found.push(`${name}: ${property}: ${value.trim()}`);
+    // "auto" clears a height so that the text can be measured.
+    for (const [, property, value] of code.matchAll(/\.style\.(\w+) = ([^;\n]+);/g))
+      if (fixed.test(value.trim()) && value !== '"auto"') found.push(`${name}: ${property} = ${value.trim()}`);
+  }
   assert.deepEqual(found, []);
 });

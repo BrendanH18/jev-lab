@@ -1,7 +1,7 @@
 // Build draft files and request pictures.
 import { parseRequestDraft, parseUniqueJson, requestDraft } from "./build-request.js";
 import { api, handleError } from "./api.js";
-import { h } from "./dom.js";
+import { h, more } from "./dom.js";
 import { downloadText } from "./download.js";
 import { icon } from "./icons.js";
 import { photoView, prepareImage } from "./photos.js";
@@ -11,7 +11,6 @@ import {
   fromQuestions,
   loadInto,
   markBuildEdited,
-  moreDetails,
   parseState,
   questionEditorError,
   sampleUrl,
@@ -233,7 +232,7 @@ export function renderBuildDraft(...tools) {
   });
   const preview = buildDraftPreview;
   return [
-    moreDetails(
+    more(
       "build-draft",
       "Drafts and state tools",
       h(

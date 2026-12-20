@@ -1,11 +1,10 @@
 // Calibrate's analysis reports: probability maps, answer diagnostics and the threshold sweep.
 import { api } from "./api.js";
-import { $, h, mount } from "./dom.js";
+import { $, h, more, mount } from "./dom.js";
 import { pct } from "./format.js";
 import { icon, stat } from "./icons.js";
 import { copyText } from "./toast.js";
 import { W } from "./workbench-state.js";
-import { moreDetails } from "./workbench-build.js";
 import { tuningResults } from "./workbench-bulk.js";
 import { rowText } from "./workbench-bulk-inputs.js";
 import { svg, SIGNALS, interval, withCI } from "./workbench-evaluation-ui.js";
@@ -134,7 +133,7 @@ function probabilityMapsReport(rep) {
       { class: "muted" },
       `Cross-validated reliability: raw (orange), ${names[chosen]} (blue), ideal (dashed). These are predictions from maps fitted without each row. The copied map is refitted on all tuning rows. A flat part can merge distinct signals; keep routing on raw signals and existing thresholds.`,
     ),
-    moreDetails(
+    more(
       "cal-reliability",
       "Reliability tables (fit and cross-validated)",
       Object.entries(rep.methods).map(([name, m]) =>

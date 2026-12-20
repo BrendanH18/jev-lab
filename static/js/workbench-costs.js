@@ -1,10 +1,9 @@
 // Costs (jev/cost.py) for Calibrate and Policy, and Holdout: thresholds tuned on some rows, judged on the rest.
 import { api, handleError } from "./api.js";
-import { $, debounce, h, mount } from "./dom.js";
+import { $, debounce, h, more, mount } from "./dom.js";
 import { money, pct } from "./format.js";
 import { icon, stat, statusBadge } from "./icons.js";
 import { W } from "./workbench-state.js";
-import { moreDetails } from "./workbench-build.js";
 import { bulkQuestionsForResult } from "./workbench-bulk.js";
 import { svg, withCI } from "./workbench-evaluation-ui.js";
 import { targetName, answerClasses, updateCal } from "./workbench-calibrate.js";
@@ -360,7 +359,7 @@ export function updateCalCost() {
       ),
       costChart(rep, t),
     ),
-    moreDetails(
+    more(
       "cost-sweep",
       "Cost as a table",
       h(

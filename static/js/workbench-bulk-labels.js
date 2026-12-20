@@ -1,26 +1,10 @@
-// Controls the Bulk panels share: the label picker, which rescores the results when a label changes, and the
-// disclosure that holds a row's less used actions.
+// The label picker the Bulk panels share. It rescores the results when a label changes.
 import { h } from "./dom.js";
 import { toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { answerClasses, labelText, labelValue, recalibrate } from "./workbench-calibrate.js";
 import { repolicy } from "./workbench-policy.js";
 import { render } from "./workbench.js";
-
-const disclosures = new Map(); // key -> the last <details> drawn for it
-
-// A disclosure that stays as the page shows it across redraws. It reads the last node rather than a toggle event,
-// which comes a task after the click: a redraw in between would undo the click.
-export function more(key, label, ...children) {
-  const details = h(
-    "details",
-    { class: "more", open: !!disclosures.get(key)?.open },
-    h("summary", { "data-key": `more:${key}` }, label),
-    children,
-  );
-  disclosures.set(key, details);
-  return details;
-}
 
 // A label picker for one row and question. Changing it rescores everything that reads labels.
 export function labelSelect(r, qid) {

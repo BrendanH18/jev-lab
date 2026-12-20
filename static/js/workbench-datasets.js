@@ -1,6 +1,6 @@
 // Saved Workbench datasets: editor actions, catalog filters and revision history.
 import { api, handleError } from "./api.js";
-import { $, h } from "./dom.js";
+import { $, h, more } from "./dom.js";
 import { downloadText } from "./download.js";
 import { icon } from "./icons.js";
 import { copyText, toast } from "./toast.js";
@@ -24,7 +24,6 @@ import {
 import { createHistory } from "./history.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
-import { more } from "./workbench-bulk-labels.js";
 import { rowsText, bulkUnsaved, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { replaceRows, settleLabels } from "./workbench-bulk.js";
 import { recalibrate } from "./workbench-calibrate.js";

@@ -53,9 +53,7 @@ function audit() {
       say("overlaps the next item", el);
     const own = [...el.childNodes].some((node) => node.nodeType === 3 && node.data.trim());
     const size = Number.parseFloat(getComputedStyle(el).fontSize);
-    // Scripts still set some sizes themselves; those are not the stylesheets'.
-    if (own && !SIZES.includes(size) && !el.closest('[style*="font"]') && !el.matches(".risk-num"))
-      say(`${size}px text`, el);
+    if (own && !SIZES.includes(size) && !el.matches(".risk-num")) say(`${size}px text`, el);
   }
   return [...new Set(found)];
 }

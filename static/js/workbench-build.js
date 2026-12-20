@@ -48,24 +48,6 @@ import { render } from "./workbench.js";
 
 export const TYPES = ["noul", "choice", "score", "box"];
 
-// A disclosure that stays as the person left it when its panel is redrawn. `key` names it on the page.
-const openDisclosures = new Set();
-export function moreDetails(key, summary, ...children) {
-  return h(
-    "details",
-    {
-      class: "more",
-      open: openDisclosures.has(key),
-      ontoggle: ({ target }) => {
-        if (target.open) openDisclosures.add(key);
-        else openDisclosures.delete(key);
-      },
-    },
-    h("summary", { "data-key": key }, summary),
-    children,
-  );
-}
-
 let buildBaseline = null;
 let buildResults;
 let buildRunContext = null;

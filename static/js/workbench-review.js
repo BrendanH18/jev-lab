@@ -1,7 +1,7 @@
 // Review queue (jev/decisions.py): label the rows an exported gate sent to review and its audit sample.
 import { api, handleError } from "./api.js";
 import { registerCommands } from "./chrome.js";
-import { h, mount } from "./dom.js";
+import { h, more, mount } from "./dom.js";
 import { downloadText } from "./download.js";
 import { pct } from "./format.js";
 import { icon, stat } from "./icons.js";
@@ -10,7 +10,6 @@ import { reviewCopyReport, reviewCopyTargets } from "./review-copy-report.js";
 import { labelShortcut } from "./prelabel.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
-import { more } from "./workbench-bulk-labels.js";
 import { loadPictureUrls, rowText } from "./workbench-bulk-inputs.js";
 import { refreshLabeledRows } from "./workbench-datasets.js";
 import { agreeQuestions, confirmAgreementDiscard } from "./workbench-dataset-agreement.js";

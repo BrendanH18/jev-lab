@@ -68,7 +68,7 @@ imports, so keep static imports in the form `import { a } from "./name.js";`.
 
 | Module | Holds |
 | --- | --- |
-| `dom.js` | `h()`, selectors, and `mount()`, which keeps focus across redraws |
+| `dom.js` | `h()`, selectors, `mount()`, which keeps focus across redraws, and `more()`, a disclosure that stays open |
 | `api.js` | Requests with the session token, the connection status and its pill |
 | `chrome.js` | The top bar, commands and keyboard shortcuts. Every page calls `initChrome()` |
 | `dialogs.js` | Loading on first use, Escape, the Tab wrap and focus return |

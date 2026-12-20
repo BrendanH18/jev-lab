@@ -60,15 +60,13 @@
     :root:has(.build-run) .toast-host { bottom: 68px; }
   }
 
-  /* ---------- Tests and Examples ---------- */
-  .ex pre { max-height: 300px; }
-
   /* ---------- Examples, Tests and Datasets ---------- */
   .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: var(--space-4); }
   .ex { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-4); }
   .ex :is(.pat, .codenote, p) { color: var(--muted); font-size: var(--text-xs); }
   .ex p { font-size: var(--text-sm); }
   .ex p.faint { font-size: var(--text-xs); }
+  .ex pre { max-height: 300px; }
   :is(.tests, .datasets) .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
   :is(.tests, .datasets) .item:last-child { border-bottom: 0; }
   .tests .saved-test-item { grid-template-columns: auto minmax(0, 1fr) auto; }

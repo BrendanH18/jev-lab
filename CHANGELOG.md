@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Every page has a new, plainer design: neutral light and dark themes, one main button per view, no text under 12px and
+  one set of sizes and spacing, described in `docs/design.md`.
+- In the Workbench, the main task comes first. Bulk has its questions, estimate and **Run** beside the rows, with
+  **Datasets** below. Build keeps **Run** in reach on a phone. Tests starts with the list, or with a way to Build when
+  there are none. Less used controls moved under **More**, **More dataset actions**, **More check actions** and similar
+  headings, and stay open while you work.
+- Find shows long questions in full. Shield, Find, Autopilot and Dispatch give keyboard focus back after a run, and
+  holding Enter in Dispatch no longer runs the next action. Counter's chart marks each line with its own shape.
+- The home and demo pages load about half as much JavaScript, and the Workbench about a fifth less. Settings, the
+  command palette, the request inspector and photo tools load the first time you open them.
 - The local server is stricter. Every `/api/` request needs the session token, reads included: another local page could
   make the server list models with your key. The Content Security Policy blocks inline styles and HTML built from text.
   Connections have time limits and a maximum number, and unexpected errors show their details only in the terminal.

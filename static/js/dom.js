@@ -137,6 +137,20 @@ function restoreFocus(el, doc, active, key, onlyIfFound = false) {
     restoring = false;
   }
 }
+const disclosures = new Map(); // key -> the last <details> drawn for it
+
+// A disclosure that stays as the page shows it across redraws. It reads the last node rather than a toggle event,
+// which comes a task after the click: a redraw in between would undo the click.
+export function more(key, label, ...children) {
+  const details = h(
+    "details",
+    { class: "more", open: !!disclosures.get(key)?.open },
+    h("summary", { "data-key": `more:${key}` }, label),
+    children,
+  );
+  disclosures.set(key, details);
+  return details;
+}
 export function debounce(fn, wait) {
   let t;
   return (...args) => {

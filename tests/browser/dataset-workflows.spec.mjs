@@ -35,16 +35,16 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
     await page.getByRole("button", { name: "Save rows and labels" }).click();
     const original = page.locator('[data-dataset-id="support-labels"]');
     const download = page.waitForEvent("download");
-    await openMore(original, "More dataset actions");
+    await openMore(original.getByText("More dataset actions", { exact: true }));
     await original.getByRole("button", { name: "Download ZIP" }).click();
-    await openMore(page, "Import or recover a dataset");
+    await openMore(page.getByText("Import or recover a dataset", { exact: true }));
     await page.getByLabel("Choose dataset bundle").setInputFiles(await (await download).path());
     await page.getByRole("textbox", { name: "Imported dataset name" }).fill("Support labels copy");
     await page.getByRole("button", { name: "Import bundle", exact: true }).click();
 
     const copy = page.locator('[data-dataset-id="support-labels-copy"]');
     await expect(copy.getByText(/^4 rows · 4 labeled · 1 question/)).toBeVisible();
-    await openMore(copy, "More dataset actions");
+    await openMore(copy.getByText("More dataset actions", { exact: true }));
     await copy.getByRole("button", { name: "Label agreement", exact: true }).click();
     await copy.getByRole("button", { name: "Draw sample", exact: true }).click();
     await expect(copy.getByText("The questions, as the model reads them")).toBeVisible();
@@ -67,7 +67,7 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
     await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
     await page.getByRole("button", { name: "Save check to support-labels-copy" }).click();
-    await openMore(copy, "More check actions");
+    await openMore(copy.getByText("More check actions", { exact: true }));
     await expect(copy.getByRole("button", { name: "Remove check" })).toBeVisible();
     await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
@@ -106,7 +106,7 @@ test("bundle preview hides held-out labels and a renamed replacement needs a cur
     const exported = await post("/bundle/export", { id: "source-tickets" });
     await expect(exported).toBeOK();
     const { filename, data } = await exported.json();
-    await openMore(page, "Import or recover a dataset");
+    await openMore(page.getByText("Import or recover a dataset", { exact: true }));
     await page.getByLabel("Choose dataset bundle").setInputFiles({
       name: filename,
       mimeType: "application/zip",
@@ -207,7 +207,7 @@ test("a stale tab cannot lock, score or remove a changed test split", async ({ p
       expect((await response.json()).error).toContain("The saved dataset or check changed");
     };
     const split = page.getByLabel("Hold out test rows from refunds");
-    await openMore(page, "More dataset actions");
+    await openMore(page.getByText("More dataset actions", { exact: true }));
     await expect(split).toBeVisible();
     await save("Refunds", [], "Updated elsewhere");
     await stale("lock", () => split.selectOption("0.25"));
@@ -375,9 +375,9 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
     await other.getByLabel("region = west: accurate, at least").fill("98");
     await write(other, replace, 200);
     await write(page, replace, 400);
-    await openMore(page, "More check actions");
+    await openMore(page.getByText("More check actions", { exact: true }));
     await write(page, "Remove check", 400, "checks/delete");
-    await openMore(page, "More dataset actions");
+    await openMore(page.getByText("More dataset actions", { exact: true }));
     await write(page, "Delete refund-checks", 400, "datasets/delete");
     await expect(page.locator("#check-accuracy")).toHaveValue("86");
 
@@ -417,7 +417,7 @@ test("a stale tab cannot overwrite another tab's labeling guidelines", async ({ 
     };
     for (const tab of [page, other]) {
       tab.on("dialog", (dialog) => dialog.accept());
-      await openMore(tab, "More dataset actions");
+      await openMore(tab.getByText("More dataset actions", { exact: true }));
       await tab.getByRole("button", { name: "Guidelines", exact: true }).click();
       await expect(note(tab)).toBeVisible();
     }
@@ -455,7 +455,7 @@ test("saved checks and version comparisons ignore repeat clicks and require a fr
     for (const kind of ["check", "upgrade"]) {
       const upgrade = kind === "upgrade";
       if (upgrade) {
-        await openMore(dataset, "More check actions");
+        await openMore(dataset.getByText("More check actions", { exact: true }));
         await dataset.getByRole("button", { name: "Try a new version" }).click();
       }
       const model = dataset.getByLabel(upgrade ? /^Model to try for/ : /^Model to ask for/);
@@ -520,7 +520,7 @@ test("an old comparison cannot overwrite a check moved in another tab", async ({
     const other = await page.context().newPage();
     await other.goto(page.url());
     const compare = async (tab, model) => {
-      await openMore(tab, "More check actions");
+      await openMore(tab.getByText("More check actions", { exact: true }));
       await tab.getByRole("button", { name: "Try a new version" }).click();
       await tab.getByLabel(/^Model to try for/).fill(model);
       await tab.getByRole("button", { name: "Compare · 2 calls" }).click();
@@ -592,7 +592,7 @@ test("drift and version comparisons distinguish requested models from reported v
     await expect(report.getByText("2 rows · asked jev-1.14.0, reported jev-1.14.0")).toBeVisible();
     await expect(report.getByText("1 answered row without a reported version.")).toBeVisible();
 
-    await openMore(dataset, "More check actions");
+    await openMore(dataset.getByText("More check actions", { exact: true }));
     await dataset.getByRole("button", { name: "Compare new rows" }).click();
     await dataset.getByRole("textbox", { name: /^New rows to compare with/ }).fill("New refund request");
     await dataset.getByRole("button", { name: "Compare · 3 calls" }).click();
