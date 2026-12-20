@@ -306,11 +306,9 @@ class JevClient:
     def backend(self) -> str:
         return "typesafe-sdk %s" % SDK_VERSION
 
-    def set_api_key(self, key: Optional[str]) -> Optional[str]:
-        """Install an in-memory key and return the previous one, so a failed check can roll back."""
-        previous = self._memory_key
+    def set_api_key(self, key: Optional[str]) -> None:
+        """Use a key for this run; None returns to the one in the settings."""
         self._memory_key = (key or "").strip() or None
-        return previous
 
     def reload_settings(self) -> None:
         self.settings.reload_file()

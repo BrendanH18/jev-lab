@@ -93,6 +93,15 @@ class ApiAccessTests(ServerCase):
                     self.assertEqual(self.request("GET", "/api/models", headers=extra)[0], 403)
             models.assert_not_called()
 
+    def test_refused_requests_hold_no_connections(self):
+        # A page on another local port can frame c0.localhost, c1.localhost and so on, six connections each.
+        self.start(max_connections=4)
+        for i in range(12):
+            sock = self.raw(b"GET / HTTP/1.1\r\nHost: c%d.localhost:%d\r\n\r\n" % (i, self.port))
+            status, body = self.answer(sock)  # returns once the server closes the connection
+            self.assertEqual((status, json.loads(body)["reason"]), (403, "host"))
+        self.assertEqual(self.request("GET", "/")[0], 200)
+
     def test_unknown_api_paths_need_the_token_too(self):
         self.start()
         for path in ("/api", "/api/", "/api/absent"):

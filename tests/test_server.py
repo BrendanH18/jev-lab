@@ -75,18 +75,19 @@ class HttpTests(unittest.TestCase):
             client = JevClient(settings)
             validated = []
 
-            def models():
-                validated.append(client.api_key)
+            def models(checked):
+                validated.append((checked.api_key, client.api_key))
                 return {"models": []}
 
             self.serve(App(settings, client))
-            with patch.object(client, "models", side_effect=models):
+            with patch.object(JevClient, "models", models):
                 status, _, body = self.request(
                     "POST", "/api/key", json.dumps({"key": "synthetic-new-key", "save": True}), self.post_headers()
                 )
                 self.assertEqual(status, 200, body)
                 self.assertTrue(json.loads(body)["saved"])
-                self.assertEqual(validated, ["synthetic-new-key"])
+                # Until TypeSafe accepts the new key, calls already running keep the old one.
+                self.assertEqual(validated, [("synthetic-new-key", "synthetic-old-key")])
                 self.assertEqual(client.api_key, "synthetic-new-key")
                 self.assertEqual(settings.file_values["TYPESAFE_API_KEY"], "synthetic-new-key")
                 self.assertEqual(settings.environ["TYPESAFE_API_KEY"], "synthetic-old-key")
@@ -98,7 +99,7 @@ class HttpTests(unittest.TestCase):
         for error, expected in ((JevError("rejected", status=401), 401), (RuntimeError("synthetic-new-key"), 500)):
             with (
                 self.subTest(error=error),
-                patch.object(app.client, "models", side_effect=error),
+                patch.object(JevClient, "models", side_effect=error),
                 patch("traceback.print_exception"),
             ):
                 status, _, body = self.request(
@@ -109,8 +110,23 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(app.client.api_key, "synthetic-old-key")
                 self.assertFalse(app.settings.env_file.exists())
 
+    def test_forget_stops_using_a_key_it_cannot_remove_from_a_linked_env_file(self):
+        for source in ("file", "env"):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "shared").write_text("TYPESAFE_API_KEY=synthetic-linked-key\n")
+                (root / ".env").symlink_to(root / "shared")
+                environ = {"TYPESAFE_API_KEY": "synthetic-env-key"} if source == "env" else {}
+                app = self.serve(App(Settings(environ={"JEV_LAB_QUIET": "1", **environ}, env_file=root / ".env")))
+                self.assertTrue(app.client.configured)
+                status, _, body = self.request("POST", "/api/key/forget", "{}", self.post_headers())
+                self.assertEqual(status, 400, body)
+                self.assertIn("Remove TYPESAFE_API_KEY from that file yourself", json.loads(body)["error"])
+                self.assertFalse(app.client.configured)
+                self.assertIn("synthetic-linked-key", (root / "shared").read_text())
+
     def test_a_key_no_header_can_carry_is_rejected_before_it_is_used(self):
-        with patch.object(self.app.client, "models", side_effect=AssertionError("Unexpected call")):
+        with patch.object(JevClient, "models", side_effect=AssertionError("Unexpected call")):
             for key in ("", "  ", None, 5, ["sk"], "sk-\u2026", "sk-a\nX-Injected: yes", "sk-\x00"):
                 with self.subTest(key=key):
                     status, _, body = self.request("POST", "/api/key", json.dumps({"key": key}), self.post_headers())

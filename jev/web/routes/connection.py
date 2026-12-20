@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ... import envfile
-from ...client import is_versioned
+from ...client import JevClient, is_versioned
 from ..app import App, BadRequest
 
 
@@ -20,12 +20,9 @@ def save_key(app: App, body: dict) -> dict:
     if not (key.isascii() and key.isprintable()):  # it could not be sent in a header
         raise BadRequest("That does not look like an API key.")
     with app.key_lock:
-        previous = app.client.set_api_key(key)
-        try:
-            models = app.client.models().get("models", [])
-        except BaseException:
-            app.client.set_api_key(previous)
-            raise
+        # Checked on a client of its own, so a run in progress never sends calls with a key TypeSafe has not accepted.
+        models = JevClient(app.settings, app.client.guard, api_key=key).models().get("models", [])
+        app.client.set_api_key(key)
         saved, save_error = _write_key(app, key, bool(body.get("replace"))) if body.get("save") else (False, None)
     return {"saved": saved, "save_error": save_error, "models": models, **app.status()}
 
@@ -57,10 +54,12 @@ def forget_key(app: App, _body: dict) -> dict:
     client, env_file = app.client, app.settings.env_file
     with app.key_lock:
         client.set_api_key(None)
-        removed = envfile.forget_key(env_file.parent, env_file.name)
-        client.reload_settings()
-        if client.settings.key_source == "env":
-            client.settings.environ.pop(envfile.KEY_NAME, None)  # ignore the process env key for this run
+        try:
+            removed = envfile.forget_key(env_file.parent, env_file.name)
+        finally:  # even when .env could not be changed, no call in this run uses the key again
+            client.reload_settings()
+            for values in (client.settings.environ, client.settings.file_values):
+                values.pop(envfile.KEY_NAME, None)
     return {**app.status(), "removed_from_file": removed}
 
 

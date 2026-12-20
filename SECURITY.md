@@ -33,7 +33,8 @@ security-maintenance commitment. Reproduce reports on a recent checkout when pos
   that support them.
 - Replacing a different saved key requires an explicit replacement choice. **Forget key** removes
   the saved key and clears its use for the current process; a key exported in the launching shell
-  can still be read again on a future restart.
+  can still be read again on a future restart. If `.env` is a link to another file, the key stops
+  being used but you have to remove it from that file yourself.
 - Other programs running as your user can read `.env` and access the local server. These controls
   do not protect against a compromised machine or malicious local software.
 

@@ -156,7 +156,8 @@ class Handler(BaseHTTPRequestHandler):
             method, self.headers, app.token, self.server.server_port, is_api=is_api, has_body=length > 0
         )
         if reason:
-            raise Refused(403, security.REASONS[reason], close=length > 0, reason=reason)
+            # Always closed: a page on another local port can open many of these, and each would hold a connection.
+            raise Refused(403, security.REASONS[reason], reason=reason)
         route = ROUTES.get((method, path))
         if route:
             body = self._read_body(path, length)

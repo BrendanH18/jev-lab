@@ -51,7 +51,7 @@ class App:
         self.approvals = Approvals(self.world)
         self.autopilot = Autopilot(self.client)
         self.games = Games(self.client)
-        self.key_lock = threading.Lock()  # one key change at a time, so a failed one restores the right key
+        self.key_lock = threading.Lock()  # one key change at a time
         self.assets: Optional[tuple[str, dict]] = None  # the last page's asset version and stamps (jev/web/pages.py)
         self._git_checked: Optional[tuple] = None
 
