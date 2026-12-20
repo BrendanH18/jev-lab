@@ -370,7 +370,8 @@ async function checkCatalogDuringSave(page, outcome) {
       await expect(page.getByText("Test saved during startup", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: /^Run all 1 tests$/ })).toBeEnabled();
     } else {
-      await expect(page.getByRole("button", { name: /^Run all 0 tests$/ })).toBeDisabled();
+      await expect(page.getByText(/^No saved tests yet/)).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Run all/ })).toHaveCount(0);
     }
   } finally {
     releaseOld();

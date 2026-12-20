@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { startBrowserApp } from "./app.mjs";
+import { openMore, startBrowserApp } from "./app.mjs";
 
 const fixtures = [
   { id: "alpha", name: "Alpha", state: "Alpha request", images: { "photo-1": { sample: "intact-bag" } } },
@@ -35,6 +35,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("keyboard focus follows the saved test list as selected rows leave the active filter", async ({ page }) => {
+  await openMore(page.getByText("Filters and sorting", { exact: true }));
   const filter = page.getByRole("combobox", { name: "Test selection", exact: true });
   await filter.focus();
   await filter.selectOption("unselected");
@@ -266,6 +267,7 @@ test("Build repairs malformed saved expectations without running the model", asy
   await run.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: error })).toBeVisible();
   await expect(run).toBeFocused();
+  await openMore(page.getByText("Filters and sorting", { exact: true }));
   for (const [filter, value] of [
     ["Search saved tests", "Legacy"],
     ["Exclude saved tests", "absent"],

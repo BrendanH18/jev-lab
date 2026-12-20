@@ -71,6 +71,8 @@ const testView = {
   selected: [],
   busy: false,
   details: true,
+  filtersOpen: false,
+  toolsOpen: false,
   advanced: false,
   previousSelection: null,
   planning: false,
@@ -108,7 +110,7 @@ export function refreshTestVisibility() {
   $("#saved-test-results")
     ?.querySelectorAll(".saved-test-item")
     .forEach((row) => {
-      row.style.display = visible.has(row.dataset.testId) ? "" : "none";
+      row.hidden = !visible.has(row.dataset.testId);
     });
   const count = $("#saved-test-count");
   if (count) count.textContent = testCountText(shown);
