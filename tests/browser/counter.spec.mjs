@@ -150,3 +150,35 @@ test("Counter fits the next sample and keeps keyboard focus after a handoff on a
   await expect(input).toBeDisabled();
   await expect(input).toHaveValue("Keep this draft.");
 });
+
+test("the chart names each line in plain text by color and shape, at a readable size on a phone", async ({ page }) => {
+  await page.goto(`${app.base}/counter`);
+  await page.getByRole("button", { name: /Next sample turn/ }).click();
+  const names = page.locator("#result .legend > span");
+  await expect(names).toHaveText([
+    "Asks for a person · cut 0.5",
+    /^Frustration, out of 4 · cut /,
+    /^Missed the point · cut /,
+    /^Resolved · cut /,
+    /^Top intent · cut /,
+  ]);
+  const looks = await names.evaluateAll((all) =>
+    all.map((name) => {
+      const mark = name.querySelector(".mark");
+      return { text: getComputedStyle(name).color, fill: getComputedStyle(mark).fill, shape: mark.getAttribute("d") };
+    }),
+  );
+  const body = await page.locator("main").evaluate((main) => getComputedStyle(main).color);
+  expect(looks.map((look) => look.text)).toEqual(looks.map(() => body));
+  expect(new Set(looks.map((look) => look.fill)).size).toBe(5);
+  expect(new Set(looks.map((look) => look.shape)).size).toBe(5);
+
+  await page.setViewportSize({ width: 390, height: 850 });
+  const chart = page.locator("#result > .chart");
+  const labelSize = () =>
+    chart.evaluate((svg) => {
+      const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+      return Number.parseFloat(getComputedStyle(svg.querySelector("text")).fontSize) * scale;
+    });
+  await expect.poll(labelSize).toBeGreaterThan(11.9);
+});
