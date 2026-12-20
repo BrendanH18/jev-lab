@@ -1,7 +1,7 @@
 """Bulk preflight: what a row would send to the model that it should not, or that the model would misread.
 
-Each check receives the state Bulk would send for one row (workbench.job_state: a text row under "text", the picture
-named under "photo" by its asset reference), the validated questions and the row's picture references. The first
+Each check receives a Row: the state Bulk would send for one row (workbench.job_state: a text row under "text", the
+picture named under "photo" by its asset reference), the validated questions and the row's picture references. The first
 group looks at every text in the row for things that should not leave the machine: credentials, card, bank and
 national id numbers. The second looks at the text the questions point at for things the model misreads: words mixing
 look-alike alphabets, hidden direction controls, long runs of one character, and a single field so long that every
@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import cached_property
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from . import advisory, lint
+from . import advisory
 
 Finding = Tuple[Optional[str], str]
 
@@ -144,25 +145,34 @@ def _lookup(value: Any, path: str) -> List[Tuple[str, Any]]:
     return [(path, item) for item in walk(value, path)]
 
 
-def _read(state: Any, questions: Dict[str, dict], refs: set) -> Iterator[Tuple[Optional[str], str, str]]:
-    """(question id, path, text) for the text each asked question points at on this row. When no question points at
-    any path, every question reads the whole state: then every text in it, with no question id."""
-    pointed = False
-    for qid, question in questions.items():
-        for path in lint._paths(question):
-            if path in refs:
-                continue
-            pointed = True
-            if question["type"] not in ASKED:
-                continue
-            for route, value in _lookup(state, path):
-                for inner, text in _strings(value, route):
-                    if text not in refs:
-                        yield qid, inner, text
-    if not pointed:
-        for path, text in _strings(state):
-            if text not in refs:
-                yield None, path, text
+class Row:
+    """One row as the checks read it. paths: the backtick paths in each question (lint._paths), which are the same
+    on every row."""
+
+    def __init__(self, state: Any, questions: Dict[str, dict], paths: Dict[str, List[str]], refs: set):
+        self.state, self.questions, self.paths, self.refs = state, questions, paths, refs
+
+    @cached_property
+    def texts(self) -> List[Tuple[str, str]]:
+        """(path, text) for every text in the state, picture references left out."""
+        return [(path, text) for path, text in _strings(self.state) if text not in self.refs]
+
+    @cached_property
+    def asked(self) -> List[Tuple[Optional[str], str, str]]:
+        """(question id, path, text) for the text each asked question points at on this row. When no question points
+        at any path, every question reads the whole state: then every text in it, with no question id."""
+        out: List[Tuple[Optional[str], str, str]] = []
+        pointed = False
+        for qid, question in self.questions.items():
+            for path in self.paths[qid]:
+                if path in self.refs:
+                    continue
+                pointed = True
+                if question["type"] not in ASKED:
+                    continue
+                for route, value in _lookup(self.state, path):
+                    out += [(qid, inner, text) for inner, text in _strings(value, route) if text not in self.refs]
+        return out if pointed else [(None, path, text) for path, text in self.texts]
 
 
 def _first_per_question(found: Iterator[Tuple[Optional[str], str]]) -> List[Tuple[Optional[str], str]]:
@@ -173,17 +183,19 @@ def _first_per_question(found: Iterator[Tuple[Optional[str], str]]) -> List[Tupl
     return list(out.items())
 
 
+def _asked_with(row: Row, test: Callable[[str], bool]) -> List[Tuple[Optional[str], str]]:
+    """The first path whose text passes the test, for each question that points at one. Questions often point at
+    the same text, which is tested once."""
+    passed = {text: test(text) for text in {text for _qid, _path, text in row.asked}}
+    return _first_per_question((qid, path) for qid, path, text in row.asked if passed[text])
+
+
 def _place(path: str) -> str:
     return "`%s`" % path if path else "The row's text"
 
 
-def _texts(state: Any, refs: set) -> List[Tuple[str, str]]:
-    """(path, text) for every text in the state, picture references left out."""
-    return [(path, text) for path, text in _strings(state) if text not in refs]
-
-
-def _paths_with(state: Any, refs: set, test: Callable[[str], bool]) -> List[str]:
-    return list(dict.fromkeys(path for path, text in _texts(state, refs) if test(text)))
+def _paths_with(row: Row, test: Callable[[str], bool]) -> List[str]:
+    return list(dict.fromkeys(path for path, text in row.texts if test(text)))
 
 
 def _where(paths: List[str]) -> str:
@@ -199,8 +211,8 @@ def _verb(paths: List[str]) -> str:
 # ---------- what should not leave the machine ----------
 
 
-def credentials_in_row(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    paths = _paths_with(state, refs, lambda text: bool(_SECRET.search(text)))
+def credentials_in_row(row: Row) -> List[Finding]:
+    paths = _paths_with(row, lambda text: bool(_SECRET.search(text)))
     if not paths:
         return []
     return [
@@ -216,7 +228,7 @@ def _credential_name(name: str) -> bool:
     return _LOOSE_NAME.sub("_", re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name)).lower() in CREDENTIAL_NAMES
 
 
-def credential_fields(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
+def credential_fields(row: Row) -> List[Finding]:
     found: List[str] = []
 
     def walk(value: Any, route: str) -> None:
@@ -235,7 +247,7 @@ def credential_fields(state: Any, questions: Dict[str, dict], refs: set) -> List
             for index, item in enumerate(value):
                 walk(item, "%s[%d]" % (route, index))
 
-    walk(state, "")
+    walk(row.state, "")
     if not found:
         return []
     return [
@@ -247,8 +259,8 @@ def credential_fields(state: Any, questions: Dict[str, dict], refs: set) -> List
     ]
 
 
-def login_in_link(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    paths = _paths_with(state, refs, lambda text: bool(_LINK_LOGIN.search(text)))
+def login_in_link(row: Row) -> List[Finding]:
+    paths = _paths_with(row, lambda text: bool(_LINK_LOGIN.search(text)))
     if not paths:
         return []
     return [
@@ -278,8 +290,8 @@ def _card(text: str) -> bool:
     return False
 
 
-def card_numbers(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    paths = _paths_with(state, refs, _card)
+def card_numbers(row: Row) -> List[Finding]:
+    paths = _paths_with(row, _card)
     if not paths:
         return []
     return [
@@ -300,8 +312,8 @@ def _iban_valid(text: str) -> bool:
     return int(digits) % 97 == 1
 
 
-def bank_account_numbers(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    paths = _paths_with(state, refs, lambda text: any(_iban_valid(m.group(1)) for m in _IBAN.finditer(text)))
+def bank_account_numbers(row: Row) -> List[Finding]:
+    paths = _paths_with(row, lambda text: any(_iban_valid(m.group(1)) for m in _IBAN.finditer(text)))
     if not paths:
         return []
     return [
@@ -321,8 +333,8 @@ def _ssn(text: str) -> bool:
     return False
 
 
-def national_id_numbers(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    paths = _paths_with(state, refs, _ssn)
+def national_id_numbers(row: Row) -> List[Finding]:
+    paths = _paths_with(row, _ssn)
     if not paths:
         return []
     return [
@@ -349,6 +361,8 @@ def _script(ch: str) -> Optional[str]:
 
 
 def _mixed_word(text: str) -> bool:
+    if text.isascii():
+        return False  # Latin letters only
     for match in _WORD.finditer(text):
         scripts = {_script(ch) for ch in match.group(0)} - {None}
         if "LATIN" in scripts and len(scripts) > 1:
@@ -356,20 +370,19 @@ def _mixed_word(text: str) -> bool:
     return False
 
 
-def mixed_script_words(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    found = ((qid, path) for qid, path, text in _read(state, questions, refs) if _mixed_word(text))
+def mixed_script_words(row: Row) -> List[Finding]:
     return [
         (
             qid,
             "%s on this row has a word mixing Latin letters with look-alike Cyrillic or Greek ones; the model may "
             "read it as another word, and exact matches in code miss it." % _place(path),
         )
-        for qid, path in _first_per_question(found)
+        for qid, path in _asked_with(row, _mixed_word)
     ]
 
 
-def direction_controls(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    paths = _paths_with(state, refs, lambda text: any(ch in _BIDI for ch in text))
+def direction_controls(row: Row) -> List[Finding]:
+    paths = _paths_with(row, lambda text: any(ch in _BIDI for ch in text))
     if not paths:
         return []
     return [
@@ -381,25 +394,21 @@ def direction_controls(state: Any, questions: Dict[str, dict], refs: set) -> Lis
     ]
 
 
-def repeated_character_runs(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
-    found = (
-        (qid, path)
-        for qid, path, text in _read(state, questions, refs)
-        if any(not m.group(1).isspace() for m in _RUN.finditer(text))
-    )
+def repeated_character_runs(row: Row) -> List[Finding]:
+    found = _asked_with(row, lambda text: any(not m.group(1).isspace() for m in _RUN.finditer(text)))
     return [
         (
             qid,
             "%s on this row repeats one character %d or more times in a row; the run pays for padding that tells "
             "the model nothing." % (_place(path), RUN_MIN),
         )
-        for qid, path in _first_per_question(found)
+        for qid, path in found
     ]
 
 
-def huge_pointed_field(state: Any, questions: Dict[str, dict], refs: set) -> List[Finding]:
+def huge_pointed_field(row: Row) -> List[Finding]:
     lengths: Dict[Tuple[Optional[str], str], int] = {}
-    for qid, path, text in _read(state, questions, refs):
+    for qid, path, text in row.asked:
         lengths[(qid, path)] = max(lengths.get((qid, path), 0), len(text))
     found = ((qid, path) for (qid, path), size in lengths.items() if size > HUGE_FIELD_CHARS)
     return [
@@ -427,14 +436,14 @@ CHECKS = {
 }
 
 
-def findings(state: Any, questions: Dict[str, dict], refs: set, row: int) -> List[dict]:
+def findings(row: Row, number: int) -> List[dict]:
     """Return advisory notes with positions and paths only."""
     out = []
-    for code, results in advisory.run_checks(CHECKS, state, questions, refs):
+    for code, results in advisory.run_checks(CHECKS, row):
         if results is None:
             out.append(
                 {
-                    "row": row,
+                    "row": number,
                     "question": None,
                     "code": "preflight-secrets/" + advisory.FAILED,
                     "message": advisory.failure_message(code),
@@ -442,7 +451,7 @@ def findings(state: Any, questions: Dict[str, dict], refs: set, row: int) -> Lis
             )
             continue
         out.extend(
-            {"row": row, "question": question, "code": "preflight-secrets/" + code, "message": message}
+            {"row": number, "question": question, "code": "preflight-secrets/" + code, "message": message}
             for question, message in results
         )
     return out
