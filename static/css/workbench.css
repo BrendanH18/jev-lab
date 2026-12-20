@@ -64,13 +64,41 @@
   .queue-item.done > .mono:first-child::after { content: " · ready"; }
   .queue-item .row-text { overflow-wrap: anywhere; }
   .queue-labels { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
-  .queue-label { display: grid; gap: var(--space-1); font-size: var(--text-xs); }
+  .queue-label { display: grid; gap: var(--space-1); max-width: 380px; font-size: var(--text-xs); }
   .queue-label select { min-width: 150px; }
   .queue-label select.open { border-color: var(--warning); }
   .queue-label .differs { color: var(--critical-text); }
+  .queue-filters { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+  .queue-filters .field { min-width: 140px; max-width: 100%; }
+  .queue-photo { max-width: 560px; }
+  .label-guide { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
+  .label-guide dd { margin: 0 0 var(--space-2) var(--space-4); }
+  .guideline { max-width: 380px; font-size: var(--text-xs); }
+  .guideline > div { margin-top: var(--space-1); padding-left: var(--space-3); border-left: 2px solid var(--line); }
   .row-thumb { display: block; width: 96px; height: auto; margin-bottom: var(--space-2); border-radius: var(--radius-sm); }
 
+  /* ---------- Datasets and checks ---------- */
+  .dataset-save { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-2); }
+  .dataset-head { display: flex; align-items: start; justify-content: space-between; gap: var(--space-3); }
+  .dataset-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); align-items: end; gap: var(--space-2) var(--space-3); }
+  /* A control in a row of them is as wide as what it holds. */
+  :is(.datasets, #policy) .cluster :is(select, .num-input, .model-input) { width: auto; max-width: 100%; }
+  .datasets .cluster .num-input, #policy .cluster .num-input { width: 80px; }
+  .datasets .cluster .model-input { width: 190px; }
+  .datasets pre.code { max-height: 240px; }
+  .check-report td.row { max-width: 300px; white-space: normal; }
+  .guideline-example { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 2fr) auto; align-items: center; gap: var(--space-2); }
+  @media (max-width: 720px) {
+    .dataset-save, .guideline-example { grid-template-columns: minmax(0, 1fr); }
+  }
+
   /* ---------- Bulk, Compare and Review tables ---------- */
+  #bulk-retry:empty { display: none; }
+  #bulk-retry > .more { flex-basis: 100%; }
+  #bulk-retry select { width: auto; }
+  #bulk-retry-list { max-height: 260px; overflow: auto; }
+  .retry-row { display: flex; align-items: start; gap: var(--space-2); font-size: var(--text-xs); }
+  .bulk-tests { padding: var(--space-3) var(--space-4) 0; }
   .csv-columns td { vertical-align: middle; }
   .csv-columns select { min-width: 200px; }
   .slices tr.slice-below td { background: var(--warning-soft); }

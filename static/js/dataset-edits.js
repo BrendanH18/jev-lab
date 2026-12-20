@@ -119,33 +119,34 @@ export function datasetEditsBody() {
   return h(
     "div",
     { class: "panel", id: "dataset-edits" },
-    h("div", { class: "panel-head" }, h("h2", {}, "Repair dataset labels and copies")),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
+      { class: "panel-head" },
+      h("h2", {}, "Repair dataset labels and copies"),
+      h("div", { class: "spacer" }),
       h(
-        "p",
-        { class: "faint" },
-        "Choose human corrections for invalid or conflicting tuning labels. Cleanup removes only exact duplicate inputs with identical labels. Groups containing held-out inputs are excluded. No model calls or saved changes; Apply edits the rows box, then Save keeps it.",
+        "button",
+        { class: "btn sm", disabled: state.busy, onclick: () => prepareEdits("repair") },
+        "Repair dataset labels",
       ),
       h(
-        "div",
-        { class: "actions" },
-        h(
-          "button",
-          { class: "btn sm", disabled: state.busy, onclick: () => prepareEdits("repair") },
-          "Repair dataset labels",
-        ),
-        h(
-          "button",
-          { class: "btn sm", disabled: state.busy, onclick: () => prepareEdits("deduplicate") },
-          "Preview duplicate cleanup",
-        ),
+        "button",
+        { class: "btn sm", disabled: state.busy, onclick: () => prepareEdits("deduplicate") },
+        "Preview duplicate cleanup",
+      ),
+    ),
+    h(
+      "div",
+      { class: "panel-body stack gap-3" },
+      h(
+        "p",
+        { class: "muted text-sm" },
+        "Correct invalid or conflicting tuning labels, or remove exact duplicates with identical labels. Groups with a held-out input are left alone. Apply edits the rows box; save the dataset to keep them.",
       ),
       report
         ? h(
             "div",
-            { class: "grid", style: { gap: "10px" } },
+            { class: "stack gap-3" },
             h(
               "p",
               { class: "faint" },
@@ -176,7 +177,7 @@ export function datasetEditsBody() {
                         const current = labelText(state.drafts[item.index]?.[qid], q.type);
                         return h(
                           "label",
-                          {},
+                          { class: "queue-label" },
                           `${qid} · ${issue} · current: ${JSON.stringify(item.labels[qid])}`,
                           h(
                             "select",
@@ -230,7 +231,7 @@ export function datasetEditsBody() {
                   h(
                     "button",
                     {
-                      class: "btn sm primary",
+                      class: "btn sm",
                       disabled: state.busy || (!preview.changed && !preview.removed.length),
                       onclick: applyEdits,
                     },
