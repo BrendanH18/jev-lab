@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { runPython, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
+import { openMore, runPython, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Label the rows a gate routed". A saved check with an attached answer set routes synthetic
 // Harbor Coffee Co. traffic through its exported gate.py; the decisions go through Review queue into the dataset.
@@ -107,6 +107,7 @@ test("Review queue turns a gate's decisions into labeled rows and scores the bli
   // Step 1: export the saved check's gate and route the rows with it.
   await page.goto(workbench);
   const card = page.locator(`[data-dataset-id="${id}"]`);
+  await openMore(card.getByText("More check actions", { exact: true }));
   await card.getByRole("button", { name: "Export as code", exact: true }).click();
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download gate.py", exact: true }).click();

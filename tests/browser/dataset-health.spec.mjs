@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { openBulkWith, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
+import { openBulkWith, openMore, startBrowserApp, watchErrors, wilsonText } from "./app.mjs";
 
 // docs/workbench.md, "Check dataset health", "Label missing tuning rows before Bulk", "Write labeling guidelines" and
 // "Measure label agreement", followed as a user would on synthetic Harbor Coffee Co. rows. Expected coverage counts,
@@ -202,6 +202,7 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
   await expect(dataset.getByText("loaded", { exact: true })).toBeVisible();
 
   // Write labeling guidelines: a note and examples per question, then Save guidelines.
+  await openMore(dataset.getByText("More dataset actions", { exact: true }));
   await dataset.getByRole("button", { name: "Guidelines", exact: true }).click();
   const addExample = dataset.getByRole("button", { name: "Add example" });
   for (const [index, qid] of QIDS.entries()) {
@@ -245,6 +246,7 @@ test("dataset health, pre-run labeling, guidelines and label agreement follow th
   await expect(labeling.getByText(/^1 of 5 missing labels filled/)).toBeVisible();
 
   // Download tuning labeling CSV: the slice's eligible rows, blank label columns, no labels or guidelines.
+  await openMore(labeling.getByText("Labeling drafts and CSV", { exact: true }));
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     labeling.getByRole("button", { name: "Download tuning labeling CSV" }).click(),

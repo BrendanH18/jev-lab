@@ -1,14 +1,14 @@
 """Dataset health: label coverage and label quality, reported without label values.
 
-Every check reads the rows as jev.health.analyze receives them (labels under ``_expect``, held-out rows marked
-``_test``) and the validated questions. Findings carry row numbers, question ids, counts and shares only, never a
-label value or input text. Answer distributions read tuning rows only; held-out rows are counted, never described by
-their answers. Label validity is jev.health's own (exact Choice keys, as Calibrate reads them).
+Every check reads the same entries, made once from the rows as jev.health.analyze receives them (labels under
+``_expect``, held-out rows marked ``_test``), and the validated questions. Findings carry row numbers, question ids,
+counts and shares only, never a label value or input text. Answer distributions read tuning rows only; held-out rows
+are counted, never described by their answers. Label validity is jev.health's own (exact Choice keys, as Calibrate
+reads them).
 """
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
@@ -34,19 +34,28 @@ _LOOSE = re.compile(r"[\s_-]+")
 # ---------- shared reading ----------
 
 
-def _entries(rows: List[Any]) -> List[dict]:
-    """One entry per row: number, input without marks, labels (a dict), held out or not, and Review's identity."""
+def _entries(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+    """One entry per row, read once for every check: number, input without marks, labels (a dict), the valid ones in
+    their normal form, held out or not, picture, and Review's identity."""
     out = []
     for number, row in enumerate(rows, 1):
         try:
             state, raw = workbench.split_labels(row, number)
         except WorkbenchError:
             state, raw = row, None
+        labels = raw if isinstance(raw, dict) else {}
+        read = {
+            qid: health._label(question, labels[qid])
+            for qid, question in questions.items()
+            if labels.get(qid) is not None
+        }
         out.append(
             {
                 "n": number,
                 "input": workbench.without_marks(state),
-                "labels": raw if isinstance(raw, dict) else {},
+                "labels": labels,
+                "valid": {qid: value for qid, (ok, value) in read.items() if ok},
+                "labeled": testsplit._labeled(row),
                 "test": isinstance(state, dict) and state.get(workbench.TEST_KEY) is True,
                 "picture": state.get(workbench.IMAGE_KEY) if isinstance(state, dict) else None,
                 "key": decisions._key(row),
@@ -55,33 +64,16 @@ def _entries(rows: List[Any]) -> List[dict]:
     return out
 
 
-def _valid(question: dict, value: Any) -> Tuple[bool, Any]:
-    """(valid, label in its normal form). None is not a label."""
-    if value is None:
-        return False, None
-    return health._label(question, value)
-
-
-def _answers(entries: List[dict], qid: str, question: dict, test: bool = False) -> List[Tuple[int, Any]]:
+def _answers(entries: List[dict], qid: str, test: bool = False) -> List[Tuple[int, Any]]:
     """(row number, normal label) for the valid labels of one question on tuning rows (or on held-out rows)."""
-    out = []
-    for entry in entries:
-        if entry["test"] != test:
-            continue
-        ok, value = _valid(question, entry["labels"].get(qid))
-        if ok:
-            out.append((entry["n"], value))
-    return out
+    return [(e["n"], e["valid"][qid]) for e in entries if e["test"] == test and qid in e["valid"]]
 
 
-def _key(value: Any) -> str:
-    return json.dumps(value, sort_keys=True)
-
-
-def _counts(answers: List[Tuple[int, Any]]) -> Dict[str, int]:
-    counts: Dict[str, int] = {}
+def _counts(answers: List[Tuple[int, Any]]) -> Dict[Any, int]:
+    """How many of one question's labels give each answer. Box labels are not counted."""
+    counts: Dict[Any, int] = {}
     for _n, value in answers:
-        counts[_key(value)] = counts.get(_key(value), 0) + 1
+        counts[value] = counts.get(value, 0) + 1
     return counts
 
 
@@ -93,16 +85,13 @@ def _plural(count: int, word: str, many: Optional[str] = None) -> str:
     return "%d %s" % (count, word if count == 1 else (many or word + "s"))
 
 
-def _invalid_tuning(entries: List[dict], qid: str, question: dict) -> List[Tuple[int, Any]]:
+def _invalid_tuning(entries: List[dict], qid: str) -> List[Tuple[int, Any]]:
     """(row number, raw label) for tuning rows whose label for this question is present but not valid."""
-    out = []
-    for entry in entries:
-        value = entry["labels"].get(qid)
-        if entry["test"] or value is None:
-            continue
-        if not _valid(question, value)[0]:
-            out.append((entry["n"], value))
-    return out
+    return [
+        (e["n"], e["labels"][qid])
+        for e in entries
+        if not e["test"] and e["labels"].get(qid) is not None and qid not in e["valid"]
+    ]
 
 
 def _empty(value: Any) -> bool:
@@ -126,7 +115,7 @@ def _answered(
     """(question id, question, valid tuning labels) for each question of the given types."""
     for qid, question in questions.items():
         if question["type"] in types:
-            yield qid, question, _answers(entries, qid, question)
+            yield qid, question, _answers(entries, qid)
 
 
 def _boxes(entries: List[dict], questions: Dict[str, dict]) -> Iterator[Tuple[str, List[Tuple[int, Any]]]]:
@@ -137,11 +126,10 @@ def _boxes(entries: List[dict], questions: Dict[str, dict]) -> Iterator[Tuple[st
 # ---------- coverage ----------
 
 
-def too_few_cv_labels(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def too_few_cv_labels(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question in questions.items():
-        answers = _answers(entries, qid, question)
+        answers = _answers(entries, qid)
         if 1 <= len(answers) < CV_MIN_ROWS:
             out.append(
                 {
@@ -153,12 +141,11 @@ def too_few_cv_labels(rows: List[Any], questions: Dict[str, dict]) -> List[dict]
     return out
 
 
-def too_few_distinct_inputs(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def too_few_distinct_inputs(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     keys = {entry["n"]: entry["key"] for entry in entries}
     out = []
     for qid, question in questions.items():
-        answers = _answers(entries, qid, question)
+        answers = _answers(entries, qid)
         distinct = len({keys[n] for n, _ in answers})
         if len(answers) >= CV_MIN_ROWS and distinct < CV_MIN_INPUTS:
             out.append(
@@ -172,12 +159,11 @@ def too_few_distinct_inputs(rows: List[Any], questions: Dict[str, dict]) -> List
     return out
 
 
-def target_not_verifiable(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def target_not_verifiable(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     need = {target: calibrate.rows_needed(target) for target in calibrate.TARGETS[:2]}
     out = []
     for qid, question in questions.items():
-        answers = _answers(entries, qid, question)
+        answers = _answers(entries, qid)
         missed = [target for target in calibrate.TARGETS[:2] if len(answers) < need[target]]
         if len(answers) >= CV_MIN_ROWS and missed:
             shown = " or ".join("%d%% (%d rows)" % (round(target * 100), need[target]) for target in missed)
@@ -191,12 +177,11 @@ def target_not_verifiable(rows: List[Any], questions: Dict[str, dict]) -> List[d
     return out
 
 
-def labels_only_on_held_out(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def labels_only_on_held_out(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question in questions.items():
-        held = _answers(entries, qid, question, test=True)
-        if held and not _answers(entries, qid, question):
+        held = _answers(entries, qid, test=True)
+        if held and not _answers(entries, qid):
             out.append(
                 {
                     "rows": _rows(held),
@@ -207,11 +192,11 @@ def labels_only_on_held_out(rows: List[Any], questions: Dict[str, dict]) -> List
     return out
 
 
-def partial_label_rows(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def partial_label_rows(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     if len(questions) < 2:
         return []
     found, held = [], 0
-    for entry in _entries(rows):
+    for entry in entries:
         present = [qid for qid in questions if entry["labels"].get(qid) is not None]
         if present and len(present) < len(questions):
             found.append(entry["n"])
@@ -227,12 +212,12 @@ def partial_label_rows(rows: List[Any], questions: Dict[str, dict]) -> List[dict
     ]
 
 
-def label_key_near_miss(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def label_key_near_miss(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     loose = {}
     for qid in questions:
         loose.setdefault(_LOOSE.sub("", qid.casefold()), qid)
     groups: Dict[Tuple[str, str], List[int]] = {}
-    for entry in _entries(rows):
+    for entry in entries:
         for name, value in entry["labels"].items():
             if name in questions or value is None:
                 continue
@@ -249,10 +234,10 @@ def label_key_near_miss(rows: List[Any], questions: Dict[str, dict]) -> List[dic
     ]
 
 
-def labels_on_empty_inputs(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def labels_on_empty_inputs(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     found = [
         entry["n"]
-        for entry in _entries(rows)
+        for entry in entries
         if any(value is not None for value in entry["labels"].values())
         and entry["picture"] is None
         and _empty(entry["input"])
@@ -271,8 +256,7 @@ def labels_on_empty_inputs(rows: List[Any], questions: Dict[str, dict]) -> List[
 # ---------- answer distributions (tuning rows only) ----------
 
 
-def single_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def single_answer(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question, answers in _answered(entries, questions, ANSWER_TYPES):
         if len(answers) >= SINGLE_MIN and len(_counts(answers)) == 1:
@@ -286,8 +270,7 @@ def single_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     return out
 
 
-def dominant_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def dominant_answer(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question, answers in _answered(entries, questions, ANSWER_TYPES):
         counts = _counts(answers)
@@ -304,16 +287,15 @@ def dominant_answer(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     return out
 
 
-def rare_answers(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def rare_answers(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question, answers in _answered(entries, questions, ANSWER_TYPES):
         counts = _counts(answers)
-        rare = {key for key, count in counts.items() if count < RARE_BELOW}
+        rare = {value for value, count in counts.items() if count < RARE_BELOW}
         if len(answers) >= RARE_MIN_LABELS and rare:
             out.append(
                 {
-                    "rows": [n for n, value in answers if _key(value) in rare],
+                    "rows": [n for n, value in answers if value in rare],
                     "message": "Question `%s`: %s fewer than %d tuning labels%s; these rows carry %s."
                     % (
                         qid,
@@ -327,12 +309,12 @@ def rare_answers(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     return out
 
 
-def unused_choice_options(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def unused_choice_options(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question, answers in _answered(entries, questions, ("choice",)):
         options = list(question["criteria"])
-        unused = [option for option in options if _key(option) not in _counts(answers)]
+        counts = _counts(answers)
+        unused = [option for option in options if option not in counts]
         if answers and len(answers) >= len(options) and unused:
             out.append(
                 {
@@ -351,8 +333,7 @@ def unused_choice_options(rows: List[Any], questions: Dict[str, dict]) -> List[d
     return out
 
 
-def score_level_gap(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def score_level_gap(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question, answers in _answered(entries, questions, ("score",)):
         used = {value for _, value in answers}
@@ -371,9 +352,9 @@ def score_level_gap(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     return out
 
 
-def redundant_questions(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def redundant_questions(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     return _pairs(
-        rows,
+        entries,
         questions,
         lambda a, b: a == b,
         ANSWER_TYPES,
@@ -382,9 +363,9 @@ def redundant_questions(rows: List[Any], questions: Dict[str, dict]) -> List[dic
     )
 
 
-def inverse_noul_questions(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def inverse_noul_questions(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     return _pairs(
-        rows,
+        entries,
         questions,
         lambda a, b: a != b,
         ("noul",),
@@ -394,12 +375,13 @@ def inverse_noul_questions(rows: List[Any], questions: Dict[str, dict]) -> List[
 
 
 def _pairs(
-    rows: List[Any], questions: Dict[str, dict], agree: Callable[[Any, Any], bool], types: Tuple[str, ...], text: str
+    entries: List[dict],
+    questions: Dict[str, dict],
+    agree: Callable[[Any, Any], bool],
+    types: Tuple[str, ...],
+    text: str,
 ) -> List[dict]:
-    entries = _entries(rows)
-    labeled = {
-        qid: dict(_answers(entries, qid, question)) for qid, question in questions.items() if question["type"] in types
-    }
+    labeled = {qid: dict(_answers(entries, qid)) for qid, question in questions.items() if question["type"] in types}
     qids = list(labeled)
     out = []
     for i, first in enumerate(qids):
@@ -408,7 +390,7 @@ def _pairs(
                 continue
             shared = sorted(set(labeled[first]) & set(labeled[second]))
             # Two questions that each give one answer throughout agree (or disagree) trivially: single_answer covers it.
-            varied = len({_key(labeled[first][n]) for n in shared}) > 1
+            varied = len({labeled[first][n] for n in shared}) > 1
             if (
                 len(shared) >= SHARED_MIN
                 and varied
@@ -421,17 +403,17 @@ def _pairs(
 # ---------- the test split ----------
 
 
-def _split(rows: List[Any]) -> Tuple[List[int], List[int], List[int]]:
-    labeled = [(n, row) for n, row in enumerate(rows, 1) if testsplit._labeled(row)]
-    tests = [n for n, row in enumerate(rows, 1) if isinstance(row, dict) and row.get(workbench.TEST_KEY) is True]
-    held = [n for n, row in labeled if n in set(tests)]
-    tuning = [n for n, row in labeled if n not in set(tests)]
+def _split(entries: List[dict]) -> Tuple[List[int], List[int], List[int]]:
+    """The rows held out, the labeled tuning rows, and the labeled held-out rows."""
+    tests = [e["n"] for e in entries if e["test"]]
+    tuning = [e["n"] for e in entries if e["labeled"] and not e["test"]]
+    held = [e["n"] for e in entries if e["labeled"] and e["test"]]
     return tests, tuning, held
 
 
-def unlabeled_test_rows(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def unlabeled_test_rows(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     found = []
-    for entry in _entries(rows):
+    for entry in entries:
         names = questions or entry["labels"]
         if entry["test"] and not any(entry["labels"].get(qid) is not None for qid in names):
             found.append(entry["n"])
@@ -450,8 +432,8 @@ def unlabeled_test_rows(rows: List[Any], questions: Dict[str, dict]) -> List[dic
     ]
 
 
-def _share(rows: List[Any], low: bool) -> List[dict]:
-    tests, tuning, held = _split(rows)
+def _share(entries: List[dict], low: bool) -> List[dict]:
+    tests, tuning, held = _split(entries)
     total = len(tuning) + len(held)
     if not held:
         return []
@@ -474,16 +456,16 @@ def _share(rows: List[Any], low: bool) -> List[dict]:
     ]
 
 
-def test_share_too_small(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    return _share(rows, True)
+def test_share_too_small(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
+    return _share(entries, True)
 
 
-def test_share_too_large(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    return _share(rows, False)
+def test_share_too_large(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
+    return _share(entries, False)
 
 
-def split_side_too_small(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    tests, tuning, held = _split(rows)
+def split_side_too_small(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
+    tests, tuning, held = _split(entries)
     if not tests or (len(tuning) >= testsplit.MIN_ROWS and len(held) >= testsplit.MIN_ROWS):
         return []
     found = tests if len(held) < testsplit.MIN_ROWS else tuning or tests
@@ -496,13 +478,13 @@ def split_side_too_small(rows: List[Any], questions: Dict[str, dict]) -> List[di
     ]
 
 
-def test_rows_one_block(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    tests = [n for n, row in enumerate(rows, 1) if isinstance(row, dict) and row.get(workbench.TEST_KEY) is True]
-    if len(tests) < BLOCK_MIN or len(tests) == len(rows) or tests != list(range(tests[0], tests[-1] + 1)):
+def test_rows_one_block(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
+    tests, _tuning, _held = _split(entries)
+    if len(tests) < BLOCK_MIN or len(tests) == len(entries) or tests != list(range(tests[0], tests[-1] + 1)):
         return []
     if tests[0] == 1:
         where = "first"
-    elif tests[-1] == len(rows):
+    elif tests[-1] == len(entries):
         where = "last"
     else:
         return []
@@ -518,19 +500,16 @@ def test_rows_one_block(rows: List[Any], questions: Dict[str, dict]) -> List[dic
 # ---------- Score and Box labels ----------
 
 
-def score_labels_one_based(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def score_labels_one_based(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question in questions.items():
         if question["type"] != "score":
             continue
         levels = len(question["criteria"])
         over = [
-            n
-            for n, value in _invalid_tuning(entries, qid, question)
-            if not isinstance(value, bool) and _number(value) == levels
+            n for n, value in _invalid_tuning(entries, qid) if not isinstance(value, bool) and _number(value) == levels
         ]
-        lowest = any(value == 0 for _, value in _answers(entries, qid, question))
+        lowest = any(value == 0 for _, value in _answers(entries, qid))
         if over and not lowest:
             out.append(
                 {
@@ -545,13 +524,13 @@ def score_labels_one_based(rows: List[Any], questions: Dict[str, dict]) -> List[
 def _number(value: Any) -> Optional[float]:
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
-def box_label_tiny(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def box_label_tiny(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
-    for qid, answers in _boxes(_entries(rows), questions):
+    for qid, answers in _boxes(entries, questions):
         found = [n for n, box in answers if _box_area(box) < BOX_TINY]
         if found:
             out.append(
@@ -564,9 +543,9 @@ def box_label_tiny(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     return out
 
 
-def box_label_full_picture(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def box_label_full_picture(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
-    for qid, answers in _boxes(_entries(rows), questions):
+    for qid, answers in _boxes(entries, questions):
         found = [n for n, box in answers if _box_area(box) > BOX_FULL]
         if found:
             out.append(
@@ -579,9 +558,9 @@ def box_label_full_picture(rows: List[Any], questions: Dict[str, dict]) -> List[
     return out
 
 
-def box_label_sliver(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def box_label_sliver(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
-    for qid, answers in _boxes(_entries(rows), questions):
+    for qid, answers in _boxes(entries, questions):
         found = []
         for n, box in answers:
             width, height = box["right"] - box["left"], box["bottom"] - box["top"]
@@ -598,9 +577,8 @@ def box_label_sliver(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     return out
 
 
-def box_label_without_picture(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def box_label_without_picture(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
-    entries = _entries(rows)
     for qid, question in questions.items():
         if question["type"] != "box":
             continue
@@ -618,17 +596,16 @@ def box_label_without_picture(rows: List[Any], questions: Dict[str, dict]) -> Li
 # ---------- labels in the wrong form (tuning rows only) ----------
 
 
-def labels_not_canonical(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def labels_not_canonical(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question in questions.items():
         if question["type"] not in ("noul", "score"):
             continue
         found = []
         for entry in entries:
-            value = entry["labels"].get(qid)
-            if entry["test"] or not _valid(question, value)[0]:
+            if entry["test"] or qid not in entry["valid"]:
                 continue
+            value = entry["labels"][qid]
             canonical = (
                 isinstance(value, bool)
                 if question["type"] == "noul"
@@ -648,8 +625,7 @@ def labels_not_canonical(rows: List[Any], questions: Dict[str, dict]) -> List[di
     return out
 
 
-def fixable_choice_labels(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def fixable_choice_labels(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question in questions.items():
         if question["type"] != "choice":
@@ -659,7 +635,7 @@ def fixable_choice_labels(rows: List[Any], questions: Dict[str, dict]) -> List[d
             folded.setdefault(option.strip().casefold(), []).append(option)
         found = [
             n
-            for n, value in _invalid_tuning(entries, qid, question)
+            for n, value in _invalid_tuning(entries, qid)
             if isinstance(value, str) and len(folded.get(value.strip().casefold(), [])) == 1
         ]
         if found:
@@ -673,8 +649,7 @@ def fixable_choice_labels(rows: List[Any], questions: Dict[str, dict]) -> List[d
     return out
 
 
-def label_matches_description(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
-    entries = _entries(rows)
+def label_matches_description(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
     for qid, question in questions.items():
         if question["type"] == "choice":
@@ -686,7 +661,7 @@ def label_matches_description(rows: List[Any], questions: Dict[str, dict]) -> Li
         described = {text.strip().casefold() for text in texts if text.strip()}
         found = [
             n
-            for n, value in _invalid_tuning(entries, qid, question)
+            for n, value in _invalid_tuning(entries, qid)
             if isinstance(value, str) and value.strip().casefold() in described
         ]
         if found:
@@ -701,9 +676,8 @@ def label_matches_description(rows: List[Any], questions: Dict[str, dict]) -> Li
     return out
 
 
-def blank_text_labels(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
+def blank_text_labels(entries: List[dict], questions: Dict[str, dict]) -> List[dict]:
     out = []
-    entries = _entries(rows)
     for qid in questions:
         found = [
             entry["n"]
@@ -770,7 +744,7 @@ def findings(rows: List[Any], questions: Dict[str, dict]) -> List[dict]:
     """Report label coverage with positions and counts only."""
     out = []
     checks = {code: entry[0] for code, entry in CHECKS.items()}
-    for code, results in advisory.run_checks(checks, rows, questions):
+    for code, results in advisory.run_checks(checks, _entries(rows, questions), questions):
         title = CHECKS[code][1]
         if results is None:
             out.append(

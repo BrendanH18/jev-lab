@@ -2,11 +2,36 @@
 
 ## Unreleased
 
+- Every page has a new, plainer design: neutral light and dark themes, one main button per view, no text under 12px and
+  one set of sizes and spacing, described in `docs/design.md`.
+- In the Workbench, the main task comes first. Bulk has its questions, estimate and **Run** beside the rows, with
+  **Datasets** below. Build keeps **Run** in reach on a phone. Tests starts with the list, or with a way to Build when
+  there are none. Compare starts with **Run** and its estimate. Less used controls moved under **More**, **More dataset
+  actions**, **More check actions** and similar headings, and stay open while you work.
+- Claims shows the chosen photo in the middle of the page, where the result marks the damage, so **Check claim** is on
+  screen without scrolling.
+- Find shows long questions in full. Shield, Find, Autopilot and Dispatch give keyboard focus back after a run, and
+  holding Enter in Dispatch no longer runs the next action. Counter's chart marks each line with its own shape.
+- The home and demo pages load about half as much JavaScript, and the Workbench about a fifth less. Settings, the
+  command palette, the request inspector and photo tools load the first time you open them.
+- The local server is stricter. Every `/api/` request needs the session token, reads included: another local page could
+  make the server list models with your key. The Content Security Policy blocks inline styles and HTML built from text.
+  Connections have time limits and a maximum number, and unexpected errors show their details only in the terminal.
+- **Forget key** stops using the key even when `.env` is a link to a file the app will not edit. A new key is checked
+  before any other call uses it: a bad key entered during a Bulk run used to stop that run. `JEV_LAB_BUDGET_USD=nan` no
+  longer turns the budget off.
+- Comparing model versions works for a check with a 100% accuracy target. It failed after making the paid calls.
+- Loading a dataset copy right after moving a Policy or Calibrate slider no longer logs an error in the console.
 - A checkout is about 30% smaller. Screenshots are lossless WebP files with the same pixels, an unused 1 MB icon is gone,
   and repeated controls and test set-up share one copy. No feature, page or command changed.
 - Pages open and respond much faster. Every response on a reused connection waited about 40 ms for an acknowledgement;
   it is now sent at once. Pages arrive with their top bar and connection status, so nothing jumps while scripts load,
   and browsers keep scripts and styles until a file changes. Status requests no longer start git processes each time.
+- Workbench calculations on large datasets are much faster, with the same results. With 200 rows and ten gated
+  questions, Tune takes about 10 ms instead of 130 to 490, Prune 45 to 80 ms instead of 0.9 to 3 seconds, and the
+  unseen-rows check 25 to 90 ms instead of 0.7 to 4 seconds. Dataset health, label drafts and Bulk preflight are 9 to
+  75 times faster with 20 questions. Cheapest thresholds now add prices exactly: very large prices with many decimals
+  could end on a higher threshold than needed, or miss a cheaper gate, because of rounding.
 - The top bar has a **Demos** menu that describes each demo, with Workbench beside it, and stays on one line on a phone.
   The spend figure's tooltip has the live call count. Workbench's Basic and Advanced switch moved beside the title.
 - The interface is plainer: no background grid, blur, panel shadows or smooth scrolling, shorter page introductions,

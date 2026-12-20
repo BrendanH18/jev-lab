@@ -38,6 +38,11 @@ def labeled(values, qid="team", start=1):
     return [R(start + i, {qid: value}) for i, value in enumerate(values)]
 
 
+def on_rows(check):
+    """A check called on rows, as findings() calls it on their entries."""
+    return lambda rows, questions: check(health_labels._entries(rows, questions), questions)
+
+
 def box(left, top, right, bottom):
     return {"left": left, "top": top, "right": right, "bottom": bottom}
 
@@ -354,7 +359,9 @@ CASES = {
 
 class HealthLabelsTests(unittest.TestCase):
     def test_check_cases(self):
-        assert_health_cases(self, {code: check for code, (check, _title) in health_labels.CHECKS.items()}, CASES)
+        assert_health_cases(
+            self, {code: on_rows(check) for code, (check, _title) in health_labels.CHECKS.items()}, CASES
+        )
 
     def test_health_report_carries_findings_without_label_values(self):
         rows = labeled(["billing"] * 9 + ["shipping"]) + [
@@ -373,7 +380,7 @@ class HealthLabelsTests(unittest.TestCase):
     def test_target_thresholds_at_35_and_73_labels(self):
         """Wilson's lower bound with every row right is n / (n + 1.96^2): 90% needs 1.96^2 * 9 = 34.57 -> 35 rows and
         95% needs 1.96^2 * 19 = 72.99 -> 73 rows."""
-        check = health_labels.target_not_verifiable
+        check = on_rows(health_labels.target_not_verifiable)
         found = check(labeled([True] * 34, "urgent"), {"urgent": NOUL})
         self.assertEqual(len(found), 1)
         self.assertTrue(found[0]["message"].endswith("cannot show 90% (35 rows) or 95% (73 rows) at 95% confidence."))
@@ -381,18 +388,24 @@ class HealthLabelsTests(unittest.TestCase):
         self.assertTrue(found[0]["message"].endswith("cannot show 95% (73 rows) at 95% confidence."))
         self.assertEqual(check(labeled([True] * 9, "urgent"), {"urgent": NOUL}), [])  # too_few_cv_labels' range
 
+    def test_a_level_number_too_large_for_a_float_is_an_invalid_label(self):
+        rows, questions = labeled([1, 10**400], "mood"), {"mood": MOOD}
+        health.analyze(rows, questions)
+        self.assertNotIn("health-labels/check-failed", [f["code"] for f in health_labels.findings(rows, questions)])
+        self.assertEqual([e["valid"] for e in health_labels._entries(rows, questions)], [{"mood": 1}, {}])
+
     def test_findings_never_name_a_label_value(self):
         rows = labeled(["billing"] * 9 + ["shipping"]) + [
             R(11, {"team": "product"}, test=True),
             R(12, {"team": "Shipping"}),
         ]
         for check, _title in health_labels.CHECKS.values():
-            for item in check(rows, {"team": TEAM}):
+            for item in on_rows(check)(rows, {"team": TEAM}):
                 for value in ("billing", "shipping", "product", "Shipping"):
                     self.assertNotIn(value, item["message"])
 
     def test_failed_check_is_reported_and_other_findings_remain_available(self):
-        def broken_check(rows, questions):
+        def broken_check(entries, questions):
             yield {"rows": [1], "message": "Incomplete finding."}
             raise ValueError("billing")
 

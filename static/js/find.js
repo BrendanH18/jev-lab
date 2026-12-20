@@ -1,27 +1,17 @@
-import {
-  $,
-  $$,
-  api,
-  callStats,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  pct,
-  statusBadge,
-  toast,
-} from "./common.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, $$, focusLost, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { callStats, icon, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 import { documentLines } from "./find-lines.js";
-import { installPalette } from "./palette.js";
 
 const S = { text: "", queries: [], editing: false, result: null, focus: 0, revision: 0 };
 const MAX_Q = 8;
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   mount("#q-add", icon("plus"), "Add question");
   mount("#search", icon("search"), "Search");
   const sample = await api("/api/find/sample");
@@ -44,6 +34,7 @@ async function boot() {
     }
   });
   $("#search").addEventListener("click", search);
+  window.addEventListener("resize", () => $$("#queries textarea").forEach(fitText));
   window.addEventListener("jev:key", () => {
     keyRevision++;
     if (unauthorizedRevision === S.revision) search();
@@ -126,21 +117,31 @@ function updateQuestionCount() {
   $("#q-note").textContent = `${count} × 2 questions in one call`;
 }
 
+// A question's box is as tall as its text.
+function fitText(box) {
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+}
+
 function renderQueries(focusIndex) {
   const rows = S.queries.map((q, i) => {
-    const input = h("input", {
+    const input = h("textarea", {
       class: "input",
+      rows: 1,
       value: q,
       "aria-label": `Question ${i + 1}`,
       placeholder: "Ask the document something…",
     });
     input.addEventListener("input", () => {
+      fitText(input);
       S.queries[i] = input.value;
       invalidateResults();
       updateQuestionCount();
     });
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) search();
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      search();
     });
     return h(
       "div",
@@ -162,11 +163,12 @@ function renderQueries(focusIndex) {
     );
   });
   mount("#queries", rows);
+  $$("#queries textarea").forEach(fitText);
   updateQuestionCount();
   const add = $("#q-add");
   add.disabled = S.queries.length >= MAX_Q;
   add.title = add.disabled ? `At most ${MAX_Q} questions per search` : "";
-  if (focusIndex !== undefined) ($$("#queries input")[focusIndex] || add).focus();
+  if (focusIndex !== undefined) ($$("#queries textarea")[focusIndex] || add).focus();
 }
 
 let activeRevision = null;
@@ -187,6 +189,7 @@ async function search() {
   activeRevision = revision;
   unauthorizedRevision = null;
   const submittedKey = keyRevision;
+  const focused = document.activeElement === btn; // disabling it drops its focus
   btn.disabled = true;
   mount(btn, h("span", { class: "spin" }), " Searching…");
   try {
@@ -208,6 +211,7 @@ async function search() {
     activeRevision = null;
     btn.disabled = false;
     mount(btn, icon("search"), "Search");
+    if (focused && focusLost()) btn.focus();
     const repeat = queuedRevision === S.revision;
     queuedRevision = null;
     if (repeat) search();
@@ -234,7 +238,7 @@ function renderResults() {
     r.results.map((res, qi) => resultCard(res, qi)),
     h(
       "div",
-      { class: "panel-body faint", style: { fontSize: "12px" } },
+      { class: "panel-body faint text-xs" },
       `The Choice probabilities always sum to 1, so some line ranks first even when nothing answers. The separate “exists” Noul is what tells you whether to trust the top hit: ≥ ${pct(r.thresholds.found)} answered, < ${pct(r.thresholds.absent)} absent, between = partial. Tune those on your own documents.`,
     ),
   );
@@ -249,19 +253,19 @@ function resultCard(res, qi) {
     },
     h(
       "div",
-      { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h("button", { class: "q", "aria-pressed": String(qi === S.focus) }, `“${res.query}”`),
-      h("div", { style: { flex: 1 } }),
+      h("div", { class: "spacer" }),
       statusBadge(res.verdict),
       h(
         "span",
-        { class: "mono faint", style: { fontSize: "12px" }, title: "Noul: does any line answer this?" },
+        { class: "mono faint text-xs", title: "Noul: does any line answer this?" },
         `exists ${pct(res.exists)}`,
       ),
     ),
     h(
       "div",
-      { class: "grid", style: { gap: "2px" } },
+      { class: "stack gap-1" },
       res.hits
         .filter((hit, i) => i === 0 || hit.prob >= 0.01)
         .map((hit, i) =>
@@ -281,12 +285,7 @@ function resultCard(res, qi) {
               h("span", { class: "p" }, pct(hit.prob)),
               h("span", { class: "mini" }, h("i", { style: { width: pct(hit.prob, 1) } })),
             ),
-            h(
-              "span",
-              { class: "txt" },
-              h("span", { class: "faint mono", style: { fontSize: "11px", marginRight: "6px" } }, hit.id),
-              hit.text,
-            ),
+            h("span", {}, h("span", { class: "faint mono text-xs" }, hit.id), " ", hit.text),
           ),
         ),
     ),

@@ -1,6 +1,8 @@
 // Describe consistency rules on the current Policy report using only scored tuning rows.
-import { h, pct, stat } from "./common.js";
-import { downloadText } from "./palette.js";
+import { h } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct } from "./format.js";
+import { stat } from "./icons.js";
 import { policyRuleEffects, policyRuleEffectsCsv } from "./policy-rule-report.js";
 
 const formatRuleCost = (value) => `$${value !== 0 && Math.abs(value) < 0.01 ? value.toPrecision(2) : value.toFixed(2)}`;
@@ -13,7 +15,7 @@ export function renderPolicyRuleEffects(report, tuningIndexes, rulesText, cost) 
     denominator ? `${pct(numerator / denominator, 1)} · ${numerator} of ${denominator}` : "—";
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "div",
       { class: "stat-row" },

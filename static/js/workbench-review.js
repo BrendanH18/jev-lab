@@ -1,6 +1,11 @@
 // Review queue (jev/decisions.py): label the rows an exported gate sent to review and its audit sample.
-import { api, h, handleError, icon, mount, pct, stat, toast } from "./common.js";
-import { downloadText, registerCommands } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { registerCommands } from "./chrome.js";
+import { h, more, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { toast } from "./toast.js";
 import { reviewCopyReport, reviewCopyTargets } from "./review-copy-report.js";
 import { labelShortcut } from "./prelabel.js";
 import { W } from "./workbench-state.js";
@@ -142,7 +147,7 @@ export function queueForm(x, q) {
     q.sessionPreview = null;
     mount(session, queueSession(x.id, q)); // Refresh controls without replacing the focused textarea.
   });
-  const file = h("input", { type: "file", accept: ".jsonl,.json,.txt,.log", style: { display: "none" } });
+  const file = h("input", { type: "file", accept: ".jsonl,.json,.txt,.log", hidden: true });
   file.addEventListener("change", async () => {
     const f = file.files[0];
     if (!f) return;
@@ -150,14 +155,13 @@ export function queueForm(x, q) {
     await readQueue(x.id, f);
   });
   const audit = h("input", {
-    class: "input sm",
+    class: "input sm num-input",
     type: "number",
     min: "0",
     max: "200",
     step: "1",
     value: q.audit,
     disabled: q.busy,
-    style: { width: "70px" },
     "aria-label": "Automated rows to audit",
   });
   audit.addEventListener("input", () => {
@@ -165,18 +169,18 @@ export function queueForm(x, q) {
   });
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "p",
-      { class: "muted", style: { fontSize: "12.5px", margin: 0 } },
+      { class: "muted text-sm" },
       "Paste what the exported gate printed (",
       h("code", {}, "python gate.py < rows.jsonl > decisions.jsonl"),
-      "), one decision per line. The queue lists every row it sent to review, and a random sample of rows it automated to audit. Label them and add them to this dataset, so the next check run, Policy, and Calibrate learn from your traffic. Reading the file makes no model call.",
+      "), one decision per line. The queue lists the rows it sent to review and a random sample it automated. Reading makes no model call.",
     ),
     area,
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         { class: "btn sm", disabled: q.busy, onclick: () => readQueue(x.id) },
@@ -184,13 +188,7 @@ export function queueForm(x, q) {
       ),
       h("button", { class: "btn sm ghost", disabled: q.busy, onclick: () => file.click() }, "Choose file"),
       file,
-      h(
-        "label",
-        { class: "faint", style: { fontSize: "12px", display: "flex", gap: "6px", alignItems: "center" } },
-        "Audit",
-        audit,
-        "automated rows",
-      ),
+      h("label", { class: "faint cluster text-xs" }, "Audit", audit, "automated rows"),
     ),
     session,
   );
@@ -276,7 +274,7 @@ export function queueView(x, q) {
   const filter = (name, label, options) =>
     h(
       "label",
-      { class: "faint", style: { display: "flex", gap: "6px", alignItems: "center" } },
+      { class: "field" },
       label,
       h(
         "select",
@@ -331,8 +329,8 @@ export function queueView(x, q) {
       },
       h(
         "div",
-        { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
-        h("span", { class: "faint mono", style: { fontSize: "11.5px" } }, `line ${item.line}`),
+        { class: "cluster" },
+        h("span", { class: "faint mono text-xs" }, `line ${item.line}`),
         why,
         h(
           "span",
@@ -363,7 +361,7 @@ export function queueView(x, q) {
             reveal && item.candidates?.[qid]?.length
               ? h(
                   "span",
-                  { class: "faint", style: { fontSize: "11.5px" } },
+                  { class: "faint text-xs" },
                   `Suggested shortlist: ${item.candidates[qid].map((v) => labelText(v, question.type)).join(", ")}. All options remain available.`,
                 )
               : null,
@@ -380,11 +378,7 @@ export function queueView(x, q) {
               q.busy,
             ),
             reveal
-              ? h(
-                  "span",
-                  { class: `faint${differs ? " differs" : ""}`, style: { fontSize: "11.5px" } },
-                  `gate: ${shownAnswer(answer)}`,
-                )
+              ? h("span", { class: `faint text-xs${differs ? " differs" : ""}` }, `gate: ${shownAnswer(answer)}`)
               : null,
             W.guides?.hint(x.id, qid, question, { row: item.row, blind: item.kind === "audit" }),
           );
@@ -395,8 +389,7 @@ export function queueView(x, q) {
   return h(
     "div",
     {
-      class: "check-report grid",
-      style: { gap: "8px" },
+      class: "check-report stack",
       onkeydown: (event) => {
         const direction = labelShortcut(event);
         if (direction === null || q.busy) return;
@@ -404,7 +397,7 @@ export function queueView(x, q) {
         nextQueueRow(x.id, direction);
       },
     },
-    h("div", { class: "faint", style: { fontSize: "12px" } }, summary),
+    h("div", { class: "faint text-xs" }, summary),
     c.unverified
       ? h(
           "p",
@@ -416,14 +409,10 @@ export function queueView(x, q) {
       ? h(
           "details",
           {},
-          h(
-            "summary",
-            { class: "muted", style: { fontSize: "12.5px" } },
-            `${plural(rep.problems_total, "line")} not read`,
-          ),
+          h("summary", { class: "muted text-sm" }, `${plural(rep.problems_total, "line")} not read`),
           h(
             "ul",
-            { class: "faint", style: { fontSize: "12px", margin: "4px 0 0", paddingLeft: "18px" } },
+            { class: "faint text-xs" },
             rep.problems.map((p) => h("li", {}, p.message)),
             rep.problems_total > rep.problems.length
               ? h("li", {}, `…and ${rep.problems_total - rep.problems.length} more`)
@@ -435,7 +424,7 @@ export function queueView(x, q) {
     rep.items.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h(
             "div",
             { class: "faint", role: "status", id: `queue-status-${x.id}` },
@@ -458,7 +447,7 @@ export function queueView(x, q) {
           rep.slice_fields?.length ? queueSliceControls(q) : null,
           h(
             "div",
-            { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+            { class: "queue-filters" },
             filter("kindFilter", "Queue rows", [
               ["all", "Review and audit"],
               ["review", "Review only"],
@@ -483,13 +472,13 @@ export function queueView(x, q) {
           ),
           h(
             "p",
-            { class: "faint", style: { margin: 0, fontSize: "12px" } },
-            "Filters change only the rows shown. CSV handoff and Add use the whole queue. Next follows the selected row kind and slice. Ctrl/⌘+Enter moves to the next incomplete row; Ctrl/⌘+Shift+Enter moves to the previous one. Progress counts current labels, including suggested labels on review rows.",
+            { class: "faint text-xs" },
+            "Filters change only the rows shown; Add uses the whole queue. Ctrl/⌘+Enter goes to the next incomplete row, with Shift to the previous one. Progress includes suggested labels on review rows.",
           ),
           reviewCopiesDisclosure(x.id, q, visible),
           h(
             "div",
-            { class: "grid", id: `queue-rows-${x.id}`, style: { gap: "6px" } },
+            { id: `queue-rows-${x.id}` },
             visible.length
               ? h("div", { class: "queue-list" }, visible.map(card))
               : h(
@@ -507,16 +496,16 @@ export function queueView(x, q) {
     rep.items.length
       ? h(
           "div",
-          { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+          { class: "cluster" },
           h(
             "button",
-            { class: "btn sm primary", disabled: q.busy || !adding, onclick: () => addQueued(x.id) },
+            { class: "btn sm", disabled: q.busy || !adding, onclick: () => addQueued(x.id) },
             icon("save"),
             `Add ${adding < ready.length ? `${adding} of ${ready.length}` : adding} labeled row${ready.length === 1 ? "" : "s"} to “${x.name || x.id}”`,
           ),
           h(
             "span",
-            { class: "faint", style: { fontSize: "12px" } },
+            { class: "faint text-xs" },
             `A row is ready once every gated question (${Object.keys(gates).join(", ")}) has a label. Room for ${rep.room} more rows; ready rows past that stay here. Rows and labels are saved, never answers.`,
           ),
         )
@@ -530,11 +519,11 @@ function queueSliceControls(q) {
   const shown = (value) => (value.length <= 80 ? value : `${value.slice(0, 79)}…`);
   return h(
     "div",
-    { class: "row", style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+    { class: "queue-filters" },
     h(
       "label",
-      {},
-      "Input slice ",
+      { class: "field" },
+      "Input slice",
       h(
         "select",
         {
@@ -555,8 +544,8 @@ function queueSliceControls(q) {
     selected
       ? h(
           "label",
-          {},
-          "Value ",
+          { class: "field" },
+          "Value",
           h(
             "select",
             {
@@ -586,13 +575,13 @@ function queueSession(id, q) {
     await previewQueueSession(id, f);
   });
   const preview = q.sessionPreview;
-  return h(
-    "div",
-    { class: "panel grid", style: { gap: "6px" } },
+  return more(
+    `session:${id}`,
+    "Save or restore this review",
     file,
     h(
       "div",
-      {},
+      { class: "cluster" },
       h(
         "button",
         {
@@ -610,20 +599,20 @@ function queueSession(id, q) {
     ),
     h(
       "p",
-      { class: "faint", style: { margin: 0 } },
-      "Session files keep your human label edits and the original review/audit membership, without model answers or shortlists. Keep the original decisions file and dataset unchanged to restore. Pictures travel separately. Download does not append labels; Add remains explicit.",
+      { class: "faint text-xs mt-2" },
+      "Keeps your labels and the audit sample, never model answers. Restoring needs the same decisions file and an unchanged dataset. Pictures travel separately.",
     ),
     q.report && !q.report.session_context
       ? h(
           "p",
-          { class: "faint" },
+          { class: "text-warning text-sm mt-2" },
           "Rows were appended since this queue was read. Remaining labels stay here, but cannot be downloaded as a session. Reading decisions again enables session downloads and discards these remaining labels.",
         )
       : null,
     preview
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack mt-2" },
           h(
             "p",
             {},
@@ -631,10 +620,10 @@ function queueSession(id, q) {
           ),
           h(
             "div",
-            {},
+            { class: "cluster" },
             h(
               "button",
-              { class: "btn sm primary", disabled: q.busy, onclick: () => acceptQueueSession(id) },
+              { class: "btn sm", disabled: q.busy, onclick: () => acceptQueueSession(id) },
               "Accept restored Review session",
             ),
             h(
@@ -760,26 +749,26 @@ function queueCsv(id, q) {
       ),
     ),
   );
-  return h(
-    "div",
-    { class: "panel grid", style: { gap: "6px" } },
+  return more(
+    `review-csv:${id}`,
+    "Label in a spreadsheet",
     h(
       "div",
-      { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+      { class: "cluster" },
       file,
       h("button", { class: "btn sm", disabled: q.busy, onclick: () => exportQueueLabels(id) }, "Download labeling CSV"),
       h("button", { class: "btn sm", disabled: q.busy, onclick: () => file.click() }, "Import labeling CSV"),
     ),
     h(
       "p",
-      { class: "faint", style: { margin: 0 } },
-      "Edit only label:<question> columns. Keep row_id and input unchanged. All label cells start blank for independent labeling; model answers and shortlists are excluded. Keep this queue open to import the labels. Pictures remain separate; share their named files with the labeler if needed.",
+      { class: "faint text-xs mt-2" },
+      "Fill in the label:<question> columns only, and keep this queue open to import them. Model answers are left out. Pictures travel separately.",
     ),
-    h("details", {}, h("summary", {}, "Label definitions for the spreadsheet"), agreeQuestions(q.report.questions)),
+    more(`review-csv-labels:${id}`, "Label definitions for the spreadsheet", agreeQuestions(q.report.questions)),
     preview
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack mt-2" },
           h(
             "span",
             {},
@@ -788,10 +777,10 @@ function queueCsv(id, q) {
           h("div", { class: "scroll" }, table),
           h(
             "div",
-            {},
+            { class: "cluster" },
             h(
               "button",
-              { class: "btn sm primary", disabled: q.busy, onclick: () => applyQueueLabels(id) },
+              { class: "btn sm", disabled: q.busy, onclick: () => applyQueueLabels(id) },
               "Apply imported labels",
             ),
             h(
@@ -919,7 +908,7 @@ export function auditReport(a) {
     a.ok === null ? null : h("span", { class: `badge ${a.ok ? "good" : "critical"}` }, a.ok ? "meets" : "misses");
   return h(
     "div",
-    { class: "check-report grid", style: { gap: "8px" } },
+    { class: "check-report stack" },
     h(
       "div",
       { class: "stat-row" },
@@ -945,14 +934,14 @@ export function auditReport(a) {
                 h(
                   "tr",
                   {},
-                  h("td", { class: "row", style: { maxWidth: "300px" } }, rowText(w.row)),
+                  h("td", { class: "row" }, rowText(w.row)),
                   h(
                     "td",
                     {},
                     Object.entries(w.wrong).map(([qid, v]) =>
                       h(
                         "div",
-                        { style: { fontSize: "12px" } },
+                        { class: "text-xs" },
                         h("span", { class: "mono" }, qid),
                         `: gate ${shownAnswer(v.answer)}, label ${shownAnswer(v.label)}`,
                       ),
@@ -966,8 +955,8 @@ export function auditReport(a) {
       : null,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      `A row is right when every gated answer matches its label, as Policy scores it. This report describes completed audits submitted in this batch. The queue samples automated rows randomly; label the whole sample before drawing conclusions about traffic. ${a.rows < 100 ? `${a.rows} row${a.rows === 1 ? " gives" : "s give"} a wide interval, so audit more before you rely on it.` : "Read the interval, not only the share."}`,
+      { class: "faint text-xs" },
+      `A row is right when every gated answer matches its label. Label the whole random sample before drawing conclusions about traffic. ${a.rows < 100 ? `${a.rows} row${a.rows === 1 ? " gives" : "s give"} a wide interval, so audit more before you rely on it.` : "Read the interval, not only the share."}`,
     ),
   );
 }
@@ -977,7 +966,7 @@ function auditSlices(a) {
   if (!options.length)
     return h(
       "p",
-      { class: "faint" },
+      { class: "faint text-xs" },
       "No input field has 2–20 distinct values among completed audits in this batch. More varied audited rows are needed for slices.",
     );
   const selected = options.find((s) => s.field === a.slice_field) || options[0];
@@ -992,8 +981,8 @@ function auditSlices(a) {
   });
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
-    h("label", {}, "Audit by slice ", field),
+    { class: "stack" },
+    h("label", { class: "cluster text-sm" }, "Audit by slice", field),
     h(
       "div",
       { class: "scroll" },
@@ -1027,8 +1016,8 @@ function auditSlices(a) {
     ),
     h(
       "p",
-      { class: "faint", style: { margin: 0 } },
-      "Small slices have wide intervals; a high accuracy alone is not enough evidence. Missing or blank values appear as (none). These are descriptive accuracy results, not slice-target checks or automation coverage. No additional model calls are made, and results are not saved.",
+      { class: "faint text-xs" },
+      "Small slices have wide intervals; a high accuracy alone is not enough evidence. Missing or blank values appear as (none). These results are not saved.",
     ),
   );
 }
@@ -1054,6 +1043,7 @@ function reviewCopiesDisclosure(id, queue, visible) {
   const disclosure = h(
     "details",
     {
+      class: "more",
       id: `review-copies-${id}`,
       open: openReviewCopies.has(queue),
       ontoggle: async (event) => {

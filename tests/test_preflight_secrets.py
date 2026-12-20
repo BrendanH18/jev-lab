@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from advisory_cases import assert_pair_cases  # noqa: E402
-from jev import preflight, preflight_secrets  # noqa: E402
+from jev import lint, preflight, preflight_secrets  # noqa: E402
 
 URGENT = {
     "urgent": {
@@ -87,7 +87,22 @@ CASES = {
 
 class PreflightSecretsTests(unittest.TestCase):
     def test_check_cases(self):
-        assert_pair_cases(self, preflight_secrets.CHECKS, CASES)
+        def on_row(check):
+            return lambda state, questions, refs: check(
+                preflight_secrets.Row(state, questions, {q: lint._paths(spec) for q, spec in questions.items()}, refs)
+            )
+
+        assert_pair_cases(self, {code: on_row(check) for code, check in preflight_secrets.CHECKS.items()}, CASES)
+
+    def test_every_question_pointing_at_the_same_text_gets_its_note(self):
+        questions = {
+            "late": {"type": "noul", "instructions": "Is `text` about a late order?"},
+            "angry": {"type": "noul", "instructions": "Is `note` or `text` angry?"},
+            "vip": {"type": "noul", "instructions": "Does `note` name a wholesale buyer?"},
+        }
+        notes = preflight.check([{"text": "My c\u043effee is late", "note": "Regular"}], questions)["advisory"]
+        self.assertEqual([item["question"] for item in notes], ["late", "angry"])
+        self.assertEqual({item["code"] for item in notes}, {"preflight-secrets/mixed_script_words"})
 
     def test_notes_reach_the_preflight_report_without_values(self):
         report = preflight.check([{"text": "Card 4111 1111 1111 1111", "password": "hunter22"}], URGENT)
@@ -102,7 +117,7 @@ class PreflightSecretsTests(unittest.TestCase):
         self.assertEqual({item["row"] for item in notes}, {1})
 
     def test_failed_check_is_reported_for_each_row(self):
-        def broken_check(state, questions, refs):
+        def broken_check(row):
             yield "urgent", "Incomplete finding."
             raise ValueError("billing")
 

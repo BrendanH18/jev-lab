@@ -1,4 +1,6 @@
-import { $, api, debounce, h, handleError, mount, pct } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { pct } from "./format.js";
 import { W } from "./workbench-state.js";
 import { withCI } from "./workbench-evaluation-ui.js";
 import { refreshSets } from "./workbench-calibrate.js";
@@ -9,6 +11,7 @@ import { refreshSets } from "./workbench-calibrate.js";
 const sliceSeq = { cal: 0, pol: 0 };
 function sliceRows(kind) {
   const b = W.bulk;
+  if (!b.result) return null; // the rows were replaced while this waited
   const rowsBy = new Map(b.result.results.map((r) => [r.index, r.row]));
   if (kind === "cal") {
     const rep = b.cal.report;
@@ -46,7 +49,7 @@ export const sliceSoon = { cal: debounce(() => reslice("cal"), 150), pol: deboun
 export function sliceFieldSelect(rep) {
   const sel = h(
     "select",
-    { class: "input", "aria-label": "Field to slice by", style: { width: "auto" } },
+    { class: "input", "aria-label": "Field to slice by" },
     rep.fields.map((f) =>
       h("option", { value: f.name, selected: f.name === rep.field }, `${f.name} (${f.values} values)`),
     ),
@@ -66,7 +69,7 @@ export function sliceBody(kind) {
   if (!rep) return null;
   const title = h(
     "h3",
-    { class: "cal-h" },
+    { class: "cal-h flush" },
     kind === "cal" ? "By slice, at this threshold" : "By slice, at these gates",
   );
   if (!rep.field) {
@@ -74,7 +77,7 @@ export function sliceBody(kind) {
       title,
       h(
         "p",
-        { class: "faint", style: { fontSize: "12.5px" } },
+        { class: "faint text-sm" },
         "No field of these rows has 2 to 20 values to compare. Give JSON rows a field such as ",
         h("code", {}, '"channel"'),
         " or ",
@@ -104,7 +107,7 @@ export function sliceBody(kind) {
   };
   const marked = rep.slices.filter((s) => s.below || s.below_all).length;
   return [
-    h("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } }, title, sel),
+    h("div", { class: "cluster cal-controls" }, title, sel),
     h(
       "div",
       { class: "scroll" },
@@ -158,7 +161,7 @@ export function sliceBody(kind) {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px" } },
+      { class: "faint text-xs" },
       marked
         ? "A marked slice is right less often than every other slice together, by more than chance explains (one-sided Fisher exact test, p < 0.05). Even a slice that is no worse is marked about one time in twenty, so with several slices, label more rows of a marked one before acting on it."
         : "No slice is worse than the rest by more than chance explains (one-sided Fisher exact test, p < 0.05). Small slices rarely show a difference, so this does not show every slice is as accurate.",

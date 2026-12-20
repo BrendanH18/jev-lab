@@ -1,5 +1,6 @@
 """Policy gates several questions at once over answers Bulk already returned; these tests pin its arithmetic."""
 
+import itertools
 import random
 import sys
 import unittest
@@ -209,6 +210,44 @@ class TuneTests(unittest.TestCase):
                                 best = len(auto)
                     with self.subTest(trial=trial, bound=bound, target=target):
                         self.assertEqual(tuned[target], best)
+
+    def test_three_questions_reach_the_target_and_no_pair_of_thresholds_does_better(self):
+        # With three questions the result is a local best: scored here row by row, changing any one or two of its
+        # thresholds never automates more rows at the target, and None means that no thresholds reach it.
+        def counts(levels, right, steps):
+            auto = [hit for lv, hit in zip(levels, right) if all(v >= s for v, s in zip(lv, steps))]
+            return sum(auto), len(auto)
+
+        for seed in range(16):
+            rng = random.Random(seed)
+            levels = [[rng.choice((0, 40, 70, 90, 97, STEPS)) for _ in range(3)] for _ in range(30)]
+            right = [rng.random() < 0.6 + 0.4 * min(lv) / STEPS for lv in levels]
+            steps = [sorted({0} | {lv[q] + 1 for lv in levels if lv[q] < STEPS}) for q in range(3)]
+            for bound in policy.calibrate.BOUNDS:
+                for target, found in zip(TARGETS, policy.search(levels, right, bound)):
+
+                    def automated(tried):
+                        good, auto = counts(levels, right, tried)
+                        return auto if policy.calibrate.meets(good, auto, target, bound) else 0
+
+                    with self.subTest(seed=seed, bound=bound, target=target):
+                        if found is None:
+                            self.assertEqual(max(map(automated, itertools.product(*steps))), 0)
+                            continue
+                        best = automated(found)
+                        self.assertGreater(best, 0)
+                        for held in range(3):
+                            tries = [steps[q] if q != held else [found[q]] for q in range(3)]
+                            self.assertLessEqual(max(map(automated, itertools.product(*tries))), best)
+
+    def test_the_count_of_right_rows_a_target_needs_agrees_with_meets(self):
+        for bound in policy.calibrate.BOUNDS:
+            for target in (0.0, 0.5, *TARGETS, 1.0):
+                for auto, need in enumerate(policy._reach(120, target, bound)):
+                    for good in range(auto + 1):
+                        self.assertEqual(
+                            policy.calibrate.meets(good, auto, target, bound), good >= need, (bound, target, auto, good)
+                        )
 
     def test_evaluate_reports_an_interval_on_automated_accuracy(self):
         r = policy.evaluate(ROWS, {"dept": 0.5, "refund": 0.5})

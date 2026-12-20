@@ -6,10 +6,16 @@ the sender-domain checks, the hard rules, the weighted risk, and the verdict.
 
 from __future__ import annotations
 
-from typing import Dict, Optional
+import math
+import threading
+import time
+from typing import Any, Dict, List, Optional
 
-from .client import choice, chosen, noul, ranked, score
+from .client import JevClient, JevError, choice, chosen, noul, ranked, score
+from .workbench import map_until_stopped
 from .world import BUSINESS
+
+BATCH_CONCURRENCY = 16
 
 # Weight = how much a certain "yes" on that signal alone contributes to risk (0..1).
 DEFAULT_WEIGHTS = {
@@ -277,4 +283,88 @@ def verdict(
         "weights": w,
         "policy": p,
         "category": chosen(answers["category"])[0],
+    }
+
+
+# --- screening over the model --------------------------------------------------------------
+
+
+class ShieldError(ValueError):
+    """The message, weights or policy cannot be screened as sent."""
+
+
+class IncompleteAnswers(JevError):
+    """Jev answered, and billed the call, without some answers the verdict needs."""
+
+    def __init__(self, missing: List[str], meta: dict):
+        super().__init__("TypeSafe did not return required Shield answers for %s." % ", ".join(missing), status=502)
+        self.meta = meta
+
+
+def _numbers(name: str, value: Any) -> Optional[dict]:
+    """Weights or a policy as sent: absent, or an object of finite numbers. Checked before any call."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ShieldError("%s must be an object" % name)
+    for key, number in value.items():
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+            raise ShieldError("%s.%s must be a number" % (name, key))
+    return value
+
+
+def check(client: JevClient, message: dict, vendors: Dict[str, dict], weights: Any = None, policy: Any = None) -> dict:
+    """Screen one message: one call, then the verdict in code."""
+    if not (message.get("body") or message.get("subject")):
+        raise ShieldError("message.body is required")
+    policy = _numbers("policy", policy)
+    weights = _numbers("weights", weights)
+    qs = questions(vendors)
+    result = client.system_one(state_for(message), qs)
+    answers = result.answers
+    missing = [qid for qid in qs if not isinstance(answers, dict) or answers.get(qid) is None]
+    if missing:
+        raise IncompleteAnswers(missing, result.meta())
+    fact = facts(message, answers, vendors)
+    return {
+        "meta": result.meta(),
+        "trace": result.trace(),
+        "answers": answers,
+        "fact": fact,
+        "verdict": verdict(answers, fact, weights, policy),
+    }
+
+
+def check_batch(
+    client: JevClient, messages: List[dict], vendors: Dict[str, dict], weights: Any = None, policy: Any = None
+) -> dict:
+    """Screen messages in parallel. A failure stays on its own message, except that a rejected key or a spent budget
+    stops further calls from starting."""
+    started = time.perf_counter()
+    stop = threading.Event()
+
+    def one(message: dict) -> dict:
+        try:
+            return dict(check(client, message, vendors, weights, policy), id=message.get("id"))
+        except IncompleteAnswers as err:
+            return {"id": message.get("id"), "error": str(err), "status": err.status, "meta": err.meta}
+        except JevError as err:
+            if err.status in (401, 402):
+                stop.set()
+            return {"id": message.get("id"), "error": str(err), "status": err.status}
+        except ShieldError as err:
+            return {"id": message.get("id"), "error": str(err), "status": 400}
+
+    def skipped(message: dict) -> dict:
+        return {"id": message.get("id"), "skipped": True}
+
+    results = map_until_stopped(one, messages, BATCH_CONCURRENCY, stop, skipped)
+    billed = [r["meta"] for r in results if "meta" in r]
+    return {
+        "results": results,
+        "wall_ms": round((time.perf_counter() - started) * 1000, 1),
+        "completed": sum("verdict" in r for r in results),
+        "stopped": next((r["error"] for r in results if r.get("status") in (401, 402)), None),
+        "total_cost_usd": sum(meta["cost_usd"] for meta in billed),
+        "total_input_tokens": sum(meta["input_tokens"] for meta in billed),
     }

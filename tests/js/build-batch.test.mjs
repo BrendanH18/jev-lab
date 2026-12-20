@@ -8,6 +8,7 @@ import {
   editorQuestionsMarkdown,
 } from "../../static/js/build-editing.js";
 
+import { filterField } from "../../static/js/build-refinements.js";
 import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
@@ -132,6 +133,7 @@ test("toolbar filters wire to presentation state and moving shown rows invalidat
     "moveShownQuestionsToEdge",
     "markBuildEdited",
     "render",
+    "filterField",
     `${body("renderQuestionTools")}; return renderQuestionTools;`,
   )(
     h,
@@ -143,6 +145,7 @@ test("toolbar filters wire to presentation state and moving shown rows invalidat
     moveShownQuestionsToEdge,
     () => edits++,
     () => renders++,
+    filterField,
   );
   const nodes = descendants(tools());
   for (const [label, key, value] of [

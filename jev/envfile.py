@@ -62,17 +62,26 @@ def _git(root: Path, *args: str) -> Optional[subprocess.CompletedProcess]:
         return None
 
 
+def _git_says(root: Path, *args: str) -> Optional[bool]:
+    """A yes/no question for git, which answers with exit code 0 or 1. None when it could not answer."""
+    result = _git(root, *args)
+    return {0: True, 1: False}.get(result.returncode) if result else None
+
+
 def in_git_repo(root: Path) -> bool:
     result = _git(root, "rev-parse", "--is-inside-work-tree")
     return bool(result and result.returncode == 0 and result.stdout.strip() == "true")
 
 
-def gitignore_covers(root: Path, name: str = ".env") -> bool:
-    """True when git (or, without git, the .gitignore file itself) says `name` is ignored."""
-    if in_git_repo(root):
-        result = _git(root, "check-ignore", "-q", name)
-        if result is not None:
-            return result.returncode == 0
+def _ignored(root: Path, name: str) -> Optional[bool]:
+    return _git_says(root, "check-ignore", "-q", name)
+
+
+def _tracked(root: Path, name: str) -> Optional[bool]:
+    return _git_says(root, "ls-files", "--error-unmatch", name)
+
+
+def _listed_in_gitignore(root: Path, name: str) -> bool:
     try:
         lines = [ln.strip() for ln in (root / ".gitignore").read_text().splitlines()]
     except FileNotFoundError:
@@ -81,18 +90,27 @@ def gitignore_covers(root: Path, name: str = ".env") -> bool:
 
 
 def tracked_by_git(root: Path, name: str = ".env") -> bool:
-    if not in_git_repo(root):
-        return False
-    result = _git(root, "ls-files", "--error-unmatch", name)
-    return bool(result and result.returncode == 0)
+    return in_git_repo(root) and bool(_tracked(root, name))
 
 
 def preflight(root: Path, name: str = ".env") -> List[str]:
     """Reasons the key must NOT be written. Empty list means it is safe to proceed."""
     problems = []
-    if tracked_by_git(root, name):
+    if in_git_repo(root):
+        tracked, ignored = _tracked(root, name), _ignored(root, name)
+        unanswered = tracked is None or ignored is None
+    else:
+        # Outside a checkout, or without git installed, the .gitignore file itself is all there is to read. Inside one,
+        # a git that fails (a timeout, or a folder it does not trust) must not pass for "not tracked".
+        tracked, ignored = False, _listed_in_gitignore(root, name)
+        unanswered = bool(shutil.which("git")) and any((p / ".git").exists() for p in (root, *root.parents))
+    if unanswered:
+        problems.append(
+            "Git could not say whether %s is ignored. Run `git status` in the project folder to see why." % name
+        )
+    if tracked:
         problems.append("%s is tracked by git. Run `git rm --cached %s` first." % (name, name))
-    if not gitignore_covers(root, name):
+    if ignored is False:
         problems.append("%s is not listed in .gitignore, so it could be committed." % name)
     if not os.access(root, os.W_OK):
         problems.append("The project folder is not writable.")
@@ -143,6 +161,8 @@ def write_key(root: Path, key: str, name: str = ".env") -> Path:
 def forget_key(root: Path, name: str = ".env") -> bool:
     """Remove the key line. Deletes the file if nothing else is in it. Returns True if a key was removed."""
     path = root / name
+    if path.is_symlink() and KEY_NAME in read(path):  # replacing the link would leave the key in the file behind it
+        raise EnvFileError("%s is a link to another file. Remove %s from that file yourself." % (name, KEY_NAME))
     try:
         lines = path.read_text().splitlines()
     except FileNotFoundError:

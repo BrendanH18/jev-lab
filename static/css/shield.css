@@ -1,0 +1,41 @@
+@layer page {
+  .inbox-item {
+    display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; padding: var(--space-2) var(--space-4);
+    border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; font-size: var(--text-sm); text-align: left;
+  }
+  .inbox-item:last-child { border-bottom: 0; border-radius: 0 0 var(--radius) var(--radius); }
+  .inbox-item:hover { background: var(--panel-2); }
+  .inbox-item.active { background: var(--panel-3); }
+  .inbox-item:focus-visible { outline-offset: -2px; }
+  .inbox-item .from { display: flex; align-items: center; gap: var(--space-2); min-height: 22px; font-weight: 600; }
+  .inbox-item .from span:first-child { flex: 1; min-width: 0; }
+  .inbox-item .subj { color: var(--muted); }
+  .inbox-item :is(.subj, .from span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mail-head { overflow-wrap: anywhere; }
+  .mail-head .subject { font-size: var(--text-lg); font-weight: 600; }
+  .mail-body { max-height: 260px; margin-top: var(--space-3); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .compose { display: grid; gap: var(--space-3); }
+  .compose .row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .verdict { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-6); }
+  /* The page's one result number, the only text above the size scale. */
+  .risk-num { font-size: 44px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+  .meter.safe > i { background: var(--good); }
+  .meter.review > i { background: var(--warning); }
+  .meter.quarantine > i { background: var(--critical); }
+  .scale { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .signal-row { display: grid; grid-template-columns: minmax(150px, 34%) 1fr 44px 88px; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+  .signal-row .lbl { color: var(--muted); }
+  .signal-row.hot .lbl { color: var(--text); font-weight: 600; }
+  .signal-row :is(.val, .contrib) { font: var(--text-xs) var(--mono); text-align: right; }
+  .signal-row .contrib { color: var(--faint); }
+  .domain-check { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: var(--space-3) 0 0; font-size: var(--text-sm); }
+  .domain-check dt { color: var(--muted); }
+  .domain-check dd { margin: 0; overflow-wrap: anywhere; }
+  .batch-sender { padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; font-weight: 600; text-align: left; }
+  @media (max-width: 720px) {
+    .compose .row { grid-template-columns: minmax(0, 1fr); }
+    .signal-row { grid-template-columns: minmax(0, 1fr) 1fr 44px; }
+    .signal-row .contrib { display: none; }
+    .verdict { gap: var(--space-4); }
+  }
+}

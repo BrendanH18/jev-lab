@@ -27,7 +27,7 @@ test("choosing a sample supersedes a photo still decoding", async ({ page }) => 
     await page.waitForFunction(() => window.decodeFinished);
     await expect(sample).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Check claim" })).toBeEnabled();
-    await expect(page.locator(".picked")).toContainText("Sample drawing:");
+    await expect(page.locator("#result figcaption")).toContainText("Sample drawing:");
   } finally {
     await app.close();
   }
@@ -190,7 +190,7 @@ test("equivalent claim inputs preserve the saved answers and the free retry", as
     const file = page.locator('input[type="file"]');
     const path = fileURLToPath(new URL("../../static/img/samples/intact-bag.png", import.meta.url));
     await file.setInputFiles(path);
-    await expect(page.locator(".picked")).toContainText("intact-bag.png");
+    await expect(page.locator("#result figcaption")).toContainText("intact-bag.png");
     await run.click();
     await expect(decision).toBeVisible();
     await reset.click();
@@ -225,10 +225,28 @@ test("finishing photo preparation preserves the customer's note selection", asyn
     await note.fill("I found broken beans in the bag.");
     await note.evaluate((el) => el.setSelectionRange(8, 14));
     await page.evaluate(() => window.releaseDecode());
-    await expect(page.locator(".picked")).toContainText("intact-bag.png");
+    await expect(page.locator("#result figcaption")).toContainText("intact-bag.png");
     await expect(note).toBeFocused();
     await expect(note).toHaveJSProperty("selectionStart", 8);
     await expect(note).toHaveJSProperty("selectionEnd", 14);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the answers a person opened stay open when the policy decides again", async ({ page }) => {
+  const app = await startClaimsApp();
+  try {
+    await page.goto(`${app.base}/claims`);
+    await page.getByRole("button", { name: "Check claim" }).click();
+    const answers = page.locator("#result details");
+    await answers.locator("summary").click();
+    await expect(answers).toHaveJSProperty("open", true);
+    const decided = page.waitForResponse("**/api/claims/decide");
+    await page.getByRole("button", { name: "Reset to defaults" }).click();
+    expect((await decided).status()).toBe(200);
+    await expect(page.locator("#result .redecide-note")).toContainText("Re-decided in");
+    await expect(answers).toHaveJSProperty("open", true);
   } finally {
     await app.close();
   }

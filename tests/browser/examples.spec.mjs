@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openMore, startBrowserApp } from "./app.mjs";
 
 let app;
 test.beforeAll(async () => {
@@ -18,6 +18,7 @@ test("Examples preserves the outline and keyboard position through pins, filteri
   await guardrail.getByRole("button", { name: "Pin example: Guardrail for an LLM app" }).press("Space");
   await expect(guardrail.getByRole("button", { name: "Unpin example: Guardrail for an LLM app" })).toBeFocused();
   await expect(outcomes).toBeVisible();
+  await openMore(page.getByText("Filters and tools", { exact: true }));
   const showAll = page.getByRole("button", { name: "Pin shown examples", exact: true });
   await showAll.press("Space");
   await expect(showAll).toBeFocused();

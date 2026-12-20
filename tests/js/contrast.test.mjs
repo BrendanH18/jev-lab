@@ -104,7 +104,10 @@ for (const [theme, vars] of Object.entries(THEMES)) {
 test("text uses the *-text tokens, not the chart and border hues", () => {
   const root = new URL("../../static/", import.meta.url);
   const sources = [
-    ["css/app.css", css],
+    ...readdirSync(new URL("css/", root)).map((name) => [
+      `css/${name}`,
+      readFileSync(new URL(`css/${name}`, root), "utf8"),
+    ]),
     ...readdirSync(root)
       .filter((name) => name.endsWith(".html"))
       .map((name) => [name, readFileSync(new URL(name, root), "utf8")]),
@@ -115,4 +118,27 @@ test("text uses the *-text tokens, not the chart and border hues", () => {
   const hue = /(?<![\w-])color\s*[:=]\s*["'`]?var\(--(series|series-2|serious|good|warning|critical|accent)\)/g;
   const found = sources.flatMap(([name, text]) => [...text.matchAll(hue)].map((m) => `${name}: ${m[0]}`));
   assert.deepEqual(found, []);
+});
+
+test("Counter's chart lines reach 3:1 on the panel in both themes, beside text in the text colors", () => {
+  const read = (path) => readFileSync(new URL(`../../static/${path}`, import.meta.url), "utf8");
+  const sheet = read("css/counter.css");
+  const own = Object.fromEntries(
+    [...sheet.matchAll(/--(chart-\d):\s*light-dark\((#\w{6}),\s*(#\w{6})\)/g)].map(([, name, light, dark]) => [
+      name,
+      { light, dark },
+    ]),
+  );
+  const lines = [...sheet.matchAll(/\.series-\d\s*\{\s*--hue:\s*var\(--([\w-]+)\)/g)].map(([, name]) => name);
+  assert.equal(new Set(lines).size, 5, "five lines, five colors");
+  const misses = [];
+  for (const [theme, vars] of Object.entries(THEMES))
+    for (const name of lines) {
+      const color = own[name]?.[theme] ?? vars[name];
+      assert.ok(color, `${theme} defines --${name}`);
+      const ratio = contrast(parseColor(color).rgb, parseColor(vars.panel).rgb);
+      if (ratio < 3) misses.push(`${theme} --${name}: ${ratio.toFixed(2)}`);
+    }
+  assert.deepEqual(misses, []);
+  assert.doesNotMatch(read("js/counter.js"), /#[0-9a-f]{6}\b|style:/i, "the script sets no colors itself");
 });

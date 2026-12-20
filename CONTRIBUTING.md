@@ -63,7 +63,7 @@ uv run --locked node --test tests/js/*.test.mjs
 ```
 
 The browser tests in `tests/browser/` drive the real pages in headless Chromium with Playwright, an npm dev
-dependency. `tests/browser/serve.py` starts `server.py` on loopback with a temporary data directory and a fake key,
+dependency. `tests/browser/serve.py` starts the app on loopback with a temporary data directory and a fake key,
 and every model call goes to a stub on loopback, so they need no key and make no paid call:
 
 ```sh

@@ -121,6 +121,7 @@ test("review shortlists retain every label and audit shortlists stay hidden unti
     "render",
     "icon",
     "reviewCopiesDisclosure",
+    "more",
     `${funcs}; return queueView;`,
   )(
     W,
@@ -129,6 +130,7 @@ test("review shortlists retain every label and audit shortlists stay hidden unti
     () => {},
     () => "",
     () => null,
+    (_key, label, ...children) => h("details", {}, h("summary", {}, label), ...children),
   );
   const question = { type: "choice", criteria: { billing: "", delivery: "", other: "" } };
   const item = {

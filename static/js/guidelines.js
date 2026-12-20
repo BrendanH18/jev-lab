@@ -1,7 +1,7 @@
 // Labeling guidelines (jev/guidelines.py): a dataset's per-question notes and generic examples for the people who
 // label its rows. Human-only: the page never puts them in a request, and they are not part of a check or a gate.
 //
-// The pure helpers at the top take `h` (common.js's DOM builder) as an argument, so tests/js can run them without a
+// The pure helpers at the top take `h` (dom.js's DOM builder) as an argument, so tests/js can run them without a
 // DOM. createGuidelines() wires them to the API for the Workbench: hint() beside a label control, toggle() and
 // panel() for the editor under a saved dataset.
 
@@ -86,19 +86,18 @@ export function guidelineView(h, qid, guideline, question, opts = {}) {
   const note = typeof guideline.note === "string" ? guideline.note.trim() : "";
   const { examples, hidden } = shownExamples(guideline, question, opts);
   if (!note && !examples.length && !hidden) return null;
-  const small = { fontSize: "12px", margin: 0 };
   return h(
     "details",
-    { class: "guideline", style: { fontSize: "12px", maxWidth: "380px" } },
-    h("summary", { class: "faint", style: { cursor: "pointer" } }, `How to label ${qid}`),
+    { class: "guideline" },
+    h("summary", { class: "faint" }, `How to label ${qid}`),
     h(
       "div",
-      { class: "grid", style: { gap: "4px", padding: "4px 0 2px 10px", borderLeft: "2px solid var(--line)" } },
-      note ? h("p", { class: "muted", style: { ...small, whiteSpace: "pre-wrap" } }, note) : null,
+      { class: "stack gap-1" },
+      note ? h("p", { class: "muted prewrap" }, note) : null,
       examples.length
         ? h(
             "ul",
-            { style: { ...small, paddingLeft: "16px" } },
+            {},
             examples.map((e) =>
               h(
                 "li",
@@ -114,15 +113,11 @@ export function guidelineView(h, qid, guideline, question, opts = {}) {
       hidden
         ? h(
             "p",
-            { class: "faint", style: small },
+            { class: "faint" },
             `${hidden} example${hidden === 1 ? " matches" : "s match"} this row and ${hidden === 1 ? "is" : "are"} hidden while you label blind.`,
           )
         : null,
-      h(
-        "p",
-        { class: "faint", style: { ...small, fontSize: "11px" } },
-        "Human-only guidance saved with the dataset; never sent to the model.",
-      ),
+      h("p", { class: "faint" }, "Human-only guidance saved with the dataset; never sent to the model."),
     ),
   );
 }
@@ -432,14 +427,7 @@ export function createGuidelines({
       });
       return h(
         "div",
-        {
-          style: {
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 2fr) auto minmax(0, 2fr) auto",
-            gap: "6px",
-            alignItems: "center",
-          },
-        },
+        { class: "guideline-example" },
         input,
         label,
         why,
@@ -462,10 +450,10 @@ export function createGuidelines({
       { class: "qcard" },
       h(
         "div",
-        { style: { display: "flex", gap: "8px", alignItems: "baseline", flexWrap: "wrap" } },
+        { class: "cluster" },
         h("b", { class: "mono" }, qid),
         h("span", { class: "faint" }, question.type),
-        h("span", { class: "faint", style: { fontSize: "12px" } }, text(question.instructions).slice(0, 160)),
+        h("span", { class: "faint text-xs" }, text(question.instructions).slice(0, 160)),
       ),
       note,
       labelable
@@ -490,7 +478,7 @@ export function createGuidelines({
           ]
         : h(
             "p",
-            { class: "faint", style: { fontSize: "12px", margin: 0 } },
+            { class: "faint text-xs" },
             "Box questions take a note; their labels are edges, so there are no label examples.",
           ),
     );
@@ -502,9 +490,8 @@ export function createGuidelines({
     if (!e.open) return null;
     const intro = h(
       "p",
-      { class: "muted", style: { fontSize: "12.5px", margin: 0 } },
-      "Write how a person should label each question, with short made-up examples. Labelers see the guideline, collapsed, beside every label control: Label before running, the Review queue, Label agreement, and Label new traffic. ",
-      "Guidelines are saved with the dataset and travel in its ZIP. They are never sent to the model and are not part of a check or an exported gate. On blind rows, an example that matches the row is hidden.",
+      { class: "muted text-sm" },
+      "Write how a person should label each question, with short made-up examples. Labelers see it beside every label control; the model never does.",
     );
     if (!e.data || !e.draft) {
       return h(
@@ -519,14 +506,14 @@ export function createGuidelines({
       "div",
       { class: "check-item" },
       intro,
-      (e.data.warnings || []).map((w) => h("p", { class: "faint", style: { fontSize: "12px", margin: 0 } }, w)),
+      (e.data.warnings || []).map((w) => h("p", { class: "faint text-xs" }, w)),
       e.stale || x.saved_at !== e.data.saved_at
         ? h(
             "div",
-            { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+            { class: "cluster" },
             h(
               "span",
-              { class: "faint", style: { fontSize: "12px" } },
+              { class: "faint text-xs" },
               e.stale
                 ? GUIDELINES_CHANGED
                 : "The dataset was saved again since these guidelines were loaded. Select Load guidelines to load its questions.",
@@ -543,10 +530,10 @@ export function createGuidelines({
             ),
             h(
               "div",
-              { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+              { class: "cluster" },
               h(
                 "button",
-                { class: "btn sm primary", disabled: e.busy, onclick: () => save(x) },
+                { class: "btn sm", disabled: e.busy, onclick: () => save(x) },
                 e.busy ? "Saving…" : "Save guidelines",
               ),
               h(
@@ -563,7 +550,7 @@ export function createGuidelines({
               ),
               h(
                 "span",
-                { class: "faint", style: { fontSize: "12px" } },
+                { class: "faint text-xs" },
                 "Saving changes only the guidelines; rows, labels, the check, and test history stay as they are.",
               ),
             ),

@@ -1,6 +1,7 @@
 // Identical-input diagnostics and line-number export for a Review queue.
-import { h, stat } from "./common.js";
-import { downloadText } from "./palette.js";
+import { h } from "./dom.js";
+import { downloadText } from "./download.js";
+import { stat } from "./icons.js";
 import { reviewCopiesCsv } from "./review-copy-report.js";
 
 const copyLabelText = (label) => (label === true ? "yes" : label === false ? "no" : String(label));
@@ -32,7 +33,7 @@ export function renderReviewCopies(report, shownLines) {
 
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "div",
       { class: "stat-row" },

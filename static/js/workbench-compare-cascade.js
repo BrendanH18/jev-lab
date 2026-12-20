@@ -1,5 +1,8 @@
 // Compare's cascade controls, chart, and code preview.
-import { $, copyText, h, icon, mount, ms, pct, usd } from "./common.js";
+import { $, h, mount } from "./dom.js";
+import { ms, pct, usd } from "./format.js";
+import { icon } from "./icons.js";
+import { copyText } from "./toast.js";
 import { VARIANTS } from "./variants.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
@@ -97,19 +100,19 @@ export function cascadeBlock(rep, rescoreCompare) {
   const known = cas.second_alone.cost_usd !== null;
   return h(
     "div",
-    { class: "grid", id: "cascade", style: { gap: "10px" } },
+    { class: "stack gap-3", id: "cascade" },
     h(
       "div",
-      { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "h3",
-        { class: "cal-h", style: { margin: 0 } },
+        { class: "cal-h flush" },
         `Cascade: ask one variant first, and the other only when it is unsure · ${cas.rows} labeled rows`,
       ),
       h("div", { class: "spacer" }),
       h("div", { class: "cal-controls" }, order),
     ),
-    h("p", { class: "muted", style: { fontSize: "12.5px", maxWidth: "820px" } }, cascadeSummary(cas, c.signal)),
+    h("p", { class: "muted text-sm measure" }, cascadeSummary(cas, c.signal)),
     h(
       "div",
       { class: "cal-gate" },
@@ -143,7 +146,7 @@ export function cascadeBlock(rep, rescoreCompare) {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", maxWidth: "820px" } },
+      { class: "faint text-xs measure" },
       `Moving the threshold makes no calls. ${
         known
           ? `Cost counts ${f}'s call on every row and ${s}'s call on each escalated row, and each call asks all of its variant's questions. Latency adds both calls, because the second waits for the first.`

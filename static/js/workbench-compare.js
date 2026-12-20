@@ -1,5 +1,8 @@
 // Compare's variant editors, initial run, and selected retries over the Bulk rows.
-import { $, api, currentStatus, h, handleError, icon, mount, toast } from "./common.js";
+import { api, currentStatus, handleError } from "./api.js";
+import { $, h, more, mount } from "./dom.js";
+import { icon } from "./icons.js";
+import { toast } from "./toast.js";
 import { comparePendingCalls, mergeCompareRetry } from "./compare-retry.js";
 import { PERTURBS, VARIANTS, parseVariantText, reverseOptions } from "./variants.js";
 import { confirmSpend, estimateLine } from "./estimate.js";
@@ -27,7 +30,7 @@ function variantStatus(i) {
     const n = Object.keys(parseVariant(i)).length;
     return h("span", { class: "faint" }, `${n} question${n === 1 ? "" : "s"}`);
   } catch (e) {
-    return h("span", { style: { color: "var(--critical-text)" } }, e.message);
+    return h("span", { class: "text-critical" }, e.message);
   }
 }
 
@@ -44,7 +47,7 @@ function variantPanel(i) {
     { class: "input", spellcheck: "false", "aria-label": `Variant ${name} questions as JSON` },
     v.text,
   );
-  const note = h("div", { style: { fontSize: "12px" } }, variantStatus(i));
+  const note = h("div", { class: "text-xs" }, variantStatus(i));
   area.addEventListener("input", () => {
     v.text = area.value;
     mount(note, variantStatus(i));
@@ -133,17 +136,12 @@ function variantPanel(i) {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
-      h(
-        "label",
-        { class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
-        h("span", { class: "muted" }, "Model"),
-        model,
-      ),
+      { class: "panel-body grid gap-3" },
+      h("label", { class: "stack gap-1 text-sm" }, h("span", { class: "muted" }, "Model"), model),
       rows
         ? h(
             "label",
-            { class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
+            { class: "stack gap-1 text-sm" },
             h("span", { class: "muted" }, "Rows"),
             rows,
             v.perturb
@@ -160,7 +158,7 @@ function variantPanel(i) {
       asked
         ? h(
             "label",
-            { class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
+            { class: "stack gap-1 text-sm" },
             h("span", { class: "muted" }, "Ask"),
             asked,
             v.average
@@ -174,9 +172,38 @@ function variantPanel(i) {
         : null,
       area,
       note,
+      i === 1 ? robustnessNotes() : null,
     ),
   );
 }
+
+const robustnessNotes = () =>
+  more(
+    "cmp-robustness",
+    "Test order and wording with variant B",
+    h(
+      "div",
+      { class: "stack muted text-sm" },
+      h(
+        "p",
+        {},
+        h("b", {}, "Reverse A's options"),
+        " makes B an order check: if an answer changes when only the order of the options changes, the model is reading the list, not the row.",
+      ),
+      h(
+        "p",
+        {},
+        h("b", {}, "Rows"),
+        " makes it an input check: B's rows get typos, lowercase, an unrelated sentence, or shuffled fields, changes that should not move a good answer.",
+      ),
+      h(
+        "p",
+        {},
+        h("b", {}, "Average A's orders"),
+        " tests a fix for an order effect: B asks A's questions twice, once with the options reversed, and averages the answers, so the report shows what a second call per row buys.",
+      ),
+    ),
+  );
 
 // The fill buttons: a variant gets Build's questions ("build"), the sample set ("sample") or its terse rewording ("terse").
 function cmpFill(i, from) {
@@ -287,17 +314,45 @@ export function renderCompare() {
   });
   return h(
     "div",
-    { class: "grid", style: { gap: "16px" } },
+    { class: "grid" },
     h(
       "p",
-      { class: "muted", style: { maxWidth: "820px" } },
-      "Change one thing and measure it: reword a question, trim its criteria, or switch the model. Both variants answer the same labeled rows, and the report shows which one was right more often, how far to trust each one's confidence, and the rows where they disagree. ",
-      h("b", {}, "Reverse A's options"),
-      " makes B an order check: if an answer changes when only the order of the options changes, the model is reading the list, not the row. ",
-      h("b", {}, "Rows"),
-      ", on B, makes it an input check: B's rows get typos, lowercase, an unrelated sentence, or shuffled fields, changes that should not move a good answer. ",
-      h("b", {}, "Average A's orders"),
-      " tests a fix for an order effect: B asks A's questions twice, once with the options reversed, and averages the answers, so the report shows what a second call per row buys.",
+      { class: "muted measure" },
+      "Change one thing and measure it: reword a question, trim its criteria, or switch the model. Both variants answer the same labeled rows, and the report shows which one was right more often, how far to trust each one's confidence, and the rows where they disagree.",
+    ),
+    h(
+      "div",
+      { class: "panel panel-body stack gap-3" },
+      h(
+        "div",
+        { class: "cluster" },
+        runBtn,
+        estimateLine(h, api, "compare", () =>
+          countRows(b.rowsText) ? { rows: rowsPayload(), variants: compareVariants() } : null,
+        ),
+      ),
+      more(
+        "cmp-run-notes",
+        "What a run sends and scores",
+        h(
+          "div",
+          { class: "stack muted text-sm measure" },
+          h(
+            "p",
+            {},
+            "Each row is sent once per variant, so 40 rows make 80 live calls, or 120 when B asks in both orders. They run 8 at a time and count against the session budget. The report scores both variants only on rows both answered, so a stopped run or a failed call cannot tilt the comparison.",
+          ),
+          h(
+            "p",
+            {},
+            "Labels come from ",
+            h("code", {}, '"_expect"'),
+            " in the rows. To label in the browser, use the label column on the Bulk tab, then ",
+            h("b", {}, "Keep labels in rows"),
+            ". Only question ids that both variants share, with the same type, are compared.",
+          ),
+        ),
+      ),
     ),
     h("div", { class: "grid cmp-grid", id: "cmp-variants" }, variantPanel(0), variantPanel(1)),
     h(
@@ -307,52 +362,16 @@ export function renderCompare() {
     ),
     h(
       "div",
-      { class: "grid wb-grid" },
+      { class: "panel bulk" },
       h(
         "div",
-        { class: "panel bulk" },
-        h(
-          "div",
-          { class: "panel-head" },
-          count,
-          h("span", { class: "faint", style: { fontSize: "12px" } }, "shared with Bulk"),
-          h("div", { class: "spacer" }),
-          h("button", { class: "btn sm ghost", onclick: loadCompareSampleRows }, "Load sample rows"),
-        ),
-        h("div", { class: "panel-body" }, rows),
+        { class: "panel-head" },
+        count,
+        h("span", { class: "faint text-xs" }, "shared with Bulk"),
+        h("div", { class: "spacer" }),
+        h("button", { class: "btn sm ghost", onclick: loadCompareSampleRows }, "Load sample rows"),
       ),
-      h(
-        "div",
-        { class: "panel" },
-        h("div", { class: "panel-head" }, h("h2", {}, "Run both")),
-        h(
-          "div",
-          { class: "panel-body grid", style: { gap: "10px", fontSize: "12.5px" } },
-          h(
-            "p",
-            { class: "muted" },
-            "Each row is sent once per variant, so 40 rows make 80 live calls, or 120 when B asks in both orders. They run 8 at a time and count against the session budget. The report scores both variants only on rows both answered, so a stopped run or a failed call cannot tilt the comparison.",
-          ),
-          h(
-            "p",
-            { class: "muted" },
-            "Labels come from ",
-            h("code", {}, '"_expect"'),
-            " in the rows. To label in the browser, use the label column on the Bulk tab, then ",
-            h("b", {}, "Keep labels in rows"),
-            ". Only question ids that both variants share, with the same type, are compared.",
-          ),
-          h(
-            "div",
-            {},
-            runBtn,
-            " ",
-            estimateLine(h, api, "compare", () =>
-              countRows(b.rowsText) ? { rows: rowsPayload(), variants: compareVariants() } : null,
-            ),
-          ),
-        ),
-      ),
+      h("div", { class: "panel-body" }, rows),
     ),
     c.result && !c.result.retry
       ? h(
@@ -429,13 +448,13 @@ function compareRetryControls() {
   const selection = c.retrySelection;
   const list = h(
     "div",
-    { class: "grid", style: { gap: "6px", maxHeight: "260px", overflow: "auto" } },
+    { class: "stack scroll retry-list" },
     pending.map(({ position, rowNumber, variant, order, error }) => {
       const orderLabel =
         order === "reversed" ? " · Choice options reversed" : order ? " · Choice options as listed" : "";
       return h(
         "label",
-        { style: { display: "flex", gap: "8px", alignItems: "start", overflowWrap: "anywhere" } },
+        { class: "check wrap-any" },
         h("input", {
           type: "checkbox",
           checked: selection.selected.has(position),
@@ -462,7 +481,7 @@ function compareRetryControls() {
   };
   const host = h(
     "div",
-    { id: "compare-retry", class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
+    { id: "compare-retry", class: "stack gap-1 text-sm" },
     h(
       "div",
       {},
@@ -474,6 +493,7 @@ function compareRetryControls() {
     h(
       "details",
       {
+        class: "more",
         open: selection.open,
         ontoggle: (event) => {
           if (event.target.isConnected) selection.open = event.target.open;
@@ -482,7 +502,7 @@ function compareRetryControls() {
       h("summary", {}, `Choose from ${pending.length} unanswered call${pending.length === 1 ? "" : "s"}`),
       h(
         "div",
-        { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
+        { class: "stack" },
         h(
           "div",
           { class: "chips" },

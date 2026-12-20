@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openBulkWith, openMore, startBrowserApp, watchErrors } from "./app.mjs";
 
 test("a dataset copy supports blind agreement and held-out scoring", async ({ page }) => {
   const calls = [];
@@ -35,13 +35,16 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
     await page.getByRole("button", { name: "Save rows and labels" }).click();
     const original = page.locator('[data-dataset-id="support-labels"]');
     const download = page.waitForEvent("download");
+    await openMore(original.getByText("More dataset actions", { exact: true }));
     await original.getByRole("button", { name: "Download ZIP" }).click();
+    await openMore(page.getByText("Import or recover a dataset", { exact: true }));
     await page.getByLabel("Choose dataset bundle").setInputFiles(await (await download).path());
     await page.getByRole("textbox", { name: "Imported dataset name" }).fill("Support labels copy");
     await page.getByRole("button", { name: "Import bundle", exact: true }).click();
 
     const copy = page.locator('[data-dataset-id="support-labels-copy"]');
     await expect(copy.getByText(/^4 rows · 4 labeled · 1 question/)).toBeVisible();
+    await openMore(copy.getByText("More dataset actions", { exact: true }));
     await copy.getByRole("button", { name: "Label agreement", exact: true }).click();
     await copy.getByRole("button", { name: "Draw sample", exact: true }).click();
     await expect(copy.getByText("The questions, as the model reads them")).toBeVisible();
@@ -64,6 +67,7 @@ test("a dataset copy supports blind agreement and held-out scoring", async ({ pa
     await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
     await page.getByRole("button", { name: "Save check to support-labels-copy" }).click();
+    await openMore(copy.getByText("More check actions", { exact: true }));
     await expect(copy.getByRole("button", { name: "Remove check" })).toBeVisible();
     await expect(report).toBeVisible();
     await expect(copy.getByText(/· 1 look$/)).toBeVisible();
@@ -102,6 +106,7 @@ test("bundle preview hides held-out labels and a renamed replacement needs a cur
     const exported = await post("/bundle/export", { id: "source-tickets" });
     await expect(exported).toBeOK();
     const { filename, data } = await exported.json();
+    await openMore(page.getByText("Import or recover a dataset", { exact: true }));
     await page.getByLabel("Choose dataset bundle").setInputFiles({
       name: filename,
       mimeType: "application/zip",
@@ -202,6 +207,7 @@ test("a stale tab cannot lock, score or remove a changed test split", async ({ p
       expect((await response.json()).error).toContain("The saved dataset or check changed");
     };
     const split = page.getByLabel("Hold out test rows from refunds");
+    await openMore(page.getByText("More dataset actions", { exact: true }));
     await expect(split).toBeVisible();
     await save("Refunds", [], "Updated elsewhere");
     await stale("lock", () => split.selectOption("0.25"));
@@ -258,6 +264,52 @@ test("Load discards unsaved table labels before reusing answers for a test score
     ]);
     expect(await score.json()).toMatchObject({ labeled: 2, correct: 2, accuracy: 1 });
     expect(calls).toHaveLength(4);
+  } finally {
+    await app.close();
+  }
+});
+
+test("loading a copy right after moving a threshold or price drops the refreshes still waiting", async ({ page }) => {
+  const app = await startBrowserApp(({ state }) => [
+    200,
+    {
+      model: "jev-1.14.0",
+      answers: { wants_refund: { type: "noul", noul: state.text.startsWith("Refund") ? 0.9 : 0.1 } },
+      usage: { input_tokens: 100, output_tokens: 1 },
+    },
+  ]);
+  try {
+    const errors = watchErrors(page);
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.clock.install();
+    await page.goto(`${app.base}/workbench#build`);
+    await page.getByRole("button", { name: "Advanced", exact: true }).click();
+    const rows = await openBulkWith(page, {
+      wants_refund: { type: "noul", instructions: "Does `text` ask for a refund?" },
+    });
+    await rows.fill(
+      ["Refund the missing bag", "Track the shipment"]
+        .map((text) => JSON.stringify({ text, _expect: { wants_refund: text.startsWith("Refund") } }))
+        .join("\n"),
+    );
+    await page.getByRole("textbox", { name: "Dataset name" }).fill("Support labels");
+    await page.getByRole("button", { name: "Save rows and labels" }).click();
+    const saved = page.locator('[data-dataset-id="support-labels"]');
+    await openMore(saved.getByText("More dataset actions", { exact: true }));
+    await page.locator("#bulk-run").click();
+    await expect(page.locator("#calibrate")).toBeVisible();
+    await expect(page.locator("#pol-t-0")).toBeEnabled();
+
+    // Stop the page's clock, so each change below is still waiting to refresh when the copy loads.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
+    await page.locator("#cal-slider").fill("0.9");
+    await page.locator("#pol-t-0").fill("0.9");
+    await page.getByLabel("Cost of one wrong automated answer", { exact: true }).fill("20");
+    await saved.getByRole("button", { name: "Load as copy", exact: true }).click();
+    await expect(page.locator("#calibrate")).toHaveCount(0);
+    await page.clock.runFor(1000);
+    await expect(rows).toHaveValue(/Refund the missing bag/);
+    expect(errors).toEqual([]);
   } finally {
     await app.close();
   }
@@ -369,7 +421,9 @@ test("a stale tab cannot overwrite or remove another tab's check or delete its d
     await other.getByLabel("region = west: accurate, at least").fill("98");
     await write(other, replace, 200);
     await write(page, replace, 400);
+    await openMore(page.getByText("More check actions", { exact: true }));
     await write(page, "Remove check", 400, "checks/delete");
+    await openMore(page.getByText("More dataset actions", { exact: true }));
     await write(page, "Delete refund-checks", 400, "datasets/delete");
     await expect(page.locator("#check-accuracy")).toHaveValue("86");
 
@@ -409,6 +463,7 @@ test("a stale tab cannot overwrite another tab's labeling guidelines", async ({ 
     };
     for (const tab of [page, other]) {
       tab.on("dialog", (dialog) => dialog.accept());
+      await openMore(tab.getByText("More dataset actions", { exact: true }));
       await tab.getByRole("button", { name: "Guidelines", exact: true }).click();
       await expect(note(tab)).toBeVisible();
     }
@@ -445,7 +500,10 @@ test("saved checks and version comparisons ignore repeat clicks and require a fr
     const estimate = "**/api/workbench/estimate";
     for (const kind of ["check", "upgrade"]) {
       const upgrade = kind === "upgrade";
-      if (upgrade) await dataset.getByRole("button", { name: "Try a new version" }).click();
+      if (upgrade) {
+        await openMore(dataset.getByText("More check actions", { exact: true }));
+        await dataset.getByRole("button", { name: "Try a new version" }).click();
+      }
       const model = dataset.getByLabel(upgrade ? /^Model to try for/ : /^Model to ask for/);
       const button = dataset.getByRole("button", { name: upgrade ? "Compare · 2 calls" : "Run check · 1 call" });
       await model.fill("jev-1.13.1");
@@ -508,6 +566,7 @@ test("an old comparison cannot overwrite a check moved in another tab", async ({
     const other = await page.context().newPage();
     await other.goto(page.url());
     const compare = async (tab, model) => {
+      await openMore(tab.getByText("More check actions", { exact: true }));
       await tab.getByRole("button", { name: "Try a new version" }).click();
       await tab.getByLabel(/^Model to try for/).fill(model);
       await tab.getByRole("button", { name: "Compare · 2 calls" }).click();
@@ -579,6 +638,7 @@ test("drift and version comparisons distinguish requested models from reported v
     await expect(report.getByText("2 rows · asked jev-1.14.0, reported jev-1.14.0")).toBeVisible();
     await expect(report.getByText("1 answered row without a reported version.")).toBeVisible();
 
+    await openMore(dataset.getByText("More check actions", { exact: true }));
     await dataset.getByRole("button", { name: "Compare new rows" }).click();
     await dataset.getByRole("textbox", { name: /^New rows to compare with/ }).fill("New refund request");
     await dataset.getByRole("button", { name: "Compare · 3 calls" }).click();

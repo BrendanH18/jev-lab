@@ -13,8 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import server  # noqa: E402
+from helpers import call, make_app  # noqa: E402
 from jev import agreement, checks, csvimport, examples, workbench  # noqa: E402
+from jev.web.routes import ROUTES, datasets  # noqa: E402
 from jev.workbench import WorkbenchError  # noqa: E402
 
 QUESTIONS = examples.BULK_QUESTIONS  # department (choice), frustration (score), is_urgent and wants_refund (noul)
@@ -41,6 +42,7 @@ class Temp(unittest.TestCase):
         self._orig = workbench.WORKBENCH_DIR
         workbench.WORKBENCH_DIR = self.dir / "workbench"
         self.addCleanup(setattr, workbench, "WORKBENCH_DIR", self._orig)
+        self.app = make_app(self)
 
     def save(self, rows=ROWS, questions=QUESTIONS):
         workbench.save_dataset({"name": "Tickets", "rows": rows, "questions": questions})
@@ -329,8 +331,10 @@ class SettleTests(Temp):
 
     def test_a_stale_comparison_cannot_replace_newer_labels(self):
         self.save()
-        compared = server.api_wb_agreement(
-            {"id": "tickets", "items": self.second({"Where is my parcel?": {"department": "billing"}})}
+        compared = call(
+            self.app,
+            "/api/workbench/datasets/agreement",
+            {"id": "tickets", "items": self.second({"Where is my parcel?": {"department": "billing"}})},
         )
         self.assertEqual(compared["disagreements"][0]["first"], "shipping")
         # Another tab corrects the same label after this comparison read it.
@@ -341,14 +345,18 @@ class SettleTests(Temp):
         items = [{"row_id": agreement.row_id(ROWS[1]), "labels": {"department": "billing"}}]
         stale = {"id": "tickets", "items": items, "expected_revision": compared["dataset"]["revision"]}
         with self.assertRaisesRegex(workbench.DatasetChanged, "Select Load"):
-            server.api_wb_agreement_settle(stale)
+            call(self.app, "/api/workbench/datasets/agreement/settle", stale)
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(workbench.load_dataset("tickets")["rows"][1], newer[0])
 
         # A fresh comparison settles, and its next save starts from the returned revision.
         agreed = self.second({"Where is my parcel?": {"department": "technical"}})
-        compared = server.api_wb_agreement({"id": "tickets", "items": agreed})
-        first = server.api_wb_agreement_settle(dict(stale, expected_revision=compared["dataset"]["revision"]))
+        compared = call(self.app, "/api/workbench/datasets/agreement", {"id": "tickets", "items": agreed})
+        first = call(
+            self.app,
+            "/api/workbench/datasets/agreement/settle",
+            dict(stale, expected_revision=compared["dataset"]["revision"]),
+        )
         self.assertEqual((first["changed"], first["previous_revision"]), (1, compared["dataset"]["revision"]))
         urgent = [{"row_id": agreement.row_id(ROWS[1]), "labels": {"is_urgent": True}}]
         second = agreement.settle("tickets", urgent, expected_revision=first["dataset"]["revision"])
@@ -361,21 +369,17 @@ class SettleTests(Temp):
 class ServerTests(Temp):
     def test_routes(self):
         self.save()
-        self.assertIs(
-            server.ROUTES[("POST", "/api/workbench/datasets/agreement/sample")], server.api_wb_agreement_sample
-        )
-        self.assertIs(server.ROUTES[("POST", "/api/workbench/datasets/agreement")], server.api_wb_agreement)
-        self.assertIs(
-            server.ROUTES[("POST", "/api/workbench/datasets/agreement/settle")], server.api_wb_agreement_settle
-        )
-        drawn = server.api_wb_agreement_sample({"id": "tickets", "rows": 2, "seed": 3})
+        self.assertIs(ROUTES[("POST", "/api/workbench/datasets/agreement/sample")], datasets.sample_agreement)
+        self.assertIs(ROUTES[("POST", "/api/workbench/datasets/agreement")], datasets.compare_agreement)
+        self.assertIs(ROUTES[("POST", "/api/workbench/datasets/agreement/settle")], datasets.settle_agreement)
+        drawn = call(self.app, "/api/workbench/datasets/agreement/sample", {"id": "tickets", "rows": 2, "seed": 3})
         self.assertEqual(len(drawn["items"]), 2)
         items = [{"row_id": i["row_id"], "labels": {"department": "none"}} for i in drawn["items"]]
-        out = server.api_wb_agreement({"id": "tickets", "items": items})
+        out = call(self.app, "/api/workbench/datasets/agreement", {"id": "tickets", "items": items})
         self.assertEqual(out["counts"]["compared"], 2)
-        out = server.api_wb_agreement({"id": "tickets", "text": drawn["csv"]})
+        out = call(self.app, "/api/workbench/datasets/agreement", {"id": "tickets", "text": drawn["csv"]})
         self.assertEqual(out["counts"]["unlabeled"], 2)
-        settled = server.api_wb_agreement_settle({"id": "tickets", "items": items})
+        settled = call(self.app, "/api/workbench/datasets/agreement/settle", {"id": "tickets", "items": items})
         self.assertGreaterEqual(settled["changed"], 0)
 
 

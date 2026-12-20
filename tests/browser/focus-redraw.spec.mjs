@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openMore, startBrowserApp } from "./app.mjs";
 
 // Redraws through mount() keep keyboard focus: the control that had it gets it back in the new content, and when the
 // control is gone its container takes focus rather than <body>. No model calls.
@@ -57,6 +57,7 @@ test("Build keeps focus on the control that redrew the editor", async ({ page })
   expect(await bodyHasFocus(page)).toBe(false);
 
   // A toggle whose label flips keeps focus by its place.
+  await openMore(page.getByLabel("More for question late", { exact: true }));
   const collapse = page.getByRole("button", { name: "Collapse question late" });
   await collapse.focus();
   await page.keyboard.press("Enter");
@@ -108,6 +109,36 @@ test("Build moves focus to the editor view when the focused control disappears",
   await page.keyboard.press("Tab");
   const inView = await page.evaluate(() => document.getElementById("view").contains(document.activeElement));
   expect(inView).toBe(true);
+});
+
+test("More stays open and keeps focus on its option as the option moves", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`${app.base}/workbench#build`);
+  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
+  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(
+    JSON.stringify({
+      team: {
+        type: "choice",
+        instructions: "Who should reply?",
+        criteria: { billing: "Charges", shipping: "Parcels", other: "Anything else" },
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const keys = () => page.getByPlaceholder("option_key").evaluateAll((els) => els.map((e) => e.value));
+  await expect.poll(keys).toEqual(["billing", "shipping", "other"]);
+
+  const down = page.getByRole("button", { name: "Move option billing down" });
+  await expect(down).toBeHidden();
+  await page.getByLabel("More for option billing", { exact: true }).press("Enter");
+  await down.press("Enter");
+  await expect.poll(keys).toEqual(["shipping", "billing", "other"]);
+  await expect(down).toBeFocused();
+  // The option that took the first place keeps its own More closed.
+  await expect(page.getByRole("button", { name: "Duplicate option shipping" })).toBeHidden();
+
+  // Run stays in the window however far down the questions the person is.
+  await expect(page.getByRole("button", { name: "Run", exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test("removing a Score level never hands focus to the level that takes its number", async ({ page }) => {

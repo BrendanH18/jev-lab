@@ -1,4 +1,8 @@
-import { $, api, h, handleError, icon, mount, pct, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { icon } from "./icons.js";
+import { toast } from "./toast.js";
 import { automatedDelta, holdsBackNothing, totalShare, withoutQuestions } from "./prune.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
@@ -55,7 +59,7 @@ export function pruneView(p) {
   const s = p.prune;
   const sel = h(
     "select",
-    { class: "input", style: { width: "auto" }, disabled: s.running, "aria-label": "Target the gate is tuned for" },
+    { class: "input", disabled: s.running, "aria-label": "Target the gate is tuned for" },
     PRUNE_TARGETS.map((t) => h("option", { value: t, selected: t === s.target }, targetName(t, p.bound))),
   );
   sel.addEventListener("change", () => {
@@ -72,7 +76,7 @@ export function pruneView(p) {
     h("h3", { class: "cal-h" }, "Do the gates earn their place?"),
     h(
       "div",
-      { class: "holdout-head" },
+      { class: "holdout-head cal-controls" },
       sel,
       btn,
       h(
@@ -121,7 +125,7 @@ function pruneReport(s, rep) {
     base.gates
       ? h(
           "p",
-          { style: { fontSize: "13px" }, title: gatesText(base.gates) },
+          { class: "text-sm", title: gatesText(base.gates) },
           `${n === 1 ? "The gate" : `All ${n} gates`}, tuned for ${name}: automates `,
           h("b", {}, `${base.automated} of ${base.labeled}`),
           ` · ${pct(base.coverage)}, `,
@@ -130,7 +134,7 @@ function pruneReport(s, rep) {
         )
       : h(
           "p",
-          { class: "muted", style: { fontSize: "13px" } },
+          { class: "muted text-sm" },
           `${n === 1 ? "The gate" : `All ${n} gates`} together do not reach ${name} on these ${base.labeled} labeled rows. One with a question off or dropped may still reach it.`,
         ),
     h(
@@ -206,22 +210,22 @@ function pruneReport(s, rep) {
     idle.length
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px" } },
+          { class: "faint text-sm" },
           `With ${idle.map((g) => g.qid).join(", ")} ungated, tuning automates as many rows at ${name}: ${idle.length === 1 ? "its threshold holds" : "their thresholds hold"} back nothing here, so ${idle.length === 1 ? "it is a candidate" : "they are candidates"} to stop gating.`,
         )
       : null,
     rep.unused.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h(
             "p",
-            { style: { fontSize: "13px" } },
+            { class: "text-sm" },
             `No gate or rule reads ${rep.unused.length === 1 ? "this question" : `these ${rep.unused.length} questions`}: ${pct(totalShare(rep.unused))} of the question text. If your code does not read ${rep.unused.length === 1 ? "its answer" : "their answers"} either, a request without ${rep.unused.length === 1 ? "it" : "them"} is shorter.`,
           ),
           h(
             "div",
-            { style: { display: "flex", gap: "6px 16px", flexWrap: "wrap", fontSize: "12.5px" } },
+            { class: "cluster text-sm" },
             rep.unused.map((u) =>
               h(
                 "label",
@@ -233,11 +237,7 @@ function pruneReport(s, rep) {
             ),
           ),
         )
-      : h(
-          "p",
-          { class: "faint", style: { fontSize: "12.5px" } },
-          "Every question in the request is gated or read by a rule.",
-        ),
+      : h("p", { class: "faint text-sm" }, "Every question in the request is gated or read by a rule."),
     h(
       "div",
       { class: "holdout-head" },
@@ -246,7 +246,7 @@ function pruneReport(s, rep) {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12.5px" } },
+      { class: "faint text-sm" },
       `These numbers come from the ${base.labeled} labeled rows the gate is tuned on; Check on unseen rows below shows how tuning holds on rows it never saw. Removing a question can shift the other answers, so a live Compare is the confirmation.`,
     ),
   ];

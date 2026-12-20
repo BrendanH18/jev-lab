@@ -22,8 +22,9 @@ import typesafe_sdk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import server  # noqa: E402
+from helpers import call, make_app  # noqa: E402
 from jev import calibrate, examples, gate, images, policy, rules, workbench  # noqa: E402
+from jev.web.routes import ROUTES, workbench as workbench_routes  # noqa: E402
 
 QUESTIONS = examples.BULK_QUESTIONS  # department (choice), frustration (score), is_urgent and wants_refund (noul)
 GATES = {"department": 0.6, "is_urgent": 0.4, "frustration": 0.5}
@@ -982,16 +983,21 @@ class RouteTests(unittest.TestCase):
         patcher = patch.object(workbench, "WORKBENCH_DIR", Path(tmp))
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.app = make_app(self)
 
     def test_policy_gate_and_saved_check(self):
-        self.assertIs(server.ROUTES[("POST", "/api/workbench/gate/export")], server.api_wb_gate_export)
-        out = server.api_wb_gate_export({"questions": QUESTIONS, "gates": GATES, "signal": "top_probability"})
-        self.assertIn("MODEL = %r" % server.client.model, out["python"])
+        self.assertIs(ROUTES[("POST", "/api/workbench/gate/export")], workbench_routes.export_gate)
+        out = call(
+            self.app,
+            "/api/workbench/gate/export",
+            {"questions": QUESTIONS, "gates": GATES, "signal": "top_probability"},
+        )
+        self.assertIn("MODEL = %r" % self.app.client.model, out["python"])
         self.assertIn("SIGNAL = 'top_probability'", out["python"])
 
         workbench.save_dataset({"name": "Tickets", "rows": ["Refund please"], "questions": QUESTIONS})
         with self.assertRaises(workbench.WorkbenchError):
-            server.api_wb_gate_export({"dataset": "tickets"})
+            call(self.app, "/api/workbench/gate/export", {"dataset": "tickets"})
         from jev import checks
 
         checks.save_check(
@@ -1005,7 +1011,7 @@ class RouteTests(unittest.TestCase):
                 "min_coverage": 0.5,
             },
         )
-        out = server.api_wb_gate_export({"dataset": "tickets"})
+        out = call(self.app, "/api/workbench/gate/export", {"dataset": "tickets"})
         self.assertIn("MODEL = 'jev-1.13.0'", out["python"])
         self.assertIn(
             'dataset "Tickets", whose targets are 90% accuracy on automated rows and at least 50%', out["python"]
@@ -1016,7 +1022,7 @@ class RouteTests(unittest.TestCase):
 
         workbench.save_dataset({"name": "Photos", "rows": [{"_image": "torn-bag"}], "questions": PHOTO_QUESTIONS})
         checks.save_check("photos", {"gates": {"damaged": 0.8}, "model": "jev-1.14.0", "min_accuracy": 0.9})
-        out = server.api_wb_gate_export({"dataset": "photos"})
+        out = call(self.app, "/api/workbench/gate/export", {"dataset": "photos"})
         self.assertIn("Box(", out["python"])
         self.assertIn('dataset "Photos"', out["python"])
         self.assertIn('"type": "box"', out["javascript"])

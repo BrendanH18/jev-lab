@@ -1,29 +1,16 @@
 // The API key & safety dialog that the key pill, the command palette and a 401 open: key onboarding, the model for
-// this server run, the spend guard and the theme. common.js owns the server status this dialog shows and re-exports
-// openSettings, so pages keep importing it from there. A key or model change goes back through setStatus(), which
-// redraws the key pill. common.js imports this module, so nothing here may touch an import at load time.
-
-import { THEMES, THEME_LABELS } from "./chrome.js";
-import {
-  api,
-  currentStatus,
-  h,
-  icon,
-  money,
-  mount,
-  num,
-  openLayer,
-  pct,
-  setStatus,
-  setTheme,
-  themePreference,
-  toast,
-  trapTab,
-  usd,
-} from "./common.js";
+// this server run, the spend guard and the theme. openSettings() in dialogs.js loads it. A key or model change goes back
+// through setStatus(), which redraws the key pill.
+import { api, currentStatus, setStatus } from "./api.js";
+import { openLayer, trapTab } from "./dialogs.js";
+import { h, mount } from "./dom.js";
+import { money, num, pct, usd } from "./format.js";
+import { icon } from "./icons.js";
+import { THEMES, setTheme, themePreference } from "./theme.js";
+import { toast } from "./toast.js";
 
 let modalOpen = false;
-export function openSettings(reason = "") {
+export function openSettings(reason, opener) {
   if (modalOpen) return;
   modalOpen = true;
   const status = currentStatus();
@@ -39,11 +26,7 @@ export function openSettings(reason = "") {
   });
   const save = h("input", { type: "checkbox", checked: env.can_save });
   if (!env.can_save) save.disabled = true;
-  const error = h(
-    "p",
-    { role: "alert", style: { color: "var(--critical-text)", minHeight: "18px", fontSize: "12.5px" } },
-    reason,
-  );
+  const error = h("p", { class: "form-error", role: "alert" }, reason);
   const connect = h("button", { class: "btn primary" }, icon("key"), "Validate & connect");
   const wrap = h("div", {
     class: "modal-wrap",
@@ -54,7 +37,7 @@ export function openSettings(reason = "") {
   });
   const closeBtn = h("button", { class: "btn ghost", onclick: () => close() }, "Close");
   // Registered before the modal takes focus, so closing it (Escape included) returns focus to what opened it.
-  const release = openLayer("settings", () => close());
+  const release = openLayer("settings", close, opener);
   const replaceable = !status.configured || status.key_source === "memory";
 
   const sourceText = {
@@ -64,7 +47,7 @@ export function openSettings(reason = "") {
   }[status.key_source];
   const keySection = h(
     "div",
-    { class: "grid", style: { gap: "10px" } },
+    { class: "grid gap-3" },
     status.configured
       ? h(
           "div",
@@ -102,9 +85,9 @@ export function openSettings(reason = "") {
     replaceable
       ? h(
           "label",
-          { class: "toggle", style: { alignItems: "flex-start" } },
+          { class: "toggle top" },
           save,
-          h("span", { class: "track", style: { marginTop: "2px", flex: "none" } }),
+          h("span", { class: "track" }),
           h(
             "span",
             {},
@@ -113,7 +96,7 @@ export function openSettings(reason = "") {
             " in the project folder so it survives restarts",
             h(
               "div",
-              { class: "faint", style: { fontSize: "11.5px", marginTop: "2px" } },
+              { class: "faint text-xs" },
               env.can_save
                 ? "Written with owner-only permissions (0600) to a file that is gitignored and not tracked by git. The key never leaves this machine."
                 : `Disabled: ${(env.problems || []).join(" ")}`,
@@ -137,7 +120,8 @@ export function openSettings(reason = "") {
     error,
     h(
       "div",
-      { style: { display: "flex", gap: "8px", justifyContent: "flex-end", flexWrap: "wrap" } },
+      { class: "cluster" },
+      h("div", { class: "grow" }),
       status.configured
         ? h(
             "button",
@@ -158,7 +142,7 @@ export function openSettings(reason = "") {
   const budgetPct = s.budget_usd ? Math.min(1, s.spent_usd / s.budget_usd) : 0;
   const spendSection = h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "grid gap-2" },
     h("div", { class: "section-label" }, "Spend guard · this server run"),
     h(
       "div",
@@ -167,7 +151,7 @@ export function openSettings(reason = "") {
     ),
     h(
       "div",
-      { class: "muted", style: { fontSize: "12.5px" } },
+      { class: "muted text-sm" },
       `${usd(s.spent_usd)} of a ${money(s.budget_usd)} budget · ${num(s.live_calls)} live calls · ${num(s.input_tokens)} input tokens · local cap ${s.rpm}/min. Change with `,
       h("code", {}, "JEV_LAB_BUDGET_USD"),
       " and ",
@@ -187,7 +171,6 @@ export function openSettings(reason = "") {
         role: "dialog",
         "aria-modal": "true",
         "aria-labelledby": "settings-title",
-        style: { width: "min(600px, 100%)", maxHeight: "92vh", overflow: "auto" },
       },
       h(
         "div",
@@ -195,16 +178,9 @@ export function openSettings(reason = "") {
         icon("key"),
         h("h3", { id: "settings-title" }, "API key & safety"),
         h("div", { class: "spacer" }),
-        h("span", { class: "faint", style: { fontSize: "12px" } }, status.backend),
+        h("span", { class: "faint text-xs" }, status.backend),
       ),
-      h(
-        "div",
-        { class: "panel-body grid", style: { gap: "18px" } },
-        keySection,
-        modelSection,
-        spendSection,
-        themePicker(),
-      ),
+      h("div", { class: "panel-body grid gap-4" }, keySection, modelSection, spendSection, themePicker()),
     ),
   );
 
@@ -271,7 +247,7 @@ function themePicker() {
           sync();
         },
       },
-      THEME_LABELS[name],
+      name[0].toUpperCase() + name.slice(1),
     ),
   );
   // A choice made elsewhere while the dialog is open (the command palette, another tab) shows here too; the
@@ -291,12 +267,12 @@ function themePicker() {
   sync();
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "grid gap-2" },
     h("div", { class: "section-label" }, "Appearance · this browser"),
     h("div", { class: "chips", role: "group", "aria-label": "Theme" }, buttons),
     h(
       "div",
-      { class: "faint", style: { fontSize: "11.5px" } },
+      { class: "faint text-xs" },
       "System follows your device. The choice is remembered in this browser only, and nothing else is stored with it.",
     ),
   );
@@ -309,7 +285,7 @@ function modelPicker() {
     { class: "input", "aria-label": "Model" },
     h("option", { value: currentStatus().model }, currentStatus().model),
   );
-  const note = h("div", { class: "faint", style: { fontSize: "11.5px" } }, "Loading the models this key can use…");
+  const note = h("div", { class: "faint text-xs" }, "Loading the models this key can use…");
   const describe = () => {
     const box = currentStatus().supports_box
       ? "Answers Box questions."
@@ -359,7 +335,7 @@ function modelPicker() {
   });
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "grid gap-2" },
     h("div", { class: "section-label" }, "Model · this server run"),
     select,
     note,

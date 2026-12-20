@@ -11,12 +11,14 @@ import {
 import {
   applyBuildCleanup,
   buildDiagnosticsMetadata,
+  filterField,
   prepareBuildCleanup,
   renderBuildRefinements,
   undoBuildCleanup,
 } from "./build-refinements.js";
-import { $, copyText, h, toast } from "./common.js";
-import { downloadText } from "./palette.js";
+import { $, h } from "./dom.js";
+import { downloadText } from "./download.js";
+import { copyText, toast } from "./toast.js";
 import { buildEditState, buildRawText } from "./workbench-build-editor.js";
 import { TYPES, markBuildEdited, questionEditorError, toQuestions } from "./workbench-build.js";
 import { W } from "./workbench-state.js";
@@ -56,6 +58,8 @@ export function refreshQuestionVisibility() {
   const count = $("#build-question-count");
   if (count)
     count.textContent = `${shown.size} of ${W.questions.length} questions shown. Run and export include every question.`;
+  const status = $("#build-question-status");
+  if (status) status.hidden = shown.size === W.questions.length;
   for (const id of [
     "build-copy-shown",
     "build-duplicate-shown",
@@ -77,228 +81,137 @@ export function questionFocusOut(event) {
   setTimeout(refreshQuestionVisibility, 0);
 }
 
-export function renderQuestionTools() {
+// Filters earn their place once a list is longer than a screen, and stay while one is set.
+const FILTERED_LIST = 6;
+export const showQuestionFilters = () =>
+  W.questions.length >= FILTERED_LIST ||
+  Object.entries(buildQuestionView).some(
+    ([key, value]) => !/open$|^cleanupAction$|^searchField$/i.test(key) && value && value !== "all",
+  );
+
+// One closed disclosure holds every tool for the list, and `panels` with them. What a filter hides is said outside it.
+export function renderQuestionTools(filters = true, ...panels) {
   const shown = visibleBuildQuestions().length;
+  const context = { view: buildQuestionView, refresh: () => refreshQuestionVisibility() };
+  const tool = (label, onclick, id) =>
+    h("button", { class: "btn sm ghost", id, disabled: !!id && !shown, onclick }, label);
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
-    h("input", {
-      class: "input",
-      type: "search",
-      "aria-label": "Search Build questions",
-      value: buildQuestionView.query,
-      placeholder: "Search ids, instructions or criteria",
-      oninput: (event) => {
-        buildQuestionView.query = event.target.value;
-        refreshQuestionVisibility();
-      },
-    }),
+    { class: "stack" },
     h(
-      "div",
-      { class: "chips" },
+      "details",
+      {
+        class: "more",
+        open: !!buildQuestionView.open,
+        ontoggle: ({ target }) => {
+          buildQuestionView.open = target.open;
+        },
+      },
+      h("summary", { "data-key": "build-question-tools" }, "Question tools"),
       h(
-        "select",
-        {
-          class: "input sm",
-          "aria-label": "Search Build question field",
-          onchange: (event) => {
-            buildQuestionView.searchField = event.target.value;
-            refreshQuestionVisibility();
-          },
-        },
-        [
-          ["all", "All question fields"],
-          ["id", "Ids only"],
-          ["instructions", "Instructions only"],
-          ["criteria", "Criteria only"],
-          ["choiceKeys", "Choice keys only"],
-          ["descriptions", "Criterion descriptions only"],
-        ].map(([value, label]) =>
-          h("option", { value, selected: (buildQuestionView.searchField || "all") === value }, label),
-        ),
-      ),
-      h("input", {
-        class: "input sm",
-        type: "search",
-        "aria-label": "Exclude Build question text",
-        placeholder: "Exclude text in search field",
-        value: buildQuestionView.exclude || "",
-        oninput: (event) => {
-          buildQuestionView.exclude = event.target.value;
-          refreshQuestionVisibility();
-        },
-      }),
-      h("input", {
-        class: "input sm",
-        type: "search",
-        "aria-label": "Build question id prefix",
-        placeholder: "Id starts with",
-        value: buildQuestionView.idPrefix || "",
-        oninput: (event) => {
-          buildQuestionView.idPrefix = event.target.value;
-          refreshQuestionVisibility();
-        },
-      }),
-      [
-        ["minCriteria", "Minimum defined criteria"],
-        ["maxCriteria", "Maximum defined criteria"],
-        ["minInstructions", "Minimum instruction characters"],
-        ["maxInstructions", "Maximum instruction characters"],
-      ].map(([key, label]) =>
-        h("input", {
-          class: "input sm",
-          type: "number",
-          min: "0",
-          step: "1",
-          "aria-label": label,
-          placeholder: label,
-          value: buildQuestionView[key] || "",
-          oninput: (event) => {
-            buildQuestionView[key] = event.target.value;
-            refreshQuestionVisibility();
-          },
-        }),
-      ),
-      h(
-        "select",
-        {
-          class: "input sm",
-          "aria-label": "Filter Build question type",
-          onchange: (event) => {
-            buildQuestionView.type = event.target.value;
-            refreshQuestionVisibility();
-          },
-        },
-        ["all", ...TYPES].map((type) =>
-          h(
-            "option",
-            { value: type, selected: buildQuestionView.type === type },
-            type === "all" ? "All question types" : type,
-          ),
-        ),
-      ),
-      [
-        ["instructions", "Instructions"],
-        ["criteria", "Defined criteria"],
-        ["expectations", "Human expectations"],
-      ].map(([field, label]) =>
+        "div",
+        { class: "stack gap-3" },
+        filters
+          ? h(
+              "div",
+              { class: "tool-fields" },
+              [
+                ["query", "Search", "search", "Search Build questions"],
+                [
+                  "searchField",
+                  "Search in",
+                  [
+                    ["all", "All question fields"],
+                    ["id", "Ids only"],
+                    ["instructions", "Instructions only"],
+                    ["criteria", "Criteria only"],
+                    ["choiceKeys", "Choice keys only"],
+                    ["descriptions", "Criterion descriptions only"],
+                  ],
+                  "Search Build question field",
+                ],
+                ["exclude", "Exclude text", "search", "Exclude Build question text"],
+                ["idPrefix", "Id starts with", "search", "Build question id prefix"],
+                [
+                  "type",
+                  "Type",
+                  ["all", ...TYPES].map((type) => [type, type === "all" ? "All question types" : type]),
+                  "Filter Build question type",
+                ],
+                ["instructions", "Instructions", "with", "Filter Build instructions"],
+                ["criteria", "Defined criteria", "with", "Filter Build defined criteria"],
+                ["expectations", "Human expectations", "with", "Filter Build human expectations"],
+                ["minCriteria", "Minimum defined criteria", "number"],
+                ["maxCriteria", "Maximum defined criteria", "number"],
+                ["minInstructions", "Minimum instruction characters", "number"],
+                ["maxInstructions", "Maximum instruction characters", "number"],
+              ].map((field) => filterField(h, context, ...field)),
+            )
+          : null,
         h(
-          "label",
-          { class: "faint" },
-          label,
-          " ",
-          h(
-            "select",
-            {
-              class: "input sm",
-              "aria-label": `Filter Build ${label.toLowerCase()}`,
-              onchange: (event) => {
-                buildQuestionView[field] = event.target.value;
-                refreshQuestionVisibility();
-              },
-            },
-            [
-              ["all", "Any"],
-              ["with", "With"],
-              ["without", "Without"],
-            ].map(([value, text]) =>
-              h("option", { value, selected: (buildQuestionView[field] || "all") === value }, text),
-            ),
-          ),
-        ),
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          id: "build-copy-shown",
-          disabled: !shown,
-          onclick: () =>
-            copyText(
-              visibleBuildQuestions()
-                .map((row) => row.id)
-                .join("\n"),
-            ),
-        },
-        "Copy shown ids",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          id: "build-download-shown-json",
-          disabled: !shown,
-          onclick: () => shareShownQuestions(),
-        },
-        "Download shown questions JSON",
-      ),
-      [false, true].map((last) =>
-        h(
-          "button",
-          {
-            class: "btn sm ghost",
-            id: `build-move-shown-${last ? "last" : "first"}`,
-            disabled: !shown,
-            onclick: () => {
-              W.questions = moveShownQuestionsToEdge(W.questions, visibleBuildQuestions(), last);
-              markBuildEdited();
-              render();
-            },
-          },
-          last ? "Move shown last" : "Move shown first",
-        ),
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          id: "build-duplicate-shown",
-          disabled: !shown,
-          onclick: () => {
-            W.questions = duplicateShownQuestions(W.questions, visibleBuildQuestions());
-            markBuildEdited();
-            render();
-          },
-        },
-        "Duplicate shown",
-      ),
-      h(
-        "button",
-        {
-          class: "btn sm ghost",
-          onclick: () => {
-            for (const key of Object.keys(buildQuestionView)) delete buildQuestionView[key];
-            Object.assign(buildQuestionView, { query: "", type: "all" });
-            render();
-          },
-        },
-        "Clear question filters",
-      ),
-      [true, false].map((collapse) =>
-        h(
-          "button",
-          {
-            class: "btn sm ghost",
-            onclick: () => {
+          "div",
+          { class: "cluster gap-1" },
+          [true, false].map((collapse) =>
+            tool(collapse ? "Collapse shown" : "Expand shown", () => {
               for (const row of visibleBuildQuestions()) {
                 if (collapse) buildEditState().collapsed.add(row);
                 else buildEditState().collapsed.delete(row);
               }
               render();
+            }),
+          ),
+          [false, true].map((last) =>
+            tool(
+              last ? "Move shown last" : "Move shown first",
+              () => {
+                W.questions = moveShownQuestionsToEdge(W.questions, visibleBuildQuestions(), last);
+                markBuildEdited();
+                render();
+              },
+              `build-move-shown-${last ? "last" : "first"}`,
+            ),
+          ),
+          tool(
+            "Duplicate shown",
+            () => {
+              W.questions = duplicateShownQuestions(W.questions, visibleBuildQuestions());
+              markBuildEdited();
+              render();
             },
-          },
-          collapse ? "Collapse shown" : "Expand shown",
+            "build-duplicate-shown",
+          ),
+          tool(
+            "Copy shown ids",
+            () =>
+              copyText(
+                visibleBuildQuestions()
+                  .map((row) => row.id)
+                  .join("\n"),
+              ),
+            "build-copy-shown",
+          ),
+          tool("Download shown questions JSON", () => shareShownQuestions(), "build-download-shown-json"),
         ),
+        panels,
       ),
     ),
     h(
-      "span",
-      { class: "faint", id: "build-question-count", "aria-live": "polite" },
-      `${shown} of ${W.questions.length} questions shown. Run and export include every question.`,
+      "div",
+      { class: "cluster text-sm", id: "build-question-status", hidden: shown === W.questions.length },
+      h(
+        "span",
+        { class: "muted", id: "build-question-count", "aria-live": "polite" },
+        `${shown} of ${W.questions.length} questions shown. Run and export include every question.`,
+      ),
+      tool("Clear question filters", () => {
+        for (const key of Object.keys(buildQuestionView)) if (!/open$/i.test(key)) delete buildQuestionView[key];
+        Object.assign(buildQuestionView, { query: "", type: "all" });
+        render();
+      }),
     ),
     h(
       "p",
-      { class: "faint", id: "build-question-no-match", hidden: shown > 0 },
+      { class: "faint text-sm", id: "build-question-no-match", hidden: shown > 0 },
       "No questions match. Clear filters to show every question.",
     ),
   );
@@ -372,102 +285,53 @@ export function shareAuthoringQuestions(format, singleIndex = null) {
   downloadText(filename, text, mime);
 }
 
-export function renderBuildAuthoringTools() {
+export function renderBuildAuthoringTools(filters = true) {
   const shown = visibleBuildQuestions();
-  const selector = (field, label, options) =>
-    h(
-      "label",
-      { class: "faint" },
-      label,
-      " ",
-      h(
-        "select",
-        {
-          class: "input sm",
-          "aria-label": label,
-          onchange: (event) => {
-            buildQuestionView[field] = event.target.value;
-            refreshQuestionVisibility();
-          },
-        },
-        options.map(([value, text]) =>
-          h("option", { value, selected: (buildQuestionView[field] || "all") === value }, text),
-        ),
-      ),
-    );
+  const context = { view: buildQuestionView, refresh: refreshQuestionVisibility };
   return h(
     "details",
     {
+      class: "more",
       ontoggle: (event) => {
         buildQuestionView.toolsOpen = event.target.open;
       },
       open: !!buildQuestionView.toolsOpen,
     },
-    h("summary", {}, "Advanced authoring tools"),
+    h("summary", { "data-key": "build-authoring" }, "Advanced authoring tools"),
     h(
       "div",
-      { class: "grid", style: { gap: "8px", marginTop: "8px" } },
+      { class: "stack gap-3" },
+      filters
+        ? h(
+            "div",
+            { class: "tool-fields" },
+            [
+              ["idSuffix", "Id ends with", "search", "Build question id suffix"],
+              ["idExact", "Exact id", "search", "Exact Build question id"],
+              ["minIdCharacters", "Minimum id characters", "number"],
+              ["maxIdCharacters", "Maximum id characters", "number"],
+              ["minInstructionLines", "Minimum instruction lines", "number"],
+              ["maxInstructionLines", "Maximum instruction lines", "number"],
+              [
+                "instructionFormat",
+                "Instruction format",
+                [
+                  ["all", "Any format"],
+                  ["structured", "JSON object or array"],
+                  ["text", "Text and other literals"],
+                ],
+              ],
+              ["placeholders", "Blank criterion placeholders", "with"],
+              ["unnamedChoice", "Unnamed Choice descriptions", "with"],
+              ["duplicateKeys", "Repeated Choice keys", "with"],
+              ["duplicateIds", "Repeated question ids", "with"],
+              ["references", "Backticked references", "with"],
+            ].map((field) => filterField(h, context, ...field)),
+          )
+        : null,
       h(
         "div",
-        { class: "chips" },
-        [
-          ["idSuffix", "Build question id suffix", "Id ends with"],
-          ["idExact", "Exact Build question id", "Exact id"],
-        ].map(([field, label, placeholder]) =>
-          h("input", {
-            class: "input sm",
-            type: "search",
-            value: buildQuestionView[field] || "",
-            "aria-label": label,
-            placeholder,
-            oninput: (event) => {
-              buildQuestionView[field] = event.target.value;
-              refreshQuestionVisibility();
-            },
-          }),
-        ),
-        [
-          ["minIdCharacters", "Minimum id characters"],
-          ["maxIdCharacters", "Maximum id characters"],
-          ["minInstructionLines", "Minimum instruction lines"],
-          ["maxInstructionLines", "Maximum instruction lines"],
-        ].map(([field, label]) =>
-          h("input", {
-            class: "input sm",
-            type: "number",
-            min: 0,
-            step: 1,
-            value: buildQuestionView[field] ?? "",
-            "aria-label": label,
-            placeholder: label,
-            oninput: (event) => {
-              buildQuestionView[field] = event.target.value;
-              refreshQuestionVisibility();
-            },
-          }),
-        ),
-        selector("instructionFormat", "Instruction format", [
-          ["all", "Any format"],
-          ["structured", "JSON object or array"],
-          ["text", "Text and other literals"],
-        ]),
-        [
-          ["placeholders", "Blank criterion placeholders"],
-          ["unnamedChoice", "Unnamed Choice descriptions"],
-          ["duplicateKeys", "Repeated Choice keys"],
-          ["duplicateIds", "Repeated question ids"],
-          ["references", "Backticked references"],
-        ].map(([field, label]) =>
-          selector(field, label, [
-            ["all", "Any"],
-            ["with", "With"],
-            ["without", "Without"],
-          ]),
-        ),
-      ),
-      h(
-        "div",
-        { class: "chips" },
+        { class: "cluster gap-1" },
         [
           ["first", "First shown question"],
           ["last", "Last shown question"],
@@ -475,7 +339,7 @@ export function renderBuildAuthoringTools() {
           h(
             "button",
             {
-              class: "btn sm",
+              class: "btn sm ghost",
               id: `build-${direction}-shown`,
               disabled: !shown.length,
               onclick: () =>
@@ -497,12 +361,14 @@ export function renderBuildAuthoringTools() {
           ),
         ),
       ),
-      h("p", { class: "faint", id: "build-authoring-summary", "aria-live": "polite" }, authoringSummaryText()),
-      h(
-        "p",
-        { class: "faint" },
-        "Filters inspect authored content only. Repeated ids and Choice keys use trimmed, case-sensitive identities. Instruction lines include empty lines; an empty instruction has zero lines. No model calls or saved changes.",
-      ),
+      h("p", { class: "faint text-sm", id: "build-authoring-summary", "aria-live": "polite" }, authoringSummaryText()),
+      filters
+        ? h(
+            "p",
+            { class: "faint text-sm" },
+            "Filters inspect authored content only. Repeated ids and Choice keys use trimmed, case-sensitive identities. Instruction lines include empty lines; an empty instruction has zero lines. No model calls or saved changes.",
+          )
+        : null,
     ),
   );
 }
@@ -511,9 +377,9 @@ function cleanupBuildQuestions(action) {
   if (buildRawText !== null)
     return toast("Apply the Raw JSON edits before using content cleanup or diagnostics.", "error");
   const replaceRows = (rows) => {
-    const collapsed = buildEditState().collapsed;
+    const { collapsed, open } = buildEditState();
     rows.forEach((row, index) => {
-      if (collapsed.has(W.questions[index])) collapsed.add(row);
+      for (const set of [collapsed, open]) if (set?.has(W.questions[index])) set.add(row);
     });
     W.questions = rows;
   };
@@ -552,8 +418,9 @@ function cleanupBuildQuestions(action) {
   }
 }
 
-export function renderBuildContentTools() {
+export function renderBuildContentTools(filters = true) {
   return renderBuildRefinements(h, {
+    filters,
     view: buildQuestionView,
     refresh: refreshQuestionVisibility,
     preview: buildCleanupPreview,

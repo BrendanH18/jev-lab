@@ -83,7 +83,7 @@ test("stale request snapshots include state, question wording/order and exact im
 });
 
 test("editing updates the stale warning and save guard without replacing the focused editor", () => {
-  const nodes = { "#build-stale": { style: {} }, "#build-validation": {}, "#build-save-test": {} };
+  const nodes = { "#build-stale": {}, "#build-validation": {}, "#build-save-test": {} };
   const W = { result: {}, exported: {}, lint: {}, questions: [] };
   let stale = true;
   const edit = new Function(
@@ -99,19 +99,19 @@ test("editing updates the stale warning and save guard without replacing the foc
     () => "duplicate id",
   );
   edit();
-  assert.equal(nodes["#build-stale"].style.display, "");
+  assert.equal(nodes["#build-stale"].hidden, false);
   assert.equal(nodes["#build-save-test"].disabled, true);
   assert.equal(nodes["#build-validation"].textContent, "duplicate id");
   assert.equal(W.lint, null);
   stale = false;
   edit();
-  assert.equal(nodes["#build-stale"].style.display, "none");
+  assert.equal(nodes["#build-stale"].hidden, true);
   assert.equal(nodes["#build-save-test"].disabled, false);
 });
 
 test("a status refresh cannot restore a model superseded while the request was in flight", async () => {
-  const common = readFileSync(new URL("common.js", JS_DIR), "utf8");
-  const refresh = common.match(/async function refreshStatus\(\) \{.*?\n\}/s)[0];
+  const source = readFileSync(new URL("api.js", JS_DIR), "utf8");
+  const refresh = source.match(/async function refreshStatus\(\) \{.*?\n\}/s)[0];
   let releaseStatus;
   const response = new Promise((resolve) => {
     releaseStatus = resolve;

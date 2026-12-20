@@ -1,6 +1,6 @@
 // The policy sliders Claims and Reviews share. Moving one updates it in place, so the slider under the pointer is
 // not rebuilt.
-import { h } from "./common.js";
+import { h } from "./dom.js";
 
 // `policy` is the page's policy object, written in place. `moved(key, set)` runs after each change; a page whose cuts
 // must stay in order calls `set` to move the other cut too.

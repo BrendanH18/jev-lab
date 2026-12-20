@@ -1,21 +1,10 @@
-import {
-  $,
-  answerCard,
-  api,
-  barRow,
-  callStats,
-  choiceBars,
-  focusLost,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  statusBadge,
-  toast,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { answerCard, barRow, choiceBars } from "./answers.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, focusLost, h, mount } from "./dom.js";
+import { callStats, icon, statusBadge } from "./icons.js";
+import { toast } from "./toast.js";
 import { policySliders } from "./policy-sliders.js";
 
 const S = {
@@ -48,10 +37,10 @@ const FLAG_LABELS = {
 };
 const PRIORITY_TONE = { P1: "critical", P2: "warning", P3: "" };
 const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+const starLabel = (n) => `${n} of 5 stars`;
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   S.setup = await api("/api/reviews/setup");
   S.policy = { ...S.setup.policy };
   useExample(S.setup.examples[0], false);
@@ -95,7 +84,7 @@ function renderForm() {
     "select",
     { class: "input", "aria-label": "Stars" },
     [5, 4, 3, 2, 1].map((n) =>
-      h("option", { value: n, selected: n === r.stars, "aria-label": `${n} of 5 stars` }, `${stars(n)} ${n}`),
+      h("option", { value: n, selected: n === r.stars, "aria-label": starLabel(n) }, `${stars(n)} ${n}`),
     ),
   );
   starSelect.addEventListener("change", () => setStars(Number(starSelect.value)));
@@ -172,27 +161,15 @@ async function check() {
 }
 
 // ---------- result ----------
+const section = (label, ...body) => h("div", {}, h("div", { class: "section-label" }, label), body);
+
+const CHECK_LOOK = { escalate: ["blk", "alert"], moderate: ["info", "eye"], info: ["info", "minus"] };
 function checkRow(c) {
-  const cls = c.ok
-    ? "ok"
-    : c.level === "escalate"
-      ? "blk"
-      : c.level === "moderate" || c.level === "info"
-        ? "info"
-        : "no";
-  const ic = c.ok
-    ? "check"
-    : c.level === "escalate"
-      ? "alert"
-      : c.level === "moderate"
-        ? "eye"
-        : c.level === "info"
-          ? "minus"
-          : "hand";
+  const [tone, ic] = c.ok ? ["ok", "check"] : CHECK_LOOK[c.level] || ["no", "hand"];
   return h(
     "div",
     { class: "check" },
-    h("span", { class: cls }, icon(ic)),
+    h("span", { class: tone }, icon(ic)),
     h("div", {}, h("b", {}, c.label), " ", h("span", { class: "muted" }, c.detail)),
   );
 }
@@ -200,15 +177,11 @@ function checkRow(c) {
 function answerDisclosure(result) {
   return h(
     "details",
-    { open: $("#result details")?.open },
-    h(
-      "summary",
-      { class: "muted", style: { cursor: "pointer", fontSize: "12.5px" } },
-      `All ${Object.keys(result.answers).length} answers from the one call`,
-    ),
+    { class: "more", open: $("#result details")?.open },
+    h("summary", {}, `All ${Object.keys(result.answers).length} answers from the one call`),
     h(
       "div",
-      { class: "answers", style: { marginTop: "10px" } },
+      { class: "answers" },
       Object.entries(result.answers).map(([qid, value]) => answerCard(qid, value, result.trace.request.questions[qid])),
     ),
   );
@@ -225,7 +198,7 @@ function renderResult() {
   const ev = t.evidence;
   const p = r.policy;
   const focusDisclosure = document.activeElement?.matches("#result summary, #retry-decision");
-  const legend = (qid, value) => (r.answers[qid]?.legend || {})[String(Math.round(value))] || "";
+  const legend = (qid, value) => r.answers[qid]?.legend?.[Math.round(value)] || "";
 
   mount(
     "#result",
@@ -239,7 +212,7 @@ function renderResult() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "16px" } },
+      { class: "panel-body grid" },
       h(
         "div",
         { class: "decision" },
@@ -247,8 +220,8 @@ function renderResult() {
         h("span", { class: "team" }, t.team_label),
         h("span", { class: `badge ${PRIORITY_TONE[t.priority] || ""}` }, t.priority),
         t.flags.map((f) => h("span", { class: "badge accent" }, icon("alert"), FLAG_LABELS[f] || f)),
-        h("div", { style: { flex: 1 } }),
-        h("span", { class: "redecide-note" }, S.note2),
+        h("div", { class: "spacer" }),
+        S.note2 ? h("span", { class: "redecide-note" }, S.note2) : null,
       ),
       h(
         "ul",
@@ -263,19 +236,12 @@ function renderResult() {
       h(
         "div",
         { class: "result-grid" },
+        section("Checks · plain code", h("div", { class: "checks" }, t.checks.map(checkRow))),
         h(
           "div",
-          { class: "checks" },
-          h("div", { class: "section-label" }, "Checks · plain code"),
-          t.checks.map(checkRow),
-        ),
-        h(
-          "div",
-          { class: "grid", style: { gap: "14px" } },
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, "Judgments · Noul"),
+          { class: "grid" },
+          section(
+            "Judgments · Noul",
             h(
               "div",
               { class: "bars" },
@@ -284,29 +250,21 @@ function renderResult() {
               barRow("Wants a reply", ev.wants_reply, { top: ev.wants_reply >= p.wants_reply_at }),
             ),
           ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, `Severity · Score ${ev.severity.toFixed(2)} / 3`),
-            h("div", { class: "scale-note" }, legend("severity", ev.severity)),
+          section(
+            `Severity · Score ${ev.severity.toFixed(2)} / 3`,
+            h("div", { class: "muted text-sm" }, legend("severity", ev.severity)),
           ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, `Tone of the words · Score ${ev.tone.toFixed(2)} / 4`),
-            h("div", { class: "scale-note" }, legend("tone", ev.tone)),
+          section(
+            `Tone of the words · Score ${ev.tone.toFixed(2)} / 4`,
+            h("div", { class: "muted text-sm" }, legend("tone", ev.tone)),
             h(
               "div",
-              { class: "scale-note" },
-              `${stars(ev.stars)} is level ${ev.stars - 1} of 4 · ${ev.rating_gap.toFixed(2)} levels apart`,
+              { class: "muted text-sm" },
+              h("span", { role: "img", "aria-label": starLabel(ev.stars) }, stars(ev.stars)),
+              ` is level ${ev.stars - 1} of 4 · ${ev.rating_gap.toFixed(2)} levels apart`,
             ),
           ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, "Topic · Choice"),
-            choiceBars(r.answers.topic, TOPIC_LABELS, 3),
-          ),
+          section("Topic · Choice", choiceBars(r.answers.topic, TOPIC_LABELS, 3)),
         ),
       ),
       answerDisclosure(r),

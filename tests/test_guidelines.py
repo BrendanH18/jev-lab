@@ -10,8 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import server  # noqa: E402
-from helpers import FakeClient  # noqa: E402
+from helpers import FakeClient, call, make_app  # noqa: E402
 from jev import (
     agreement,
     bundles,
@@ -24,6 +23,7 @@ from jev import (
     upgrade,
     workbench,
 )
+from jev.web.routes import ROUTES  # noqa: E402
 from jev.workbench import WorkbenchError  # noqa: E402
 
 Q = {
@@ -79,6 +79,7 @@ class Temp(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self._orig = workbench.WORKBENCH_DIR
         workbench.WORKBENCH_DIR = self.dir
+        self.app = make_app(self)
 
     def tearDown(self):
         workbench.WORKBENCH_DIR = self._orig
@@ -265,7 +266,7 @@ class DatasetTests(Temp):
     def test_server_save_reports_dropped_guidelines(self):
         self.save()
         fewer = {k: v for k, v in Q.items() if k != "tone"}
-        out = server.api_wb_dataset_save({"name": "Tickets", "rows": rows(), "questions": fewer})
+        out = call(self.app, "/api/workbench/datasets", {"name": "Tickets", "rows": rows(), "questions": fewer})
         self.assertIn("tone", out["guidelines_dropped"][0])
         self.assertEqual(out["dataset"]["guidelines"], 2)
 
@@ -274,40 +275,50 @@ class DatasetTests(Temp):
         checks.save_check("tickets", SPEC)
         testsplit.lock("tickets", 0.25)
         before = workbench.load_dataset("tickets")
-        self.assertEqual(server.api_wb_guidelines({"id": "tickets"})["guidelines"], {})
-        out = server.api_wb_guidelines_save({"id": "tickets", "guidelines": GUIDES})
+        self.assertEqual(call(self.app, "/api/workbench/datasets/guidelines", {"id": "tickets"})["guidelines"], {})
+        out = call(self.app, "/api/workbench/datasets/guidelines/save", {"id": "tickets", "guidelines": GUIDES})
         self.assertEqual(out["guidelines"], guidelines.validate(GUIDES, Q))
         self.assertEqual(out["dataset"]["guidelines"], 3)
         after = workbench.load_dataset("tickets")
         for key in ("rows", "questions", "check", "test", "saved_at"):
             self.assertEqual(after[key], before[key], key)
-        loaded = server.api_wb_guidelines({"id": "tickets"})
+        loaded = call(self.app, "/api/workbench/datasets/guidelines", {"id": "tickets"})
         self.assertEqual(loaded["guidelines"], out["guidelines"])
         self.assertEqual(loaded["questions"], before["questions"])
         self.assertEqual(loaded["warnings"], [])
         with self.assertRaises(WorkbenchError):
-            server.api_wb_guidelines_save({"id": "tickets", "guidelines": {"nope": {"note": "x"}}})
+            call(
+                self.app,
+                "/api/workbench/datasets/guidelines/save",
+                {"id": "tickets", "guidelines": {"nope": {"note": "x"}}},
+            )
         self.assertEqual(
             workbench.load_dataset("tickets")["guidelines"], out["guidelines"], "a failed save changes nothing"
         )
-        server.api_wb_guidelines_save({"id": "tickets", "guidelines": {}})
+        call(self.app, "/api/workbench/datasets/guidelines/save", {"id": "tickets", "guidelines": {}})
         self.assertNotIn("guidelines", workbench.load_dataset("tickets"))
-        self.assertIn(("POST", "/api/workbench/datasets/guidelines"), server.ROUTES)
-        self.assertIn(("POST", "/api/workbench/datasets/guidelines/save"), server.ROUTES)
+        self.assertIn(("POST", "/api/workbench/datasets/guidelines"), ROUTES)
+        self.assertIn(("POST", "/api/workbench/datasets/guidelines/save"), ROUTES)
 
     def test_a_stale_editor_cannot_replace_newer_guidelines(self):
         self.save()
-        opened = server.api_wb_guidelines({"id": "tickets"})
+        opened = call(self.app, "/api/workbench/datasets/guidelines", {"id": "tickets"})
         self.assertEqual(opened["revision"], workbench.dataset_revision(workbench.load_dataset("tickets")))
-        newer = server.api_wb_guidelines_save(
-            {"id": "tickets", "guidelines": {"dept": {"note": "Newer note"}}, "expected_revision": opened["revision"]}
+        newer = call(
+            self.app,
+            "/api/workbench/datasets/guidelines/save",
+            {"id": "tickets", "guidelines": {"dept": {"note": "Newer note"}}, "expected_revision": opened["revision"]},
         )
         path = self.dir / "datasets" / "tickets.json"
         before = path.read_bytes()
         revisions = sorted((self.dir / "datasets" / ".history").rglob("*.json"))
         for expected in (opened["revision"], None):  # an explicit null fails the comparison too
             with self.subTest(expected=expected), self.assertRaisesRegex(workbench.DatasetChanged, "Select Load"):
-                server.api_wb_guidelines_save({"id": "tickets", "guidelines": GUIDES, "expected_revision": expected})
+                call(
+                    self.app,
+                    "/api/workbench/datasets/guidelines/save",
+                    {"id": "tickets", "guidelines": GUIDES, "expected_revision": expected},
+                )
         self.assertEqual(path.read_bytes(), before, "a stale save writes nothing")
         self.assertEqual(sorted((self.dir / "datasets" / ".history").rglob("*.json")), revisions, "nor history")
         self.assertEqual(workbench.load_dataset("tickets")["guidelines"], newer["guidelines"])
@@ -334,7 +345,12 @@ class DatasetTests(Temp):
         with self.assertRaises(workbench.DatasetChanged):
             guidelines.save("tickets", {}, expected_revision=after_first)
         # Older API clients that omit the field skip the guard.
-        self.assertEqual(server.api_wb_guidelines_save({"id": "tickets", "guidelines": {}})["guidelines"], {})
+        self.assertEqual(
+            call(self.app, "/api/workbench/datasets/guidelines/save", {"id": "tickets", "guidelines": {}})[
+                "guidelines"
+            ],
+            {},
+        )
 
     def test_load_reports_a_hand_edited_guideline_for_a_missing_question(self):
         self.save()

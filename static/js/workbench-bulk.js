@@ -1,23 +1,12 @@
 // Bulk tab: the rows box and its pictures, running the questions over every row, the results table with its
 // label controls, and the order of the panels below it.
-import {
-  $,
-  api,
-  currentStatus,
-  debounce,
-  h,
-  handleError,
-  icon,
-  mount,
-  ms,
-  num,
-  pct,
-  prepareImage,
-  statusBadge,
-  toast,
-  usd,
-} from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, currentStatus, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { ms, num, pct, usd } from "./format.js";
+import { icon, statusBadge } from "./icons.js";
+import { prepareImage } from "./photos.js";
+import { toast } from "./toast.js";
 import { bulkPreflightBody, checkBulkPreflight } from "./bulk-preflight.js";
 import { bulkRetryContext, bulkRetryRows, bulkRetryPlan, mergeBulkRetry, clearBulkRetryReports } from "./bulk-retry.js";
 import { datasetEditsBody, confirmDatasetEditsDiscard, datasetEditsUnsaved } from "./dataset-edits.js";
@@ -109,7 +98,7 @@ function markUnsaved() {
   const labeling = $("#prelabel-panel");
   if (labeling) mount(labeling, prelabelBody());
   const el = $("#ds-unsaved");
-  if (el) el.style.display = bulkUnsaved() ? "" : "none";
+  if (el) el.hidden = !bulkUnsaved();
 }
 
 // Replace the rows box, after a confirm when that would lose unsaved rows or labels.
@@ -261,7 +250,7 @@ function currentBulkRetryPlan() {
 }
 
 let bulkRetryListening = false;
-// Every request refreshes the status a moment later (common.js), and the retry plan reads only its model. Redraw the
+// Every request refreshes the status a moment later (api.js), and the retry plan reads only its model. Redraw the
 // chooser only when that changes: a redraw while the mouse button is down on one of its controls drops the click.
 let bulkRetryModel;
 function onBulkRetryStatus() {
@@ -301,8 +290,8 @@ function bulkRetryControls() {
     ? h(
         "details",
         {
+          class: "more",
           open: selection.open,
-          style: { flexBasis: "100%" },
           ontoggle: (e) => {
             if (e.target.isConnected) selection.open = e.target.open;
           },
@@ -310,10 +299,10 @@ function bulkRetryControls() {
         h("summary", { id: "bulk-retry-summary" }, `Choose retry rows · ${plan.indices.length} selected`),
         h(
           "div",
-          { class: "grid", style: { gap: "8px", paddingTop: "8px" } },
+          { class: "stack" },
           h(
             "div",
-            { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
+            { class: "cluster" },
             h(
               "label",
               {},
@@ -359,18 +348,18 @@ function bulkRetryControls() {
             ),
             h(
               "span",
-              { class: "faint", style: { fontSize: "12px" } },
+              { class: "faint text-xs" },
               "Filters keep your selection; the retry includes selected rows in every filter.",
             ),
           ),
           h(
             "div",
-            { class: "grid", id: "bulk-retry-list", style: { gap: "6px", maxHeight: "260px", overflow: "auto" } },
+            { class: "stack", id: "bulk-retry-list" },
             visible.length
               ? visible.map((row) =>
                   h(
                     "label",
-                    { style: { display: "flex", gap: "8px", alignItems: "start", fontSize: "12px" } },
+                    { class: "retry-row" },
                     h("input", {
                       type: "checkbox",
                       id: `bulk-retry-row-${row.index}`,
@@ -405,7 +394,7 @@ function bulkRetryControls() {
     estimateLine(h, api, "bulk", () => currentBulkRetryPlan().body),
     h(
       "span",
-      { class: "faint", style: { fontSize: "12px" } },
+      { class: "faint text-xs" },
       plan.reason ||
         "Only selected unanswered rows make new calls. Successful answers and your labels stay in this page; totals include every attempt.",
     ),
@@ -454,7 +443,7 @@ export function renderBulk() {
       b.csv.columns = {};
       render();
     });
-    return h("label", { class: "toggle", style: { gap: "6px" } }, r, h("span", { class: "track" }), label);
+    return h("label", { class: "toggle" }, r, h("span", { class: "track" }), label);
   };
   const runBtn = h(
     "button",
@@ -464,7 +453,7 @@ export function renderBulk() {
   );
   return h(
     "div",
-    { class: "grid", style: { gap: "16px" } },
+    { class: "grid" },
     h(
       "div",
       { class: "grid wb-grid" },
@@ -516,71 +505,58 @@ export function renderBulk() {
           rows,
           h(
             "p",
-            { class: "faint", style: { fontSize: "12px", marginTop: "8px" } },
-            "Put labels on a JSON row under ",
+            { class: "faint text-xs mt-2" },
+            "Put human labels in a JSON row's ",
             h("code", {}, '"_expect"'),
             ", keyed by question id: ",
-            h("code", {}, '{"text": "…", "_expect": {"department": "billing", "wants_refund": true}}'),
-            ". Labels never reach the model; Calibrate scores the answers against them. ",
-            "A row's ",
-            h("code", {}, '"_image"'),
-            " names a picture, sent with the row as ",
-            h("code", {}, "photo"),
-            ", so questions can ask about ",
-            h("code", {}, "`photo`"),
-            " and Box questions can run. Label a Box with its edges: ",
-            h("code", {}, '{"left": 0.4, "top": 0.3, "right": 0.7, "bottom": 0.6}'),
-            ".",
+            h("code", {}, '{"text": "…", "_expect": {"department": "billing"}}'),
+            ". Labels never reach the model.",
           ),
         ),
       ),
       h(
         "div",
-        { class: "grid", style: { gap: "16px" } },
-        renderDatasets(),
+        { class: "panel" },
+        h("div", { class: "panel-head" }, h("h2", {}, "Questions to run on every row")),
         h(
           "div",
-          { class: "panel" },
-          h("div", { class: "panel-head" }, h("h2", {}, "Questions to run on every row")),
+          { class: "panel-body stack gap-3" },
+          src(
+            "current",
+            questionEditorError()
+              ? "Current Build questions (invalid)"
+              : `Current Build questions (${Object.keys(current).length})`,
+          ),
+          b.source === "current" && questionEditorError()
+            ? h("p", { class: "text-critical", role: "alert" }, questionEditorError())
+            : null,
+          src("sample", `Sample: support triage (${Object.keys(b.sampleQuestions || {}).length})`),
+          b.dataset.questions
+            ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
+            : null,
           h(
             "div",
-            { class: "panel-body grid", style: { gap: "10px" } },
-            src(
-              "current",
-              questionEditorError()
-                ? "Current Build questions (invalid)"
-                : `Current Build questions (${Object.keys(current).length})`,
-            ),
-            b.source === "current" && questionEditorError()
-              ? h("p", { class: "critical-text", role: "alert" }, questionEditorError())
-              : null,
-            src("sample", `Sample: support triage (${Object.keys(b.sampleQuestions || {}).length})`),
-            b.dataset.questions
-              ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
-              : null,
-            h(
-              "p",
-              { class: "faint", style: { fontSize: "12px" } },
-              "Each row is its own live request; they run 8 at a time and count against the session budget. Cap: 200 rows per run. The sample rows carry labels for the sample questions.",
-            ),
-            h("div", { id: "dataset-health" }, healthBody()),
-            bulkPreflightBody(),
-            h(
-              "div",
-              {},
-              runBtn,
-              " ",
-              estimateLine(h, api, "bulk", () =>
-                Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
-              ),
+            { class: "cluster" },
+            runBtn,
+            estimateLine(h, api, "bulk", () =>
+              Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
             ),
           ),
+          h(
+            "p",
+            { class: "faint text-xs" },
+            "Each row is one live request that counts against the session budget, up to 200 rows a run.",
+          ),
+          h("div", { class: "divider" }),
+          h("div", { id: "dataset-health" }, healthBody()),
+          bulkPreflightBody(),
         ),
       ),
     ),
-    datasetEditsBody(),
-    h("div", { id: "prelabel-panel" }, prelabelBody()),
     b.csv.open ? renderImport() : null,
+    renderDatasets(),
+    h("div", { id: "prelabel-panel" }, prelabelBody()),
+    datasetEditsBody(),
     b.gateExport ? renderGateExport() : null,
     b.result && W.advanced ? renderCosts() : null,
     b.result && W.advanced ? renderCalibrate() : null,
@@ -835,19 +811,11 @@ function renderBulkTable() {
         h("button", { class: "btn sm", onclick: downloadBulkCsv }, "Download CSV"),
       ),
     ),
-    h(
-      "div",
-      {
-        class: "panel-body",
-        id: "bulk-retry",
-        style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" },
-      },
-      bulkRetryControls(),
-    ),
+    h("div", { class: "panel-body cluster", id: "bulk-retry" }, bulkRetryControls()),
     tests
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px", margin: "8px 16px 0" } },
+          { class: "faint text-xs bulk-tests" },
           icon("eye"),
           ` ${tests} test row${tests === 1 ? "" : "s"}: their answers stay hidden and no tuning panel reads them. Score a gate on them from Policy's Test rows.`,
         )
@@ -915,9 +883,9 @@ function bulkTableBody() {
               b.pictures[r.row?._image]
                 ? h("img", { src: b.pictures[r.row._image], alt: r.row._image, class: "row-thumb" })
                 : null,
-              isTest(r) ? h("span", { class: "badge", style: { marginRight: "6px" } }, "test") : null,
+              isTest(r) ? [h("span", { class: "badge" }, "test"), " "] : null,
               rowText(r.row),
-              r.error ? h("div", { style: { color: "var(--critical-text)", fontSize: "12px" } }, r.error) : null,
+              r.error ? h("div", { class: "text-critical text-xs" }, r.error) : null,
             ),
             qids.map((q) => {
               if (isTest(r) && r.answers?.[q])
@@ -941,9 +909,7 @@ function bulkTableBody() {
                       "span",
                       {},
                       h("span", { class: "cell-choice" }, v.text),
-                      v.sub
-                        ? h("span", { class: "faint", style: { marginLeft: "6px", fontSize: "11.5px" } }, v.sub)
-                        : null,
+                      v.sub ? [" ", h("span", { class: "faint text-xs" }, v.sub)] : null,
                     ),
               );
             }),

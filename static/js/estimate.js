@@ -2,7 +2,7 @@
 // The server builds the requests the run would send and adds up the high estimate each live call holds against the
 // session budget, so a preview is an upper bound, never a measured cost. It makes no model call and reserves nothing.
 // The formatting and confirm logic are free of the DOM so tests/js can import them; estimateLine takes the page's h()
-// and api() so this module never imports common.js.
+// and api() so this module never imports dom.js.
 
 const ENDPOINT = "/api/workbench/estimate";
 const WAIT_MS = 400; // debounce after typing
@@ -132,7 +132,7 @@ function requestOf(line) {
 function show(line, text, warn = false, title = "") {
   line.el.textContent = text;
   line.el.title = title;
-  line.el.style.color = warn ? "var(--warning-text)" : "";
+  line.el.className = `text-xs ${warn ? "text-warning" : "faint"}`;
 }
 
 async function refresh(line) {
@@ -190,7 +190,7 @@ function onStatus(event) {
 // A compact line to put next to a paid run button. getBody() returns the body the run would post (without kind), or
 // null; it is read again after any typing on the page (debounced) and whenever the page renders a new line.
 export function estimateLine(h, api, kind, getBody) {
-  const el = h("span", { class: "faint", "aria-live": "polite", style: { fontSize: "12px" } });
+  const el = h("span", { class: "text-xs faint", "aria-live": "polite" });
   const line = { el, kind, getBody, api, key: null };
   lines.add(line);
   if (!listening && typeof document !== "undefined") {

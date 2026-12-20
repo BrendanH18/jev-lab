@@ -28,7 +28,13 @@ export const exampleBrowserDefaults = () => ({
   typeMix: "all",
   pinned: "all",
 });
-const exampleBrowserView = { ...exampleBrowserDefaults(), expanded: new Set(), outlines: new Set(), pins: new Set() };
+const exampleBrowserView = {
+  ...exampleBrowserDefaults(),
+  expanded: new Set(),
+  outlines: new Set(),
+  pins: new Set(),
+  panels: new Set(),
+};
 
 export function exampleMetadata(example) {
   const questions = Object.values(example.questions || {});
@@ -122,12 +128,26 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     if (typeSummary) typeSummary.textContent = exampleTypeSummary(visible);
     for (const button of shownTools) button.disabled = !visible.length;
   };
+  // A disclosure that stays as the person left it when the view or its cards are rebuilt.
+  const more = (opened, key, summary, ...children) =>
+    h(
+      "details",
+      {
+        class: "more",
+        open: opened.has(key),
+        ontoggle: (event) => {
+          if (event.target.open) opened.add(key);
+          else opened.delete(key);
+        },
+      },
+      h("summary", {}, summary),
+      children,
+    );
   const select = (label, key, options) =>
     h(
       "label",
-      { class: "faint" },
+      { class: "field" },
       label,
-      " ",
       h(
         "select",
         {
@@ -142,23 +162,21 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         options.map(([value, text]) => h("option", { value, selected: view[key] === value }, text)),
       ),
     );
-  const controls = h(
-    "div",
-    { class: "grid", style: { gap: "10px" } },
-    h("input", {
-      class: "input",
-      type: "search",
-      value: view.query,
-      placeholder: "Search examples in the selected scope",
-      "aria-label": "Search examples",
-      oninput: (event) => {
-        view.query = event.target.value;
-        refresh();
-      },
-    }),
+  const search = h("input", {
+    class: "input",
+    type: "search",
+    value: view.query,
+    placeholder: "Search examples in the selected scope",
+    "aria-label": "Search examples",
+    oninput: (event) => {
+      view.query = event.target.value;
+      refresh();
+    },
+  });
+  const filters = [
     h(
       "div",
-      { style: { display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" } },
+      { class: "tool-fields" },
       select("Example question type", "type", [
         ["all", "Any type"],
         ["choice", "Choice"],
@@ -192,9 +210,13 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         ["criteria-fewest", "Fewest authored criteria"],
         ["criteria-most", "Most authored criteria"],
       ]),
+    ),
+    h(
+      "div",
+      { class: "cluster" },
       h(
         "label",
-        { class: "faint" },
+        { class: "muted text-sm" },
         h("input", {
           type: "checkbox",
           checked: view.compact,
@@ -205,15 +227,14 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         }),
         " Compact example cards",
       ),
-      h("button", { class: "btn sm ghost", onclick: resetView }, "Reset example view"),
+      h("button", { class: "btn sm", onclick: resetView }, "Reset example view"),
     ),
-  );
+  ];
   const bound = (label, key) =>
     h(
       "label",
-      { class: "faint" },
+      { class: "field" },
       label,
-      " ",
       h("input", {
         class: "input sm",
         type: "number",
@@ -227,13 +248,13 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         },
       }),
     );
-  const advanced = h(
-    "details",
-    {},
-    h("summary", {}, "Advanced example discovery"),
+  const advanced = more(
+    view.panels,
+    "advanced",
+    "Advanced example discovery",
     h(
       "div",
-      { class: "grid", style: { gap: "10px" } },
+      { class: "tool-fields" },
       select("Example search scope", "searchScope", [
         ["all", "All authored descriptions"],
         ["title", "Title"],
@@ -247,27 +268,27 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         ["all", "Every word"],
         ["any", "Any word"],
       ]),
-      h("input", {
-        class: "input",
-        type: "search",
-        value: view.exclude,
-        "aria-label": "Exclude example text",
-        placeholder: "Exclude phrase in selected scope",
-        oninput: (event) => {
-          view.exclude = event.target.value;
-          refresh();
-        },
-      }),
       h(
-        "div",
-        { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
-        bound("Minimum example questions", "minQuestions"),
-        bound("Maximum example questions", "maxQuestions"),
-        bound("Minimum example criteria", "minCriteria"),
-        bound("Maximum example criteria", "maxCriteria"),
-        bound("Minimum authored state bytes", "minStateBytes"),
-        bound("Maximum authored state bytes", "maxStateBytes"),
+        "label",
+        { class: "field" },
+        "Exclude phrase in selected scope",
+        h("input", {
+          class: "input sm",
+          type: "search",
+          value: view.exclude,
+          "aria-label": "Exclude example text",
+          oninput: (event) => {
+            view.exclude = event.target.value;
+            refresh();
+          },
+        }),
       ),
+      bound("Minimum example questions", "minQuestions"),
+      bound("Maximum example questions", "maxQuestions"),
+      bound("Minimum example criteria", "minCriteria"),
+      bound("Maximum example criteria", "maxCriteria"),
+      bound("Minimum authored state bytes", "minStateBytes"),
+      bound("Maximum authored state bytes", "maxStateBytes"),
       select("Example type mix", "typeMix", [
         ["all", "Any type mix"],
         ["mixed", "Multiple question types"],
@@ -278,46 +299,26 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         ["with", "Pinned only"],
         ["without", "Unpinned only"],
       ]),
-      h(
-        "p",
-        { class: "faint" },
-        "Byte counts describe authored UTF-8 state only, not spend. Pins last for this page session.",
-      ),
+    ),
+    h(
+      "p",
+      { class: "faint text-sm mt-2" },
+      "Byte counts describe authored UTF-8 state only, not spend. Pins last for this page session.",
     ),
   );
   const card = (example) => {
     const meta = exampleMetadata(example);
-    const disclosure = (expanded) => ({
-      open: expanded.has(example.id),
-      ontoggle: (event) => {
-        if (!event.target.isConnected) return;
-        if (event.target.open) expanded.add(example.id);
-        else expanded.delete(example.id);
-      },
-    });
-    const details = h(
-      "details",
-      disclosure(view.expanded),
-      h("summary", {}, "Preview authored request"),
+    const details = more(
+      view.expanded,
+      example.id,
+      "Preview authored request",
       h("p", { class: "faint" }, "Authored inputs and questions only. Open in Build to edit or make a live call."),
-      h(
-        "pre",
-        {
-          style: {
-            maxHeight: "300px",
-            overflow: "auto",
-            whiteSpace: "pre-wrap",
-            overflowWrap: "anywhere",
-            fontSize: "12px",
-          },
-        },
-        exampleRequestJson(example),
-      ),
+      h("pre", { class: "code prewrap wrap-any" }, exampleRequestJson(example)),
     );
-    const outline = h(
-      "details",
-      disclosure(view.outlines),
-      h("summary", {}, "Question outline"),
+    const outline = more(
+      view.outlines,
+      example.id,
+      "Question outline",
       h(
         "ol",
         {},
@@ -357,11 +358,11 @@ export function renderExamplesBrowser(h, examples, onOpen) {
       ),
       h(
         "div",
-        { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+        { class: "cluster gap-1" },
         h(
           "button",
           {
-            class: "btn sm primary",
+            class: "btn sm",
             "aria-label": `Open in Build: ${example.title}`,
             onclick: () => {
               if (onOpen(structuredClone(example)) === true && location.hash !== "#build") {
@@ -374,7 +375,7 @@ export function renderExamplesBrowser(h, examples, onOpen) {
         pin,
         h(
           "button",
-          { class: "btn sm", onclick: () => save(exampleRequestJson(example), "example-request.json") },
+          { class: "btn sm ghost", onclick: () => save(exampleRequestJson(example), "example-request.json") },
           "Download authored request",
         ),
       ),
@@ -383,7 +384,7 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     );
   };
   cards = h("div", { class: "gallery", id: "example-cards" });
-  count = h("p", { class: "faint", role: "status", "aria-live": "polite" });
+  count = h("p", { class: "faint text-sm", role: "status", "aria-live": "polite" });
   download = h(
     "button",
     {
@@ -438,32 +439,37 @@ export function renderExamplesBrowser(h, examples, onOpen) {
     save(exampleMetadataCsv(shown().map(exampleMetadata)), "example-metadata.csv", "text/csv;charset=utf-8"),
   );
   const shownTools = [pinShown, unpinShown, copyShown, csv];
-  const tools = h(
-    "div",
-    { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
-    pinShown,
-    unpinShown,
-    copyShown,
-    csv,
-  );
-  typeSummary = h("p", { class: "faint", "aria-live": "polite" });
-  feedback = h("p", { class: "faint", role: "status" });
+  typeSummary = h("p", { class: "faint text-sm", "aria-live": "polite" });
+  feedback = h("p", { class: "faint text-sm", role: "status" });
   refresh();
   root = h(
     "div",
-    { class: "grid", id: "examples-browser", style: { gap: "16px" } },
+    { class: "grid", id: "examples-browser" },
     h(
       "p",
-      { class: "muted" },
+      { class: "muted measure" },
       "Starting points for ordinary software. Browse the authored requests, then open one in Build to edit and run it. Browsing makes no model calls.",
     ),
-    controls,
-    advanced,
-    count,
-    typeSummary,
-    tools,
-    feedback,
-    h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } }, expand, collapse, download),
+    h(
+      "div",
+      { class: "stack" },
+      search,
+      more(
+        view.panels,
+        "tools",
+        "Filters and tools",
+        h(
+          "div",
+          { class: "stack gap-3" },
+          filters,
+          advanced,
+          h("div", { class: "cluster" }, pinShown, unpinShown, copyShown, csv, expand, collapse, download),
+          typeSummary,
+          feedback,
+        ),
+      ),
+      count,
+    ),
     cards,
   );
   return root;

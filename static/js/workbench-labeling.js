@@ -1,6 +1,11 @@
 // Labels: pre-run labeling of missing labels (jev/prelabel.py) and the Review labels panel (jev/review.py).
-import { $, api, debounce, h, handleError, icon, mount, pct, photoView, statusBadge, toast } from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, more, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { pct } from "./format.js";
+import { icon, statusBadge } from "./icons.js";
+import { photoView } from "./photos.js";
+import { toast } from "./toast.js";
 import { labelProgress, visibleLabels, nextLabel, labelShortcut } from "./prelabel.js";
 import { W, canon } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
@@ -218,10 +223,10 @@ function preparedLabelCsv(state, report) {
       : null;
   return h(
     "div",
-    { class: "panel-body grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "div",
-      {},
+      { class: "cluster" },
       draftFile,
       h("button", { class: "btn sm", disabled: state.busy, onclick: downloadPreparedDraft }, "Download labeling draft"),
       h(
@@ -231,13 +236,8 @@ function preparedLabelCsv(state, report) {
       ),
     ),
     h(
-      "p",
-      { class: "faint" },
-      "Draft files include eligible tuning inputs, questions, and your draft labels across all slices. Keep the original rows and questions for a matching restore. Existing labels, held-out inputs, and model answers are excluded; pictures travel separately. Restore previews before merging into drafts. Apply and Save remain explicit.",
-    ),
-    h(
       "div",
-      {},
+      { class: "cluster" },
       file,
       h(
         "button",
@@ -248,18 +248,18 @@ function preparedLabelCsv(state, report) {
     ),
     h(
       "p",
-      { class: "faint" },
-      "Download includes this slice's eligible tuning rows with blank label columns. The missing column lists which questions need labels on each row. Edit only those label:<question> cells; keep row_id, input, and missing unchanged. Existing labels and held-out rows are excluded. Pictures remain separate; share the named files if needed. Imports can include rows from any slice of this same rows/questions snapshot.",
+      { class: "faint text-xs" },
+      "Drafts cover every slice, the CSV this one. Fill in the label:<question> columns only. Both need the same rows and questions to come back, leave out held-out rows, and carry no pictures.",
     ),
     preview
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h("b", {}, `${preview.counts.matched} rows matched · ${preview.counts.labels} labels imported`),
           h(
             "p",
-            { class: "faint" },
-            "Preview only. Accept merges nonblank cells into drafts, replacing drafts for the same cells. Other drafts remain. Apply labels to rows and Save dataset are still required.",
+            { class: "faint text-xs" },
+            "Preview only. Accept replaces drafts for the same cells and keeps the rest. Then apply the labels to the rows and save.",
           ),
           h(
             "div",
@@ -289,11 +289,11 @@ function preparedLabelCsv(state, report) {
           ),
           h(
             "div",
-            {},
+            { class: "cluster" },
             h(
               "button",
               {
-                class: "btn sm primary",
+                class: "btn sm",
                 disabled: state.busy || !preview.counts.labels,
                 onclick: acceptPreparedLabels,
               },
@@ -352,74 +352,35 @@ export function prelabelBody() {
         nextPreparedLabel(direction);
       },
     },
-    h("div", { class: "panel-head" }, h("h2", {}, "Label before running")),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
+      { class: "panel-head" },
+      h("h2", {}, "Label before running"),
+      h("div", { class: "spacer" }),
       h(
-        "div",
-        {},
-        h(
-          "button",
-          { class: "btn sm", disabled: state.busy, onclick: () => prepareLabels() },
-          state.busy ? "Preparing labels…" : "Label missing rows",
-        ),
+        "button",
+        { class: "btn sm", disabled: state.busy, onclick: () => prepareLabels() },
+        state.busy ? "Preparing labels…" : "Label missing rows",
       ),
+    ),
+    h(
+      "div",
+      { class: "panel-body stack gap-3" },
       h(
         "p",
-        { class: "faint" },
-        "Fill blank Choice, Noul, and Score labels on tuning rows before a paid run. Existing labels and held-out rows stay unchanged. No model calls. Apply updates the rows box; Save dataset keeps the changes. Box and array rows must be labeled in JSON.",
+        { class: "muted text-sm" },
+        "Fill blank Choice, Noul, and Score labels on tuning rows before a paid run. Existing labels and held-out rows stay unchanged.",
       ),
       report
         ? h(
             "div",
-            { class: "grid", style: { gap: "10px" } },
+            { class: "stack gap-3" },
             agreeQuestions(report.questions),
             h(
               "p",
               { class: "muted" },
               `${filled} of ${report.missing} missing labels filled across ${report.eligible} tuning rows · showing ${report.items.length} rows`,
             ),
-            h(
-              "label",
-              {},
-              "Filter by field ",
-              h(
-                "select",
-                {
-                  class: "input sm",
-                  "aria-label": "Labeling slice field",
-                  disabled: state.busy,
-                  onchange: (e) => prepareLabels(e.target.value || null),
-                },
-                h("option", { value: "", selected: report.field === null }, "All rows"),
-                report.fields.map((f) => h("option", { value: f.name, selected: report.field === f.name }, f.name)),
-              ),
-            ),
-            report.field
-              ? h(
-                  "label",
-                  {},
-                  "Value ",
-                  h(
-                    "select",
-                    {
-                      class: "input sm",
-                      "aria-label": "Labeling slice value",
-                      disabled: state.busy,
-                      onchange: (e) => prepareLabels(report.field, e.target.value === "" ? null : e.target.value),
-                    },
-                    h("option", { value: "", selected: report.value === null }, "All values"),
-                    report.values.map((v) =>
-                      h(
-                        "option",
-                        { value: v.value, selected: report.value === v.value },
-                        `${v.shown} (${v.rows} rows)`,
-                      ),
-                    ),
-                  ),
-                )
-              : null,
             !report.items.length
               ? h(
                   "p",
@@ -427,7 +388,6 @@ export function prelabelBody() {
                   "No missing labels in these tuning rows for Choice, Noul, or Score questions.",
                 )
               : null,
-            preparedLabelCsv(state, report),
             h(
               "div",
               { role: "status", class: "muted", id: "prelabel-status" },
@@ -435,11 +395,51 @@ export function prelabelBody() {
             ),
             h(
               "div",
-              { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+              { class: "queue-filters" },
               h(
                 "label",
-                {},
-                "Labeling status ",
+                { class: "field" },
+                "Filter by field",
+                h(
+                  "select",
+                  {
+                    class: "input sm",
+                    "aria-label": "Labeling slice field",
+                    disabled: state.busy,
+                    onchange: (e) => prepareLabels(e.target.value || null),
+                  },
+                  h("option", { value: "", selected: report.field === null }, "All rows"),
+                  report.fields.map((f) => h("option", { value: f.name, selected: report.field === f.name }, f.name)),
+                ),
+              ),
+              report.field
+                ? h(
+                    "label",
+                    { class: "field" },
+                    "Value",
+                    h(
+                      "select",
+                      {
+                        class: "input sm",
+                        "aria-label": "Labeling slice value",
+                        disabled: state.busy,
+                        onchange: (e) => prepareLabels(report.field, e.target.value === "" ? null : e.target.value),
+                      },
+                      h("option", { value: "", selected: report.value === null }, "All values"),
+                      report.values.map((v) =>
+                        h(
+                          "option",
+                          { value: v.value, selected: report.value === v.value },
+                          `${v.shown} (${v.rows} rows)`,
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+              h(
+                "label",
+                { class: "field" },
+                "Labeling status",
                 h(
                   "select",
                   {
@@ -466,12 +466,12 @@ export function prelabelBody() {
             ),
             h(
               "p",
-              { class: "faint" },
-              "Filters change the rows shown. Apply includes drafts from every slice. Next follows the current slice and wraps to the first incomplete row. While focused in this panel, Ctrl/⌘+Enter goes to the next incomplete row; Ctrl/⌘+Shift+Enter goes to the previous one. Tab and arrow keys keep their usual behavior.",
+              { class: "faint text-xs" },
+              "Filters change only the rows shown. Ctrl/⌘+Enter goes to the next incomplete row, with Shift to the previous one.",
             ),
             h(
               "div",
-              { id: "prelabel-queue", class: "grid", style: { gap: "10px" } },
+              { id: "prelabel-queue", class: "queue-list" },
               report.items.length && !visible.length
                 ? h("p", { class: "muted" }, "No rows match this labeling status.")
                 : null,
@@ -479,16 +479,15 @@ export function prelabelBody() {
                 h(
                   "div",
                   {
-                    class: "panel-body",
+                    class: "queue-item",
                     id: `prelabel-row-${item.index}`,
                     "data-prelabel-index": item.index,
                     tabindex: "-1",
-                    style: { border: "1px solid var(--border)", borderRadius: "8px" },
                   },
                   h("b", {}, `Row ${item.index + 1}`),
                   h(
                     "pre",
-                    { class: "code", style: { whiteSpace: "pre-wrap" } },
+                    { class: "code prewrap" },
                     typeof item.row === "string" ? item.row : JSON.stringify(item.row, null, 2),
                   ),
                   item.row?._image && W.bulk.pictures[item.row._image]
@@ -505,7 +504,7 @@ export function prelabelBody() {
                     const current = labelText(drafts[item.index]?.[qid], question.type);
                     return h(
                       "label",
-                      {},
+                      { class: "queue-label" },
                       qid,
                       h("p", { class: "faint" }, stringify(question.instructions)),
                       h(
@@ -545,14 +544,15 @@ export function prelabelBody() {
             ),
             h(
               "button",
-              { class: "btn sm primary", disabled: state.busy || !filled, onclick: applyPreparedLabels },
+              { class: "btn sm", disabled: state.busy || !filled, onclick: applyPreparedLabels },
               `Apply ${filled} labels to rows`,
             ),
             h(
               "p",
-              { class: "faint" },
-              "Apply includes drafts in every slice. Changing rows or questions discards the draft view. Applying clears old Bulk results; run again to score the new labels.",
+              { class: "faint text-xs" },
+              "Apply includes drafts in every slice and clears old Bulk results. Changing the rows or questions first discards these drafts.",
             ),
+            more("prelabel", "Labeling drafts and CSV", preparedLabelCsv(state, report)),
           )
         : null,
     ),
@@ -592,6 +592,7 @@ export async function rereview() {
 }
 // The threshold moved: re-rank Label next in place, without rebuilding the slider under the pointer.
 export const reviewSoon = debounce(async () => {
+  if (!W.bulk.result) return; // the rows were replaced while this waited
   await rereview();
   if ($("#review")) mount("#review", ...reviewBody());
 }, 250);
@@ -606,17 +607,16 @@ export function renderReview() {
       { class: "panel-head" },
       icon("eye"),
       h("h2", {}, "Review labels"),
-      h("span", { class: "faint", style: { fontSize: "12px" } }, "computed from these answers, no extra calls"),
+      h("span", { class: "faint text-xs" }, "computed from these answers, no extra calls"),
     ),
-    h("div", { class: "panel-body grid", id: "review", style: { gap: "16px" } }, ...reviewBody()),
+    h("div", { class: "panel-body stack gap-4", id: "review" }, ...reviewBody()),
   );
 }
 
 function reviewBody() {
   const b = W.bulk;
   const rep = b.review.report;
-  if (!rep)
-    return [h("p", { class: "faint", style: { fontSize: "13px" } }, "Review appears once the answers can be read.")];
+  if (!rep) return [h("p", { class: "faint text-sm" }, "Review appears once the answers can be read.")];
   return [checkLabels(rep), labelNext(rep)];
 }
 
@@ -651,18 +651,14 @@ function checkLabels(rep) {
     { class: "cal-h" },
     `Check labels · ${open.length} ${open.length === 1 ? "disagreement" : "disagreements"}`,
     strong
-      ? h(
-          "span",
-          { class: "badge warning", style: { marginLeft: "8px" } },
-          `${strong} likely label ${strong === 1 ? "error" : "errors"}`,
-        )
+      ? [" ", h("span", { class: "badge warning" }, `${strong} likely label ${strong === 1 ? "error" : "errors"}`)]
       : null,
   );
-  const note = (text) => h("p", { class: "muted", style: { fontSize: "13px" } }, text);
+  const note = (text) => h("p", { class: "muted text-sm" }, text);
   if (!labeled)
     return h(
       "div",
-      { class: "grid", style: { gap: "6px" } },
+      { class: "stack" },
       head,
       note(
         invalid
@@ -672,7 +668,7 @@ function checkLabels(rep) {
     );
   const summary = h(
     "p",
-    { class: "faint", style: { fontSize: "12.5px" } },
+    { class: "faint text-xs" },
     `Checked ${labeled} ${labeled === 1 ? "label" : "labels"} across ${counts.filter((q) => q.labeled).length} of ${counts.length} questions`,
     kept ? `; you kept ${kept} as right` : "",
     invalid
@@ -683,7 +679,7 @@ function checkLabels(rep) {
   if (!open.length)
     return h(
       "div",
-      { class: "grid", style: { gap: "6px" } },
+      { class: "stack" },
       head,
       note(
         rep.suspects.length
@@ -695,10 +691,10 @@ function checkLabels(rep) {
   const shown = b.review.all.suspects ? open : open.slice(0, REVIEW_SHOWN);
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     head,
     note(
-      `Answers that disagree with their label, lowest probability on the label first. When Jev gave the label ${pct(rep.strong_at)} or less, the label is often the mistake, or the question reads differently to Jev than to you. One wrong label on a confident answer counts against accuracy at every threshold. Fix the label, or keep it if it is right.`,
+      `Answers that disagree with their label, lowest probability on the label first. At ${pct(rep.strong_at)} or less the label is often the mistake. Fix it, or keep it if it is right.`,
     ),
     h(
       "div",
@@ -739,15 +735,14 @@ function checkLabels(rep) {
                 { class: "mono" },
                 pct(s.label_probability, 1),
                 s.strong
-                  ? h(
-                      "span",
-                      {
-                        class: "badge warning",
-                        style: { marginLeft: "6px" },
-                        title: `Jev gave this label ${pct(rep.strong_at)} or less`,
-                      },
-                      "check first",
-                    )
+                  ? [
+                      " ",
+                      h(
+                        "span",
+                        { class: "badge warning", title: `Jev gave this label ${pct(rep.strong_at)} or less` },
+                        "check first",
+                      ),
+                    ]
                   : null,
               ),
               h("td", { class: "mono" }, s.signal.toFixed(2)),
@@ -782,30 +777,24 @@ function labelNext(rep) {
   const b = W.bulk;
   const qid = rep.question;
   const head = h("h3", { class: "cal-h" }, qid ? `Label next · ${qid}` : "Label next");
-  const note = (text) => h("p", { class: "muted", style: { fontSize: "13px" } }, text);
+  const note = (text) => h("p", { class: "muted text-sm" }, text);
   if (!qid)
     return h(
       "div",
-      { class: "grid", style: { gap: "6px" } },
+      { class: "stack" },
       head,
       note("Choose a Choice, Noul, or Score question in Calibrate to rank its unlabeled rows."),
     );
-  if (!rep.next.length)
-    return h(
-      "div",
-      { class: "grid", style: { gap: "6px" } },
-      head,
-      note(`Every answered row has a label for “${qid}”.`),
-    );
+  if (!rep.next.length) return h("div", { class: "stack" }, head, note(`Every answered row has a label for “${qid}”.`));
   const rowsBy = new Map(b.result.results.map((r) => [r.index, r]));
   const shown = b.review.all.next ? rep.next : rep.next.slice(0, REVIEW_SHOWN);
   const t = rep.threshold.toFixed(2);
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     head,
     note(
-      `${rep.next.length} answered ${rep.next.length === 1 ? "row has" : "rows have"} no label for “${qid}”. Those nearest Calibrate's threshold, ${SIGNALS[rep.signal]} ≥ ${t}, come first: just above it they are automated now, and just below it they would be if the threshold dropped, so their labels decide whether it can move. Moving the slider re-ranks them.`,
+      `${rep.next.length} answered ${rep.next.length === 1 ? "row has" : "rows have"} no label for “${qid}”. Those nearest Calibrate's threshold, ${SIGNALS[rep.signal]} ≥ ${t}, come first, since their labels decide whether it can move.`,
     ),
     h(
       "div",
@@ -841,7 +830,8 @@ function labelNext(rep) {
                 "td",
                 {},
                 h("span", { class: "cell-choice" }, x.answer),
-                h("span", { class: "faint", style: { marginLeft: "6px", fontSize: "11.5px" } }, pct(x.top)),
+                " ",
+                h("span", { class: "faint text-xs" }, pct(x.top)),
               ),
               h("td", { class: "mono" }, x.signal.toFixed(2)),
               h("td", {}, x.above ? statusBadge("execute", "Auto") : statusBadge("review")),

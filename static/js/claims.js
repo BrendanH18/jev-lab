@@ -1,28 +1,12 @@
-import {
-  $,
-  answerCard,
-  api,
-  barRow,
-  callStats,
-  choiceBars,
-  currentStatus,
-  debounce,
-  focusLost,
-  h,
-  handleError,
-  icon,
-  initChrome,
-  inspect,
-  mount,
-  money,
-  openSettings,
-  pct,
-  photoView,
-  prepareImage,
-  statusBadge,
-  toast,
-} from "./common.js";
-import { installPalette } from "./palette.js";
+import { answerCard, barRow, choiceBars } from "./answers.js";
+import { api, currentStatus, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect, openSettings } from "./dialogs.js";
+import { $, debounce, focusLost, h, mount } from "./dom.js";
+import { money, pct } from "./format.js";
+import { callStats, icon, statusBadge } from "./icons.js";
+import { photoView, prepareImage } from "./photos.js";
+import { toast } from "./toast.js";
 import { policySliders } from "./policy-sliders.js";
 
 const S = {
@@ -36,6 +20,7 @@ const S = {
   policyRev: 0,
   running: false,
   note2: "",
+  showAnswers: false,
 };
 
 const DECISION_LABELS = {
@@ -53,12 +38,10 @@ const KIND_LABELS = {
 };
 
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   S.setup = await api("/api/claims/setup");
   S.policy = { ...S.setup.policy };
   useExample(S.setup.examples[0], false);
-  renderResult();
   renderPolicy();
   renderModelNote();
   window.addEventListener("jev:status", renderModelNote);
@@ -69,13 +52,10 @@ function claimNote(note) {
 }
 
 function updateClaim({ order = S.order, note = S.note, image = S.image }) {
-  const changed =
-    order !== S.order ||
-    (note !== S.note && claimNote(note) !== claimNote(S.note)) ||
-    image?.sample !== S.image?.sample ||
-    image?.data_base64 !== S.image?.data_base64;
+  const newPhoto = image?.sample !== S.image?.sample || image?.data_base64 !== S.image?.data_base64;
+  const changed = newPhoto || order !== S.order || (note !== S.note && claimNote(note) !== claimNote(S.note));
   Object.assign(S, { order, note, image });
-  if (changed && S.result) {
+  if (newPhoto || (changed && S.result)) {
     S.result = null;
     renderResult();
   }
@@ -140,8 +120,12 @@ function renderForm() {
       },
     },
     icon("upload"),
-    h("span", {}, "Upload or drop a photo"),
-    h("span", { class: "faint", style: { fontSize: "11.5px" } }, "Resized in your browser to fit 280–1568 px"),
+    h(
+      "div",
+      {},
+      "Upload or drop a photo",
+      h("div", { class: "faint text-xs" }, "Resized in your browser to fit 280–1568 px"),
+    ),
   );
   drop.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -202,38 +186,13 @@ function renderForm() {
       { class: "order-facts" },
       h("dt", {}, "Items"),
       h("dd", {}, order.items),
-      h("dt", {}, "Customer"),
-      h("dd", {}, order.customer),
-      h("dt", {}, "Total"),
-      h("dd", { class: "mono" }, money(order.total)),
       h("dt", {}, "Status"),
       h("dd", {}, order.status === "delivered" ? `Delivered ${order.days_since_delivery} days ago` : order.status),
       h("dt", {}, "Refunded"),
       h("dd", {}, order.refunded ? "Yes" : "No"),
     ),
     h("label", { class: "field" }, h("span", {}, "Customer's note"), note),
-    h(
-      "div",
-      { class: "field" },
-      h("span", {}, "Photo"),
-      S.image
-        ? h(
-            "div",
-            { class: "picked" },
-            photoView(S.image.url, [], { alt: S.image.about || S.image.name || "Uploaded photo" }),
-            h(
-              "div",
-              { class: "faint", style: { fontSize: "11.5px" } },
-              S.image.sample
-                ? `Sample drawing: ${S.image.about}`
-                : `${S.image.name} · resized to ${S.image.width}×${S.image.height} JPEG`,
-            ),
-          )
-        : null,
-      thumbs,
-      drop,
-      file,
-    ),
+    h("div", { class: "field" }, h("span", {}, "Photo"), thumbs, drop, file),
     run,
   );
   if (selection && !S.running) {
@@ -301,13 +260,15 @@ async function check() {
 }
 
 // ---------- result ----------
+const section = (label, ...body) => h("div", {}, h("div", { class: "section-label" }, label), body);
+
+const CHECK_LOOK = { reject: ["blk", "stop"], retake: ["info", "image"] };
 function checkRow(c) {
-  const cls = c.ok ? "ok" : c.level === "reject" ? "blk" : c.level === "retake" ? "info" : "no";
-  const ic = c.ok ? "check" : c.level === "reject" ? "stop" : c.level === "retake" ? "image" : "hand";
+  const [tone, ic] = c.ok ? ["ok", "check"] : CHECK_LOOK[c.level] || ["no", "hand"];
   return h(
     "div",
     { class: "check" },
-    h("span", { class: cls }, icon(ic)),
+    h("span", { class: tone }, icon(ic)),
     h("div", {}, h("b", {}, c.label), " ", h("span", { class: "muted" }, c.detail)),
   );
 }
@@ -319,14 +280,31 @@ function inspectResult() {
   });
 }
 
+// Before a check, the result panel shows the chosen photo where the checked one will be.
+function renderPhoto() {
+  const { url, about, name, sample, width, height } = S.image;
+  const caption = sample ? `Sample drawing: ${about}` : `${name} · resized to ${width}×${height} JPEG`;
+  mount(
+    "#result",
+    h("div", { class: "panel-head" }, icon("image"), h("h2", {}, "Photo to check")),
+    h(
+      "div",
+      { class: "panel-body result-grid" },
+      photoView(url, [], { alt: about || name || "Uploaded photo", caption }),
+      h(
+        "p",
+        { class: "muted" },
+        "Check the claim to see the decision here. One call answers every photo question at once.",
+      ),
+    ),
+  );
+}
+
 function renderResult() {
   const r = S.result;
-  $("#run").disabled = checkBlocked();
-  if (!r)
-    return mount(
-      "#result",
-      h("div", { class: "empty" }, "Pick a photo and check the claim. One call answers every photo question at once."),
-    );
+  const run = $("#run");
+  if (run) run.disabled = checkBlocked(); // the photo is drawn before the form on the first load
+  if (!r) return renderPhoto();
   if (r.policyRev !== S.policyRev) {
     return mount(
       "#result",
@@ -361,8 +339,6 @@ function renderResult() {
     ? loc.reason || `Box confidence ${pct(loc.confidence)}. Edges are fractions of the image size.`
     : loc.reason;
   const remedy = v.remedy === "full_refund" ? "Full refund" : "50% credit or a replacement";
-  const severityLevel = Math.round(ev.severity);
-  const legend = r.answers.severity?.legend || {};
 
   mount(
     "#result",
@@ -376,15 +352,15 @@ function renderResult() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "16px" } },
+      { class: "panel-body grid" },
       h(
         "div",
         { class: "decision" },
         statusBadge(v.decision, DECISION_LABELS[v.decision], "lg"),
         v.decision === "reject" ? null : h("span", { class: "amount" }, money(v.amount)),
         v.decision === "reject" ? null : h("span", { class: "muted" }, remedy),
-        h("div", { style: { flex: 1 } }),
-        h("span", { class: "redecide-note" }, S.note2),
+        h("div", { class: "spacer" }),
+        S.note2 ? h("span", { class: "redecide-note" }, S.note2) : null,
       ),
       h(
         "ul",
@@ -397,17 +373,10 @@ function renderResult() {
         photoView(S.resultImage.url, boxes, { alt: "Claim photo", caption }),
         h(
           "div",
-          { class: "grid", style: { gap: "14px" } },
-          h(
-            "div",
-            { class: "checks" },
-            h("div", { class: "section-label" }, "Checks · plain code"),
-            v.checks.map(checkRow),
-          ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, "Photo judgments · Noul"),
+          { class: "grid" },
+          section("Checks · plain code", h("div", { class: "checks" }, v.checks.map(checkRow))),
+          section(
+            "Photo judgments · Noul",
             h(
               "div",
               { class: "bars" },
@@ -416,31 +385,26 @@ function renderResult() {
               barRow("Matches the note", ev.matches_note, { top: ev.matches_note >= S.policy.matches_note }),
             ),
           ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, `Severity · Score ${ev.severity.toFixed(2)} / 3`),
-            h("div", { class: "muted", style: { fontSize: "12.5px" } }, legend[String(severityLevel)] || ""),
+          section(
+            `Severity · Score ${ev.severity.toFixed(2)} / 3`,
+            h("div", { class: "muted text-sm" }, r.answers.severity?.legend?.[Math.round(ev.severity)] || ""),
           ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, "Kind of damage · Choice"),
-            choiceBars(r.answers.damage_kind, KIND_LABELS, 3),
-          ),
+          section("Kind of damage · Choice", choiceBars(r.answers.damage_kind, KIND_LABELS, 3)),
         ),
       ),
       h(
         "details",
-        {},
-        h(
-          "summary",
-          { class: "muted", style: { cursor: "pointer", fontSize: "12.5px" } },
-          `All ${Object.keys(r.answers).length} answers from the one call`,
-        ),
+        {
+          class: "more",
+          open: S.showAnswers,
+          ontoggle: (e) => {
+            S.showAnswers = e.currentTarget.open;
+          },
+        },
+        h("summary", {}, `All ${Object.keys(r.answers).length} answers from the one call`),
         h(
           "div",
-          { class: "answers", style: { marginTop: "10px" } },
+          { class: "answers" },
           Object.entries(r.answers).map(([qid, a]) => answerCard(qid, a, r.trace.request.questions[qid])),
         ),
       ),

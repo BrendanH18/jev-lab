@@ -82,10 +82,7 @@ test("deleted dataset search keeps open history mounted and performs no reads or
   await settle();
   const section = ui.deleted();
   const search = nodes(section).find((entry) => entry.attrs["aria-label"] === "Search datasets to recover");
-  const rows = [
-    { dataset: { deletedDataset: "coffee" }, style: {} },
-    { dataset: { deletedDataset: "old" }, style: {} },
-  ];
+  const rows = [{ dataset: { deletedDataset: "coffee" } }, { dataset: { deletedDataset: "old" } }];
   const count = {},
     empty = {};
   const root = {
@@ -93,11 +90,11 @@ test("deleted dataset search keeps open history mounted and performs no reads or
     querySelector: (selector) => (selector === "[data-deleted-count]" ? count : empty),
   };
   search.attrs.oninput({ target: { value: "missing", closest: () => root } });
-  assert.ok(rows.every((row) => row.style.display === "none"));
+  assert.ok(rows.every((row) => row.hidden === true));
   assert.equal(empty.hidden, false);
   search.attrs.oninput({ target: { value: " HARBOR ", closest: () => root } });
-  assert.equal(rows[0].style.display, "");
-  assert.equal(rows[1].style.display, "none");
+  assert.equal(rows[0].hidden, false);
+  assert.equal(rows[1].hidden, true);
   assert.equal(count.textContent, "1 of 2 datasets shown");
   assert.ok(button(ui.deleted(), "Preview restore"), "open history survives search and subsequent renders");
   assert.equal(calls.length, 2);

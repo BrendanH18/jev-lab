@@ -1,5 +1,6 @@
 // Advisory row checks use the same request-state helpers as Bulk, without model calls.
-import { api, h, handleError } from "./common.js";
+import { api, handleError } from "./api.js";
+import { h } from "./dom.js";
 import { W } from "./workbench-state.js";
 import { bulkQuestions, rowsPayload } from "./workbench-bulk-inputs.js";
 import { settleLabels } from "./workbench-bulk.js";
@@ -40,7 +41,7 @@ export function bulkPreflightBody() {
   const current = key === context() ? report : null;
   return h(
     "div",
-    { class: "grid", id: "bulk-preflight", style: { gap: "6px" } },
+    { class: "stack", id: "bulk-preflight" },
     h(
       "div",
       {},
@@ -52,8 +53,8 @@ export function bulkPreflightBody() {
     ),
     h(
       "p",
-      { class: "faint" },
-      "Check referenced state paths and pictures on each input before spending. Advisory only; no model calls or writes. Label values stay hidden.",
+      { class: "faint text-xs" },
+      "Finds state paths and pictures the questions use that a row lacks. No model calls.",
     ),
     current
       ? h(

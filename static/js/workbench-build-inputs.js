@@ -1,7 +1,11 @@
 // Build draft files and request pictures.
 import { parseRequestDraft, parseUniqueJson, requestDraft } from "./build-request.js";
-import { $, api, copyText, h, handleError, icon, photoView, prepareImage, toast } from "./common.js";
-import { downloadText } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { h, more } from "./dom.js";
+import { downloadText } from "./download.js";
+import { icon } from "./icons.js";
+import { photoView, prepareImage } from "./photos.js";
+import { copyText, toast } from "./toast.js";
 import {
   buildContext,
   fromQuestions,
@@ -101,6 +105,9 @@ function removeImage(ref) {
   render();
 }
 
+// Open while the request has pictures, until the person opens or closes it.
+let imagesOpen = null;
+
 export function renderImages() {
   const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/*", class: "hidden" });
   file.addEventListener("change", async () => {
@@ -114,12 +121,20 @@ export function renderImages() {
     }
   });
   const full = W.images.length >= W.maxImages;
+  const open = imagesOpen ?? W.images.length > 0;
   return h(
-    "div",
-    { class: "panel" },
+    "details",
+    {
+      class: "panel",
+      open,
+      // Drawing it open also fires a toggle; that one is not the person's choice.
+      ontoggle: ({ target }) => {
+        if (imagesOpen !== null || target.open !== open) imagesOpen = target.open;
+      },
+    },
     h(
-      "div",
-      { class: "panel-head" },
+      "summary",
+      { class: "panel-head", "data-key": "build-images" },
       h("h2", {}, `Images · ${W.images.length}`),
       h(
         "span",
@@ -129,13 +144,10 @@ export function renderImages() {
         },
         "Dreamer-ready",
       ),
-      h("div", { class: "spacer" }),
-      h("button", { class: "btn sm", disabled: full, onclick: () => file.click() }, icon("upload"), "Upload"),
-      file,
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
+      { class: "panel-body stack gap-3" },
       W.images.length
         ? h(
             "div",
@@ -147,7 +159,7 @@ export function renderImages() {
                 photoView(img.url, [], { alt: img.about || img.name || "Image" }),
                 h(
                   "div",
-                  { class: "grid", style: { gap: "4px", minWidth: 0 } },
+                  { class: "stack gap-1" },
                   h(
                     "button",
                     { class: "ref mono", title: "Copy the reference", onclick: () => copyText(img.ref) },
@@ -156,7 +168,7 @@ export function renderImages() {
                   ),
                   h(
                     "span",
-                    { class: "faint", style: { fontSize: "11.5px" } },
+                    { class: "faint text-xs" },
                     img.sample
                       ? `Sample drawing: ${img.about || img.sample}`
                       : `${img.name || "Upload"} · ${img.format === "png" ? "PNG" : "JPEG"}`,
@@ -194,8 +206,14 @@ export function renderImages() {
         ),
       ),
       h(
+        "div",
+        {},
+        h("button", { class: "btn sm", disabled: full, onclick: () => file.click() }, icon("upload"), "Upload"),
+        file,
+      ),
+      h(
         "p",
-        { class: "faint", style: { fontSize: "12px" } },
+        { class: "faint text-xs" },
         "Each picture gets a reference. Wherever the reference appears in the state or a question, the model sees the picture. Point questions at it by field, such as ",
         h("code", {}, "`photo`"),
         ". Uploads are resized in your browser to 280–1568 px.",
@@ -204,7 +222,8 @@ export function renderImages() {
   );
 }
 
-export function renderBuildDraft() {
+// Draft files, with any other rarely used State control passed in beside them.
+export function renderBuildDraft(...tools) {
   const file = h("input", {
     type: "file",
     accept: ".json,application/json",
@@ -212,20 +231,35 @@ export function renderBuildDraft() {
     onchange: () => previewBuildDraft(file.files[0]),
   });
   const preview = buildDraftPreview;
-  return h(
-    "div",
-    { class: "grid", style: { gap: "8px", marginTop: "10px" } },
-    h(
-      "div",
-      { class: "chips" },
-      h("button", { class: "btn sm", disabled: buildDraftBusy, onclick: downloadBuildDraft }, "Download Build draft"),
-      h("button", { class: "btn sm", disabled: buildDraftBusy, onclick: () => file.click() }, "Restore Build draft"),
-      file,
-    ),
-    h(
-      "p",
-      { class: "faint" },
-      "Keep an unrun request with its questions and pictures. Drafts contain no model answers or API settings. Review your input data before sharing.",
+  return [
+    more(
+      "build-draft",
+      "Drafts and state tools",
+      h(
+        "div",
+        { class: "stack" },
+        h(
+          "div",
+          { class: "cluster" },
+          h(
+            "button",
+            { class: "btn sm", disabled: buildDraftBusy, onclick: downloadBuildDraft },
+            "Download Build draft",
+          ),
+          h(
+            "button",
+            { class: "btn sm", disabled: buildDraftBusy, onclick: () => file.click() },
+            "Restore Build draft",
+          ),
+          file,
+          tools,
+        ),
+        h(
+          "p",
+          { class: "faint text-sm" },
+          "Keep an unrun request with its questions and pictures. Drafts contain no model answers or API settings. Review your input data before sharing.",
+        ),
+      ),
     ),
     preview
       ? h(
@@ -241,25 +275,29 @@ export function renderBuildDraft() {
               `${Object.keys(preview.draft.questions).length} questions · ${Object.keys(preview.draft.images).length} pictures. Accepting replaces the Build request; it makes no model call or saved change.`,
             ),
             h(
-              "button",
-              { class: "btn sm primary", disabled: buildDraftBusy, onclick: acceptBuildDraft },
-              "Accept Build draft",
-            ),
-            h(
-              "button",
-              {
-                class: "btn sm ghost",
-                onclick: () => {
-                  buildDraftPreview = null;
-                  render();
+              "div",
+              { class: "cluster mt-2" },
+              h(
+                "button",
+                { class: "btn sm", disabled: buildDraftBusy, onclick: acceptBuildDraft },
+                "Accept Build draft",
+              ),
+              h(
+                "button",
+                {
+                  class: "btn sm ghost",
+                  onclick: () => {
+                    buildDraftPreview = null;
+                    render();
+                  },
                 },
-              },
-              "Cancel restore",
+                "Cancel restore",
+              ),
             ),
           ),
         )
       : null,
-  );
+  ];
 }
 
 async function downloadBuildDraft() {

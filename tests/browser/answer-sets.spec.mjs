@@ -141,7 +141,7 @@ test("Answer sets fit the guide's cut, attach it to a saved check, and clear it 
   await expect(panel.getByRole("heading", { name: "Rows a person would choose for, from a short list" })).toBeVisible();
   await expect(shortList.getByRole("row")).toHaveCount(1 + 6);
   const replacement = shortList.getByRole("row").filter({ hasText: "Send a replacement filter" });
-  await expect(replacement.locator(".chip")).toHaveText(["returns 55%", "shipping 40%"]);
+  await expect(replacement.locator(".chips .badge")).toHaveText(["returns 55%", "shipping 40%"]);
   await expect(panel.locator("#sets-code")).toContainText(`CUT = ${cut90}\n`);
 
   // By slice: how often the sets hold the right answer for each channel.

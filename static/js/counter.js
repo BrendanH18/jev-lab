@@ -1,5 +1,8 @@
-import { $, api, callStats, debounce, focusLost, h, handleError, initChrome, inspect, mount } from "./common.js";
-import { installPalette } from "./palette.js";
+import { api, handleError } from "./api.js";
+import { initChrome } from "./chrome.js";
+import { inspect } from "./dialogs.js";
+import { $, debounce, focusLost, h, mount } from "./dom.js";
+import { callStats } from "./icons.js";
 
 // draft: the customer message being typed. It survives re-renders and failed sends; a sent turn or a new chat clears it.
 const S = {
@@ -236,62 +239,88 @@ function renderPolicy() {
     h("button", { class: "btn sm", onclick: () => applyPolicy(S.setup.policy) }, "Reset policy"),
   );
 }
+// The chart's lines in order. counter.css gives each its color, and MARKS its shape, so color is never the only cue.
+const SERIES = [
+  ["asks_for_person", "Asks for a person", "person_at", 1],
+  ["frustration", "Frustration, out of 4", "frustration_at", 4],
+  ["missed", "Missed the point", "missed_at", 1],
+  ["resolved", "Resolved", "resolved_at", 1],
+  ["intent_prob", "Top intent", "intent_min", 1],
+];
+const MARKS = [
+  "M-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+  "M-4 -4h8v8h-8z",
+  "M0 -5l5 9h-10z",
+  "M0 -5.5l5.5 5.5l-5.5 5.5l-5.5 -5.5z",
+  "M-1.5 -5h3v3.5h3.5v3h-3.5v3.5h-3v-3.5h-3.5v-3h3.5z",
+];
+function svg(tag, attrs, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+const mark = (series, x, y) => svg("path", { class: "mark", d: MARKS[series], transform: `translate(${x} ${y})` });
+
+function chart() {
+  // Drawn at the panel's width, so the labels keep their size on a phone.
+  const width = Math.max(280, $("#result").clientWidth - 32 || 520);
+  const right = width - 12;
+  const x = (i) => 44 + (i * (right - 56)) / Math.max(1, S.decisions.length - 1);
+  const y = (v) => 215 - v * 190;
+  const label = (at, top, text, anchor = "middle") => svg("text", { x: at, y: top, "text-anchor": anchor }, text);
+  return svg(
+    "svg",
+    {
+      class: "chart",
+      viewBox: `0 0 ${width} 270`,
+      role: "img",
+      "aria-label": "Judgments per customer turn; dashed lines are policy cuts",
+    },
+    svg("path", { class: "axis", d: `M32 20V215H${right}` }),
+    ...[0, 0.5, 1].map((v) => label(24, y(v) + 4, String(v), "end")),
+    ...SERIES.map(([key, , cut, scale], n) => {
+      const points = S.decisions.map((d, i) => [x(i), y(d.evidence[key] / scale)]);
+      const at = y(S.policy[cut] / scale);
+      return svg(
+        "g",
+        { class: `series-${n + 1}` },
+        svg("path", { class: "cut", d: `M32 ${at}H${right}` }),
+        svg("polyline", { class: "trend", points: points.join(" ") }),
+        ...points.map((point) => mark(n, ...point)),
+      );
+    }),
+    ...S.decisions.map((_, i) => label(x(i), 236, String(i + 1))),
+    label(width / 2, 262, "Customer turn · dashed = cut"),
+  );
+}
+
 function renderResult() {
   if (!S.turns.length) return mount("#result", h("p", { class: "empty" }, "Judgments appear after your first call."));
-  const series = [
-    ["asks_for_person", "Asks for a person", "person_at", 1, "#9966cc"],
-    ["frustration", "Frustration / 4", "frustration_at", 4, "#d05a40"],
-    ["missed", "Missed the point", "missed_at", 1, "#b18a19"],
-    ["resolved", "Resolved", "resolved_at", 1, "#21856a"],
-    ["intent_prob", "Top intent", "intent_min", 1, "#377cbd"],
-  ];
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 520 280");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Judgments per customer turn; dashed lines are policy cuts");
-  const add = (tag, attrs, text = "") => {
-    const el = document.createElementNS(ns, tag);
-    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
-    el.textContent = text;
-    svg.append(el);
-  };
-  const x = (i) => 40 + (i * 450) / Math.max(1, S.decisions.length - 1);
-  const y = (v) => 215 - v * 190;
-  add("path", { d: "M40 20V215H500", fill: "none", stroke: "currentColor" });
-  [0, 0.5, 1].forEach((v) => add("text", { x: 4, y: y(v), fill: "currentColor", "font-size": 12 }, String(v)));
-  series.forEach(([key, , cut, scale, color]) => {
-    add("line", {
-      x1: 40,
-      x2: 500,
-      y1: y(S.policy[cut] / scale),
-      y2: y(S.policy[cut] / scale),
-      stroke: color,
-      "stroke-dasharray": "5 5",
-      opacity: 0.6,
-    });
-    add("polyline", {
-      points: S.decisions.map((d, i) => `${x(i)},${y(d.evidence[key] / scale)}`).join(" "),
-      fill: "none",
-      stroke: color,
-      "stroke-width": 2,
-    });
-    S.decisions.forEach((d, i) => add("circle", { cx: x(i), cy: y(d.evidence[key] / scale), r: 3, fill: color }));
-  });
-  S.decisions.forEach((_, i) => add("text", { x: x(i), y: 238, fill: "currentColor", "font-size": 12 }, String(i + 1)));
-  add("text", { x: 180, y: 268, fill: "currentColor", "font-size": 12 }, "Customer turn · dashed = cut");
   const cost = S.turns.reduce((n, t) => n + (t.meta.cost_usd || 0), 0);
   const latency = S.turns.reduce((n, t) => n + t.meta.latency_ms, 0);
   mount(
     "#result",
-    svg,
+    chart(),
     h(
       "div",
-      { class: "chips" },
-      series.map(([, label, , , color]) => h("span", { style: { color } }, label)),
+      { class: "legend" },
+      SERIES.map(([, name, cut], n) =>
+        h(
+          "span",
+          {},
+          svg(
+            "svg",
+            { class: `chart series-${n + 1}`, viewBox: "0 0 24 12", "aria-hidden": "true" },
+            svg("path", { class: "trend", d: "M0 6H24" }),
+            mark(n, 12, 6),
+          ),
+          `${name} · cut ${S.policy[cut]}`,
+        ),
+      ),
     ),
     h("p", {}, `${S.turns.length} calls · $${cost.toFixed(6)} · ${latency.toFixed(0)} ms total`),
-    h("p", { class: "muted" }, S.note),
+    S.note ? h("p", { class: "muted" }, S.note) : null,
     S.decisions.map((d, i) =>
       h(
         "p",
@@ -307,11 +336,11 @@ function renderResult() {
   );
 }
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   S.setup = await api("/api/counter/setup");
   S.policy = { ...S.setup.policy };
   reset(S.setup.examples[0], false);
   renderPolicy();
+  window.addEventListener("resize", debounce(renderResult, 120));
 }
 boot().catch(handleError);

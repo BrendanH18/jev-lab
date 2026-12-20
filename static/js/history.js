@@ -171,19 +171,19 @@ export function createHistory(deps) {
       { class: "check-item", "aria-label": `History of ${id}` },
       h(
         "div",
-        { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+        { class: "cluster" },
         h("b", {}, "History"),
         h(
           "span",
-          { class: "faint", style: { fontSize: "12px" } },
-          `The newest ${state.list?.keep || 20} replaced or deleted versions, kept under data/workbench/datasets/.history/${id}/ (not committed). Counts only, no label values.`,
+          { class: "faint text-xs" },
+          `The newest ${state.list?.keep || 20} replaced or deleted versions. Counts only, no label values.`,
         ),
         h("button", { class: "btn sm ghost", disabled: state.busy, onclick: () => refresh(id) }, "Refresh"),
       ),
       list?.length
         ? h(
             "label",
-            { class: "muted", style: { fontSize: "12px" } },
+            { class: "muted text-xs" },
             h("input", {
               type: "checkbox",
               checked: state.changedOnly,
@@ -207,18 +207,18 @@ export function createHistory(deps) {
       list && !list.length
         ? h(
             "p",
-            { class: "faint", style: { margin: 0 } },
+            { class: "faint" },
             "No earlier versions yet. Saving over this dataset keeps the file it replaces here.",
           )
         : null,
       visible?.length
         ? h(
             "ol",
-            { class: "grid", style: { gap: "4px", paddingLeft: "20px", margin: 0 } },
+            { class: "stack gap-1" },
             visible.map((r) =>
               h(
                 "li",
-                { style: { fontSize: "12.5px" } },
+                { class: "text-sm" },
                 h("span", { class: r.error ? "faint" : "muted" }, revisionText(r)),
                 r.current ? h("span", { class: "badge" }, "same as current") : null,
                 " ",
@@ -242,16 +242,12 @@ export function createHistory(deps) {
     const state = run(id);
     return h(
       "div",
-      { class: "grid", style: { gap: "4px", margin: "6px 0" } },
-      h("pre", { class: "code", style: { whiteSpace: "pre-wrap", margin: 0 } }, restoreMessage(report, entry)),
+      { class: "stack mt-2" },
+      h("pre", { class: "code prewrap" }, restoreMessage(report, entry)),
       h(
         "div",
         {},
-        h(
-          "button",
-          { class: "btn sm primary", disabled: state.busy, onclick: () => restore(id) },
-          "Restore this revision",
-        ),
+        h("button", { class: "btn sm", disabled: state.busy, onclick: () => restore(id) }, "Restore this revision"),
         h(
           "button",
           {
@@ -284,7 +280,7 @@ export function createHistory(deps) {
         );
         const section = event.target.closest("details");
         section.querySelectorAll("[data-deleted-dataset]").forEach((row) => {
-          row.style.display = matches.has(row.dataset.deletedDataset) ? "" : "none";
+          row.hidden = !matches.has(row.dataset.deletedDataset);
         });
         section.querySelector("[data-deleted-count]").textContent =
           `${matches.size} of ${gone.list?.length || 0} datasets shown`;
@@ -294,6 +290,7 @@ export function createHistory(deps) {
     return h(
       "details",
       {
+        class: "more",
         open: gone.open,
         ontoggle: (event) => {
           if (event.target.open === gone.open) return;
@@ -301,54 +298,54 @@ export function createHistory(deps) {
           if (gone.open) refreshDeleted();
         },
       },
-      h("summary", { class: "faint", style: { fontSize: "12.5px" } }, "Recover deleted or damaged datasets"),
-      h("button", { class: "btn sm ghost", disabled: gone.busy, onclick: refreshDeleted }, "Refresh"),
-      search,
+      h("summary", {}, "Recover deleted or damaged datasets"),
       h(
-        "span",
-        { class: "faint", "data-deleted-count": "", "aria-live": "polite" },
-        `${shown.length} of ${gone.list?.length || 0} datasets shown`,
-      ),
-      h(
-        "p",
-        { class: "faint", "data-deleted-empty": "", hidden: !gone.list?.length || !!shown.length },
-        "No datasets match. Clear the search to show all kept histories.",
-      ),
-      gone.busy && !gone.list ? h("p", { class: "faint" }, "Reading history…") : null,
-      gone.list && !gone.list.length
-        ? h(
-            "p",
-            { class: "faint", style: { fontSize: "12.5px" } },
-            "No deleted or damaged datasets with kept revisions.",
-          )
-        : null,
-      (gone.list || []).map((x) =>
+        "div",
+        { class: "stack" },
+        search,
         h(
-          "div",
-          {
-            class: "item",
-            "data-deleted-dataset": x.id,
-            style: { display: matchesDeletedDataset(x, gone.query) ? "" : "none" },
-          },
+          "span",
+          { class: "faint", "data-deleted-count": "", "aria-live": "polite" },
+          `${shown.length} of ${gone.list?.length || 0} datasets shown`,
+        ),
+        h(
+          "p",
+          { class: "faint", "data-deleted-empty": "", hidden: !gone.list?.length || !!shown.length },
+          "No datasets match. Clear the search to show all kept histories.",
+        ),
+        gone.busy && !gone.list ? h("p", { class: "faint" }, "Reading history…") : null,
+        gone.list && !gone.list.length
+          ? h("p", { class: "faint text-xs" }, "No deleted or damaged datasets with kept revisions.")
+          : null,
+        (gone.list || []).map((x) =>
           h(
             "div",
-            { class: "grid", style: { gap: "2px" } },
+            {
+              class: "item",
+              "data-deleted-dataset": x.id,
+              hidden: !matchesDeletedDataset(x, gone.query),
+            },
             h(
               "div",
-              { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
-              h("b", {}, x.name || x.id),
-              h("code", { class: "faint" }, x.id),
-              h("span", { class: "badge warning" }, x.damaged ? "damaged" : "deleted"),
+              { class: "stack gap-1" },
+              h(
+                "div",
+                { class: "cluster" },
+                h("b", {}, x.name || x.id),
+                h("code", { class: "faint" }, x.id),
+                h("span", { class: "badge warning" }, x.damaged ? "damaged" : "deleted"),
+              ),
+              h(
+                "span",
+                { class: "faint text-xs" },
+                `${plural(x.revisions, "revision")} · newest ${revisionTime(x.latest)}`,
+              ),
             ),
-            h(
-              "span",
-              { class: "faint", style: { fontSize: "12px" } },
-              `${plural(x.revisions, "revision")} · newest ${revisionTime(x.latest)}`,
-            ),
+            h("div", {}, button(x.id)),
+            panel(x.id),
           ),
-          h("div", {}, button(x.id)),
-          panel(x.id),
         ),
+        h("div", {}, h("button", { class: "btn sm ghost", disabled: gone.busy, onclick: refreshDeleted }, "Refresh")),
       ),
     );
   }

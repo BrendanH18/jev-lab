@@ -21,8 +21,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import server  # noqa: E402
+from helpers import call, make_app  # noqa: E402
 from jev import checks, decisions, examples, gate, workbench  # noqa: E402
+from jev.web.routes import ROUTES, checks as check_routes  # noqa: E402
 from test_gate import FAKE_SDK, answers  # noqa: E402
 
 QUESTIONS = examples.BULK_QUESTIONS  # department (choice), frustration (score), is_urgent and wants_refund (noul)
@@ -300,8 +301,10 @@ class QueueTests(Temp):
         self.assertEqual(item["route"], "review")
         self.assertIsNone(item["labels"]["department"])
         self.assertEqual(workbench.load_dataset("tickets")["check"]["answer_sets"], fitted)
-        out = server.api_wb_gate_export(
-            {"questions": QUESTIONS, "gates": CHECK["gates"], "model": CHECK["model"], "answer_sets": fitted}
+        out = call(
+            make_app(self),
+            "/api/workbench/gate/export",
+            {"questions": QUESTIONS, "gates": CHECK["gates"], "model": CHECK["model"], "answer_sets": fitted},
         )
         self.assertIn("ANSWER_SETS =", out["python"])
         self.assertIn("export const ANSWER_SETS", out["javascript"])
@@ -684,18 +687,20 @@ class ServerTests(Temp):
         self.save()
         items = decisions.queue("tickets", self.route(), audit=1)["items"]
         before = workbench.load_dataset("tickets")
-        for suffix, handler in (("export", server.api_wb_decisions_export), ("import", server.api_wb_decisions_import)):
-            self.assertIs(server.ROUTES[("POST", "/api/workbench/checks/decisions/" + suffix)], handler)
-        text = server.api_wb_decisions_export({"id": "tickets", "items": items})["csv"]
-        preview = server.api_wb_decisions_import({"id": "tickets", "items": items, "text": text})
+        app = make_app(self)
+        for suffix, handler in (("export", check_routes.export_decisions), ("import", check_routes.import_decisions)):
+            self.assertIs(ROUTES[("POST", "/api/workbench/checks/decisions/" + suffix)], handler)
+        text = call(app, "/api/workbench/checks/decisions/export", {"id": "tickets", "items": items})["csv"]
+        preview = call(app, "/api/workbench/checks/decisions/import", {"id": "tickets", "items": items, "text": text})
         self.assertEqual(preview["counts"]["matched"], len(items))
         self.assertTrue(all(all(v is None for v in item["labels"].values()) for item in preview["items"]))
         self.assertEqual(workbench.load_dataset("tickets"), before)
 
     def test_routes(self):
         self.save()
-        self.assertIs(server.ROUTES[("POST", "/api/workbench/checks/decisions")], server.api_wb_decisions)
-        self.assertIs(server.ROUTES[("POST", "/api/workbench/checks/decisions/add")], server.api_wb_decisions_add)
+        app = make_app(self)
+        self.assertIs(ROUTES[("POST", "/api/workbench/checks/decisions")], check_routes.review_queue)
+        self.assertIs(ROUTES[("POST", "/api/workbench/checks/decisions/add")], check_routes.add_decisions)
         line = json.dumps(
             {
                 "route": "review",
@@ -705,10 +710,12 @@ class ServerTests(Temp):
                 "row": {"text": "hi"},
             }
         )
-        out = server.api_wb_decisions({"id": "tickets", "text": line, "audit": 0})
+        out = call(app, "/api/workbench/checks/decisions", {"id": "tickets", "text": line, "audit": 0})
         self.assertEqual(out["counts"]["queued"], 1)
         item = dict(out["items"][0], labels={"department": "none"})
-        self.assertEqual(server.api_wb_decisions_add({"id": "tickets", "items": [item]})["added"], 1)
+        self.assertEqual(
+            call(app, "/api/workbench/checks/decisions/add", {"id": "tickets", "items": [item]})["added"], 1
+        )
 
 
 if __name__ == "__main__":

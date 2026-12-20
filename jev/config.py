@@ -7,10 +7,12 @@ Environment variables (the first three are the official TypeSafe SDK names):
   JEV_LAB_BUDGET_USD      stop making live calls after this much spend in one server run (default 2.00)
   JEV_LAB_RPM             local cap on live calls per minute (default 120)
   PORT                    listen port (default 8321)
+  JEV_LAB_QUIET           any value stops the server printing a line per request
 """
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 from typing import Mapping, Optional
@@ -78,7 +80,9 @@ class Settings:
 
 
 def _float(value: Optional[str], default: float) -> float:
+    """The value as a finite number. "nan" would pass every budget comparison, so it counts as no number."""
     try:
-        return float(value) if value not in (None, "") else default
+        number = float(value) if value else default
     except ValueError:
         return default
+    return number if math.isfinite(number) else default

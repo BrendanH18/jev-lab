@@ -112,3 +112,28 @@ test("Run obtains a fresh plan after a reset in another tab", async ({ page, con
   expect((await fresh).status()).toBe(200);
   await expect(page.locator("#read")).toContainText("Executed");
 });
+
+test("only the action to take next is primary, and focus returns to the command after it runs", async ({ page }) => {
+  await page.goto(`${app.base}/dispatch`);
+  const primary = page.locator("main .btn.primary");
+  await expect(primary).toHaveText("Run command");
+  await page.getByRole("textbox", { name: "Command" }).fill("Create a task to descale the espresso machine.");
+  const now = page.getByRole("button", { name: "Run now" });
+  await expect(now).toBeVisible();
+  await expect(primary).toHaveText("Run now");
+  await now.press("Enter");
+  await expect(page.locator("#read")).toContainText("Executed");
+  await expect(page.getByRole("textbox", { name: "Command" })).toBeFocused();
+  await expect(primary).toHaveText("Run command");
+});
+
+test("a moved meeting says so", async ({ page }) => {
+  await page.route("**/api/dispatch/world", async (route) => {
+    const response = await route.fetch();
+    const world = await response.json();
+    Object.values(world.meetings)[0].moved = true;
+    await route.fulfill({ response, json: world });
+  });
+  await page.goto(`${app.base}/dispatch`);
+  await expect(page.locator("#world .evt").filter({ hasText: "moved" })).toHaveCount(1);
+});

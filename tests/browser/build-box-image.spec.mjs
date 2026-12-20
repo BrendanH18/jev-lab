@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { startBrowserApp } from "./app.mjs";
+import { openMore, startBrowserApp } from "./app.mjs";
 
 let app;
 test.beforeAll(async () => {
@@ -23,6 +23,7 @@ test("Build restores the image format and draws only unambiguous box answers", a
     images: { photo12: { sample: "intact-bag" }, photo123: { format: "png", data_base64: png.toString("base64") } },
   };
   await page.goto(`${app.base}/workbench#build`);
+  await openMore(page.getByText("Drafts and state tools", { exact: true }));
   const choosing = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Restore Build draft" }).click();
   await (await choosing).setFiles({

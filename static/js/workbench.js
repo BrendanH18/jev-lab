@@ -1,10 +1,12 @@
 // Workbench entry point: boots the page, switches tabs and renders the current one. The panels live in the
 // workbench-*.js modules it imports; they share the page state through W (workbench-state.js) and call render()
 // from here. Modules only declare functions and constants at load time, so their import cycles are safe.
-import { searchCommands } from "./chrome.js";
-import { $, api, copyText, debounce, h, handleError, initChrome, mount, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { commandAvailable, initChrome, registerCommands } from "./chrome.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { copyText, toast } from "./toast.js";
 import { HANDOFF_HASH, readHandoff } from "./handoff.js";
-import { downloadText, installPalette, registerCommands } from "./palette.js";
 import {
   renderWorkbenchGuide,
   tabForKey,
@@ -96,8 +98,7 @@ let sectionTarget = null;
 
 // ---------- boot ----------
 async function boot() {
-  await initChrome();
-  installPalette();
+  initChrome();
   const [ex, sample, pics, sets] = await Promise.all([
     api("/api/workbench/examples"),
     api("/api/workbench/bulk/sample"),
@@ -296,29 +297,32 @@ function pageToolsContent() {
     ),
     h(
       "details",
-      {},
+      { class: "more" },
       h("summary", {}, "Commands"),
       h(
         "div",
         { class: "chips" },
-        searchCommands(pageCommands).map((command) =>
-          h(
-            "button",
-            { class: "btn sm ghost", onclick: () => command.run() },
-            command.title,
-            command.keys ? h("kbd", {}, command.keys) : null,
+        pageCommands
+          .filter(commandAvailable)
+          .map((command) =>
+            h(
+              "button",
+              { class: "btn sm ghost", onclick: () => command.run() },
+              command.title,
+              command.keys ? h("kbd", {}, command.keys) : null,
+            ),
           ),
-        ),
       ),
     ),
   ];
 }
 
 function renderPageTools() {
-  const body = h("div", { class: "grid", style: { gap: "8px", marginTop: "8px" } });
+  const body = h("div", { class: "stack" });
   return h(
     "details",
     {
+      class: "more",
       open: pageToolsOpen,
       ontoggle: (event) => {
         if (!event.target.isConnected) return;

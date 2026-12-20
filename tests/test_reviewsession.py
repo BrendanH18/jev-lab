@@ -4,7 +4,7 @@ import copy
 import json
 from unittest.mock import patch
 
-import server
+from helpers import call, make_app
 from jev import decisions, reviewsession, workbench
 from jev.workbench import WorkbenchError
 from tests.test_decisions import Temp
@@ -134,9 +134,10 @@ class SessionTests(Temp):
         self.assertTrue(all(i["kind"] == "review" for i in out["report"]["items"]))
 
     def test_routes_expose_export_and_preview_only(self):
-        export = server.ROUTES[("POST", "/api/workbench/checks/decisions/session/export")]
-        restore = server.ROUTES[("POST", "/api/workbench/checks/decisions/session/import")]
-        session = export(
+        app, path = make_app(self), "/api/workbench/checks/decisions/session/"
+        session = call(
+            app,
+            path + "export",
             {
                 "id": "tickets",
                 "text": self.text,
@@ -144,9 +145,9 @@ class SessionTests(Temp):
                 "audit": 2,
                 "context": self.report["session_context"],
                 "items": self.edits,
-            }
+            },
         )
-        out = restore({"id": "tickets", "text": self.text, "session": session})
+        out = call(app, path + "import", {"id": "tickets", "text": self.text, "session": session})
         self.assertEqual(out["edits"], self.edits)
         self.assertEqual(workbench._dataset_path("tickets").read_bytes(), self.before)
 

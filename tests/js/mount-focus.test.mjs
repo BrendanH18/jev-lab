@@ -1,4 +1,4 @@
-// mount() in static/js/common.js keeps keyboard focus through a redraw: the matching control in the new content
+// mount() in static/js/dom.js keeps keyboard focus through a redraw: the matching control in the new content
 // takes focus back, or the container does when the control is gone, and redraws elsewhere leave focus alone.
 // The browser flows are in tests/browser/focus-redraw.spec.mjs.
 // Run with: node --test tests/js/mount-focus.test.mjs
@@ -7,8 +7,8 @@ import { test } from "node:test";
 
 import { loadChrome, makeEvent } from "./chrome-dom.mjs";
 
-const { browser: b, common } = await loadChrome();
-const { h, mount, focusLost } = common;
+const { browser: b, dom } = await loadChrome();
+const { h, mount, focusLost } = dom;
 const doc = b.document;
 
 function panel() {

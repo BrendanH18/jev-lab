@@ -138,87 +138,87 @@ export function buildDiagnosticsMetadata(rows) {
   }));
 }
 
+// One labeled question filter. `kind` is an input type, a list of options, or "with" for Any / With / Without.
+// `name` is the control's full name where the short label needs its context.
+export function filterField(h, { view, refresh }, field, label, kind, name = label) {
+  const change = (event) => {
+    view[field] = event.target.value;
+    refresh();
+  };
+  const options =
+    kind === "with"
+      ? [
+          ["all", "Any"],
+          ["with", "With"],
+          ["without", "Without"],
+        ]
+      : kind;
+  return h(
+    "label",
+    { class: "field" },
+    label,
+    Array.isArray(options)
+      ? h(
+          "select",
+          { class: "input sm", "aria-label": name, onchange: change },
+          options.map(([value, text]) => h("option", { value, selected: (view[field] || "all") === value }, text)),
+        )
+      : h("input", {
+          class: "input sm",
+          type: kind,
+          ...(kind === "number" && { min: 0, step: 1 }),
+          "aria-label": name,
+          value: view[field] ?? "",
+          oninput: change,
+        }),
+  );
+}
+
 export function renderBuildRefinements(
   h,
-  { view, refresh, preview, undo, onPreview, onApply, onUndo, onCancel, onDownload },
+  { view, refresh, filters = true, preview, undo, onPreview, onApply, onUndo, onCancel, onDownload },
 ) {
   return h(
     "details",
     {
+      class: "more",
       open: !!view.refinementsOpen,
       ontoggle: (event) => {
         view.refinementsOpen = event.target.open;
       },
     },
-    h("summary", {}, "Content diagnostics and cleanup"),
+    h("summary", { "data-key": "build-refinements" }, "Content diagnostics and cleanup"),
     h(
       "div",
-      { class: "grid", style: { gap: "8px", marginTop: "8px" } },
-      h(
-        "p",
-        { class: "faint" },
-        "Diagnostics inspect authored content. Word counts use whitespace separators; criterion characters count Unicode code points in active descriptions. Findings are advisory.",
-      ),
-      h(
-        "div",
-        { class: "chips" },
-        [
-          ["minInstructionWords", "Minimum instruction words"],
-          ["maxInstructionWords", "Maximum instruction words"],
-          ["minCriterionCharacters", "Minimum criterion characters"],
-          ["maxCriterionCharacters", "Maximum criterion characters"],
-        ].map(([field, label]) =>
-          h("input", {
-            class: "input sm",
-            type: "number",
-            min: 0,
-            step: 1,
-            "aria-label": label,
-            placeholder: label,
-            value: view[field] ?? "",
-            oninput: (event) => {
-              view[field] = event.target.value;
-              refresh();
-            },
-          }),
-        ),
-      ),
-      h(
-        "div",
-        { class: "chips" },
-        refinementFlags.map(([field, label]) =>
-          h(
-            "label",
-            { class: "faint" },
-            label,
-            " ",
+      { class: "stack gap-3" },
+      filters
+        ? [
             h(
-              "select",
-              {
-                class: "input sm",
-                "aria-label": label,
-                onchange: (event) => {
-                  view[field] = event.target.value;
-                  refresh();
-                },
-              },
-              [
-                ["all", "Any"],
-                ["with", "With"],
-                ["without", "Without"],
-              ].map(([value, title]) => h("option", { value, selected: (view[field] || "all") === value }, title)),
+              "p",
+              { class: "faint text-sm" },
+              "Diagnostics inspect authored content. Word counts use whitespace separators; criterion characters count Unicode code points in active descriptions. Findings are advisory.",
             ),
-          ),
-        ),
-      ),
+            h(
+              "div",
+              { class: "tool-fields" },
+              [
+                ["minInstructionWords", "Minimum instruction words", "number"],
+                ["maxInstructionWords", "Maximum instruction words", "number"],
+                ["minCriterionCharacters", "Minimum criterion characters", "number"],
+                ["maxCriterionCharacters", "Maximum criterion characters", "number"],
+                ...refinementFlags.map((flag) => [...flag, "with"]),
+              ].map((field) => filterField(h, { view, refresh }, ...field)),
+            ),
+          ]
+        : null,
       h(
         "p",
-        { class: "faint" },
+        { class: "faint text-sm" },
         "Cleanup changes only shown questions after preview and Apply. Review instruction and criterion wording before applying. Score levels stay in order and human expectations stay attached.",
       ),
       h(
         "div",
-        { class: "chips" },
+        { class: "tool-row" },
         h(
           "select",
           {
@@ -254,7 +254,7 @@ export function renderBuildRefinements(
             ),
             h(
               "button",
-              { class: "btn sm primary", disabled: !preview.changes.length, onclick: onApply },
+              { class: "btn sm", disabled: !preview.changes.length, onclick: onApply },
               "Apply previewed cleanup",
             ),
             h("button", { class: "btn sm ghost", onclick: onCancel }, "Cancel cleanup preview"),

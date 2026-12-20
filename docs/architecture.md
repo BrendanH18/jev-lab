@@ -9,7 +9,7 @@ native JavaScript modules and browser APIs; no compilation is required.
 ```mermaid
 flowchart LR
     Browser[Browser UI] -->|same-origin request| Server[Python HTTP server]
-    Server --> Checks[Host and POST request checks]
+    Server --> Checks[Request checks]
     Checks --> Logic[Demo or Workbench logic]
     Logic -->|state and typed questions| Client[JevClient and SpendGuard]
     Client --> SDK[TypeSafe SDK]
@@ -19,16 +19,25 @@ flowchart LR
     Logic --> World[Local simulation state]
 ```
 
-[`server.py`](../server.py) defines page mappings, JSON routes, key onboarding, and the HTTP
-handler. `render_page` sends each page with what its first paint needs: a per-process token, the connection
+[`server.py`](../server.py) builds one `App` from the settings and serves it. The `App` holds everything the
+routes share: the settings, the client, the simulation state and the session token. Each request passes the checks in
+`jev/security.py`, then its route gets the `App` and the JSON body and returns the JSON to answer with.
+
+| Module | Responsibility |
+| --- | --- |
+| [`jev/web/app.py`](../jev/web/app.py) | `App`: shared state, and the connection status shown in the top bar |
+| [`jev/web/http.py`](../jev/web/http.py) | The socket side: request framing, size and time limits, connection limit, security headers, and the log |
+| [`jev/web/response.py`](../jev/web/response.py) | Answers, and the status and `reason` each exception maps to |
+| [`jev/web/pages.py`](../jev/web/pages.py) | Pages, static files, asset versions, module preloads, and the Content Security Policy |
+| [`jev/web/routes/`](../jev/web/routes/__init__.py) | JSON routes by area: connection, demos, Workbench, datasets, checks, and scoring |
+| [`jev/web/fields.py`](../jev/web/fields.py) | Request fields that several routes read |
+
+`render_page` sends each page with what its first paint needs: a per-process token, the connection
 status, the top bar ([`static/partials/topbar.html`](../static/partials/topbar.html)), the stored theme and
 preload links for the modules it imports. Scripts and styles are requested under `/v/<asset version>/`. The
 version changes when a file in `static/js` or `static/css` does, so browsers keep those files until then.
-[`static/js/common.js`](../static/js/common.js)
-adds that token to requests, builds shared UI elements, and renders model answers and traces.
-[`static/js/settings.js`](../static/js/settings.js) holds the API key and safety dialog, which
-`common.js` re-exports as `openSettings`. The trace drawer's **Open in Workbench** passes the
-inspected request to the Workbench through the browser's `localStorage`
+[`static/js/api.js`](../static/js/api.js) adds that token to requests. The trace drawer's
+**Open in Workbench** passes the inspected request to the Workbench through the browser's `localStorage`
 ([`static/js/handoff.js`](../static/js/handoff.js)). Each click stores its request under a random ID.
 The receiving tab reads the ID from the URL fragment, replaces the fragment with `#build` and
 removes the matching entry. The handoff needs no server route.
@@ -52,6 +61,26 @@ estimates cost, and checks the local budget and rate window. It uses the officia
 Requests with images or Box questions carry TypeSafe's images header, and the SDK uploads pictures
 as multipart file parts. Request traces replace image bytes with a short description.
 
+## Shared frontend modules
+
+Pages import what they use from these modules in `static/js`. The server preloads every module a page's entry
+imports, so keep static imports in the form `import { a } from "./name.js";`.
+
+| Module | Holds |
+| --- | --- |
+| `dom.js` | `h()`, selectors, `mount()`, which keeps focus across redraws, and `more()`, a disclosure that stays open |
+| `api.js` | Requests with the session token, the connection status and its pill |
+| `chrome.js` | The top bar, commands and keyboard shortcuts. Every page calls `initChrome()` |
+| `dialogs.js` | Loading on first use, Escape, the Tab wrap and focus return |
+| `format.js` `icons.js` `answers.js` `photos.js` `toast.js` `theme.js` `download.js` | One kind of output each |
+
+`settings.js`, `palette.js` (with keyboard help), `inspector.js` and `photo-prepare.js` load the first time someone
+uses them, through `load()` in `dialogs.js`. They import only what every page has already loaded, so each opens with
+one request. A failed load shows a message, and the next try asks for the file again under a new address.
+`tests/js/startup-modules.test.mjs` keeps them off the startup path, and `workbench-startup.spec.mjs` limits the
+JavaScript a page loads at startup. No module may turn text into HTML or into a `style` attribute: the Content
+Security Policy in `jev/web/pages.py` blocks both.
+
 ## Judgments and policy
 
 Demo modules build typed questions, consume answers, and combine them with deterministic rules.
@@ -61,8 +90,9 @@ arithmetic, lookups, or authorization checks.
 | Module | Responsibility |
 | --- | --- |
 | [`jev/hello.py`](../jev/hello.py) | Homepage playground: four questions against one message |
-| [`jev/shield.py`](../jev/shield.py) | Email questions, sender facts, weights, and verdict rules |
+| [`jev/shield.py`](../jev/shield.py) | Email questions, sender facts, weights, verdict rules, and screening one message or a batch |
 | [`jev/dispatch.py`](../jev/dispatch.py) | Candidate extraction, typed action resolution, policy checks, and confidence thresholds |
+| [`jev/approvals.py`](../jev/approvals.py) | Dispatch approvals: the plan each open page was shown, and the only action that page may run |
 | [`jev/autopilot.py`](../jev/autopilot.py) | Combined Shield/Dispatch requests, comparison worlds, approvals, and call benchmark |
 | [`jev/claims.py`](../jev/claims.py) | Photo questions, a Box for the damage, order facts, and the refund decision |
 | [`jev/counter.py`](../jev/counter.py) | Per-turn chat judgments, fixed reply templates, and a pure replay of the frustration streak, missed count, and sticky handoff policy |
@@ -132,7 +162,7 @@ code compares them with the tone Jev reads from the words.
   carry `_expect` labels for Calibrate. Sample pictures live in `static/img/samples/` and are drawn
   by [`scripts/draw_samples.py`](../scripts/draw_samples.py). Screenshots live in `docs/screenshots/` as lossless WebP files.
 
-The HTTP server uses threads. Shield batch and Workbench evaluation use bounded thread pools;
+The HTTP server uses one thread per connection, up to 64. Shield batch and Workbench evaluation use bounded thread pools;
 Workbench bulk concurrency is eight. A 401 or 402 stops either batch from starting further calls,
 and a single Shield failure stays on that message instead of failing the whole batch. Dispatch
 will only run a call that this process has already planned, and it re-checks block rules against

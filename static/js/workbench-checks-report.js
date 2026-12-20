@@ -1,5 +1,7 @@
 // Reports for saved checks, including the slice targets shared with model upgrades.
-import { h, icon, ms, pct, stat, usd } from "./common.js";
+import { h } from "./dom.js";
+import { ms, pct, usd } from "./format.js";
+import { icon, stat } from "./icons.js";
 import { withCI } from "./workbench-evaluation-ui.js";
 
 export const CHECK_BADGE = {
@@ -65,14 +67,12 @@ export function reasonList(reasons) {
   if (!reasons.length) return null;
   return h(
     "ul",
-    { class: "muted", style: { fontSize: "12.5px", margin: 0, paddingLeft: "18px" } },
+    { class: "muted text-sm" },
     reasons.map((r) => h("li", {}, r)),
   );
 }
 export function noteLines(notes) {
-  return (notes || []).map((note) =>
-    h("p", { class: "faint", style: { fontSize: "12.5px", margin: 0 } }, icon("eye"), " ", note),
-  );
+  return (notes || []).map((note) => h("p", { class: "faint text-xs" }, icon("eye"), " ", note));
 }
 
 export function checkReport(rep) {
@@ -82,14 +82,14 @@ export function checkReport(rep) {
   const lower = rep.check.bound === "lower";
   return h(
     "div",
-    { class: "check-report grid", style: { gap: "8px" } },
+    { class: "check-report stack" },
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h("span", { class: `badge ${tone}` }, icon(ic), label),
       h(
         "span",
-        { class: "faint", style: { fontSize: "12px" } },
+        { class: "faint text-xs" },
         `${rep.rows} rows · asked ${rep.model}${rep.answered_by?.length ? `, reported ${rep.answered_by.join(", ")}` : ""}`,
       ),
     ),
@@ -115,8 +115,8 @@ export function checkReport(rep) {
     rep.mistakes.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "4px" } },
-          h("span", { class: "faint", style: { fontSize: "12px" } }, `Automated but wrong · ${rep.mistakes_total}`),
+          { class: "stack gap-1" },
+          h("span", { class: "faint text-xs" }, `Automated but wrong · ${rep.mistakes_total}`),
           h(
             "div",
             { class: "scroll" },
@@ -131,14 +131,14 @@ export function checkReport(rep) {
                     "tr",
                     {},
                     h("td", { class: "num" }, String(m.index + 1)),
-                    h("td", { class: "row", style: { maxWidth: "260px" } }, m.row),
+                    h("td", { class: "row" }, m.row),
                     h(
                       "td",
                       {},
                       Object.entries(m.wrong).map(([q, a]) =>
                         h(
                           "div",
-                          { style: { fontSize: "12px" } },
+                          { class: "text-xs" },
                           h("span", { class: "mono" }, q),
                           `: ${a.answer}, label ${a.label} `,
                           h("span", { class: "faint mono" }, `(${a.signal.toFixed(2)})`),
@@ -153,7 +153,7 @@ export function checkReport(rep) {
           rep.mistakes_total > 5
             ? h(
                 "span",
-                { class: "faint", style: { fontSize: "12px" } },
+                { class: "faint text-xs" },
                 `…and ${rep.mistakes_total - 5} more. Load the dataset and run it in Bulk to see every row.`,
               )
             : null,

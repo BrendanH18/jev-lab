@@ -1,7 +1,11 @@
 // jev/testsplit.py marks a random share of a dataset's labeled rows "_test": true. The marker never reaches the model,
 // no tuning panel or Compare reads those rows, and their answers stay hidden in the results table. Scoring Policy's gate
 // on them is a deliberate step the dataset file counts, since every look at a test result can steer the next choice.
-import { api, h, handleError, icon, pct, stat, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { h } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { toast } from "./toast.js";
 import { W, advanceDatasetRevision, canon } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { bulkUnsaved } from "./workbench-bulk-inputs.js";
@@ -11,28 +15,27 @@ import { loadDataset } from "./workbench-datasets.js";
 import { activeGates, policyRules, policyRows, updatePolicy } from "./workbench-policy.js";
 import { confirmReviewDiscard } from "./workbench-review.js";
 
+export function testSummary(x) {
+  if (!x.test) return null;
+  const looks = x.test.looks;
+  return h(
+    "span",
+    {
+      class: "muted text-xs",
+      title: "Rows held out of every tuning panel and Compare. Score a gate on them from Policy.",
+    },
+    `test: ${x.test.rows} rows · ${x.test.labeled} labeled (${pct(x.test.share, 1)} of labeled rows) · ${looks} look${looks === 1 ? "" : "s"}`,
+  );
+}
+
 export function testControl(x) {
-  if (x.test) {
-    const looks = x.test.looks;
-    return [
-      h(
-        "span",
-        {
-          class: "badge",
-          style: { whiteSpace: "normal", maxWidth: "100%", overflowWrap: "anywhere" },
-          title: "Rows held out of every tuning panel and Compare. Score a gate on them from Policy.",
-        },
-        `test: ${x.test.rows} rows · ${x.test.labeled} labeled (${pct(x.test.share, 1)} of labeled rows) · ${looks} look${looks === 1 ? "" : "s"}`,
-      ),
-      h("button", { class: "btn sm ghost", onclick: () => removeTest(x) }, "Remove test split"),
-    ];
-  }
+  if (x.test) return h("button", { class: "btn sm", onclick: () => removeTest(x) }, "Remove test split");
   // The server finds the closest feasible share; whole groups must leave two labeled rows on each side.
   const shares = x.labeled >= 4 ? [0.2, 0.25, 0.33] : [];
   if (!shares.length) return null;
   const sel = h(
     "select",
-    { class: "input sm", "aria-label": `Hold out test rows from ${x.id}`, style: { width: "auto" } },
+    { class: "input sm", "aria-label": `Hold out test rows from ${x.id}` },
     h("option", { value: "" }, "Hold out test rows…"),
     shares.map((share) =>
       h("option", { value: String(share) }, `About ${Math.round(share * 100)}% of ${x.labeled} labeled rows`),
@@ -126,7 +129,7 @@ export function testBody(rep) {
   if (!tests.length) return [];
   const title = h("h3", { class: "cal-h" }, "Test rows");
   const blocker = testBlocker(tests);
-  if (blocker) return [title, h("p", { class: "faint", style: { fontSize: "12.5px" } }, blocker)];
+  if (blocker) return [title, h("p", { class: "muted text-sm" }, blocker)];
   const looks = b.datasets.find((x) => x.id === b.dataset.id).test.looks;
   const gates = activeGates();
   const s =
@@ -135,13 +138,12 @@ export function testBody(rep) {
     title,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12.5px" } },
-      `Everything above was measured on the ${rep.labeled} labeled rows that tuning reads, so it favors choices that fit them. The ${tests.length} test rows were held out of all of it. `,
-      "Score the gate on them once you have chosen it: the result is what to expect on rows nobody tuned on. Each score is counted in the dataset, and only per-question accuracy is shown, not which rows were wrong, so the test rows cannot be fixed one by one.",
+      { class: "muted text-sm" },
+      `Everything above was measured on the ${rep.labeled} labeled rows that tuning reads. The ${tests.length} test rows were held out of all of it. Score the gate on them once you have chosen it: each score is counted in the dataset, and a gate changed afterwards was partly chosen on them.`,
     ),
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         { class: "btn sm", disabled: b.testBusy || !Object.keys(gates).length, onclick: scoreTest },
@@ -150,11 +152,7 @@ export function testBody(rep) {
           : [icon("eye"), `Score this gate on ${tests.length} test rows · look ${looks + 1}`],
       ),
       looks
-        ? h(
-            "span",
-            { class: "faint", style: { fontSize: "12px" } },
-            `${looks} earlier look${looks === 1 ? "" : "s"} at these rows`,
-          )
+        ? h("span", { class: "faint text-xs" }, `${looks} earlier look${looks === 1 ? "" : "s"} at these rows`)
         : null,
     ),
     s ? testReport(s, rep) : null,
@@ -208,12 +206,12 @@ function testReport(s, rep) {
   const vs = (value) => (value === null ? "—" : pct(value, 1));
   return h(
     "div",
-    { class: "check-report grid", style: { gap: "8px" } },
+    { class: "check-report stack" },
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h("span", { class: `badge ${s.look === 1 ? "good" : "warning"}` }, icon("eye"), `look ${s.look}`),
-      h("span", { class: "mono faint", style: { fontSize: "12px" } }, gatesText),
+      h("span", { class: "mono faint text-xs" }, gatesText),
     ),
     h(
       "div",
@@ -250,14 +248,14 @@ function testReport(s, rep) {
     s.unlabeled || s.invalid.length || s.skipped
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px", margin: 0 } },
+          { class: "muted text-sm" },
           `${s.unlabeled + s.invalid.length + s.skipped} test rows lack a usable label or answer for a gated question and are not scored.`,
         )
       : null,
     s.look > 1
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px", margin: 0 } },
+          { class: "muted text-sm" },
           icon("eye"),
           ` This is look ${s.look} at these rows. A gate or wording changed after an earlier look was chosen partly on them, so this number is optimistic too. For an unbiased one, label new rows and hold them out.`,
         )

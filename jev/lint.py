@@ -99,9 +99,9 @@ def _paths(question: dict) -> List[str]:
     return found
 
 
-def _missing_paths(qid: str, question: dict, state: Any, refs: set) -> List[dict]:
+def _missing_paths(qid: str, paths: List[str], state: Any, refs: set) -> List[dict]:
     out = []
-    for path in _paths(question):
+    for path in paths:
         if path in refs or _resolve(state, path):
             continue
         if isinstance(state, (dict, list)):
@@ -303,7 +303,7 @@ def check(state: Any, questions: Dict[str, dict], image_refs: Iterable[str] = ()
     refs = set(image_refs)
     findings = _state(state) + _duplicates(questions)
     for qid, q in questions.items():
-        findings += _missing_paths(qid, q, state, refs) + _instructions(qid, q) + _criteria(qid, q)
+        findings += _missing_paths(qid, _paths(q), state, refs) + _instructions(qid, q) + _criteria(qid, q)
     order = {qid: i for i, qid in enumerate(questions)}
 
     def rank(f: dict) -> tuple:

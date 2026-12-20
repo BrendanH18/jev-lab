@@ -16,6 +16,7 @@ import {
   toQuestions,
 } from "../../static/js/build-request.js";
 
+import { filterField } from "../../static/js/build-refinements.js";
 import { descendants, h } from "./fake-tree.mjs";
 import { workbenchSource as source } from "./workbench-source.mjs";
 
@@ -349,6 +350,7 @@ test("question tools clear filters and collapse only shown cards without editing
     "TYPES",
     "buildEditState",
     "render",
+    "filterField",
     `
     ${body("visibleBuildQuestions")}; ${body("renderQuestionTools")}; return renderQuestionTools;
   `,
@@ -361,6 +363,7 @@ test("question tools clear filters and collapse only shown cards without editing
     ["noul", "choice", "score", "box"],
     () => state,
     () => renders++,
+    filterField,
   );
   const before = JSON.stringify(W);
   const nodes = descendants(tools());

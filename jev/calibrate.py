@@ -61,10 +61,13 @@ def wilson(correct: int, n: int) -> Tuple[Optional[float], Optional[float]]:
     return low, high
 
 
-def rows_needed(target: float) -> int:
-    """The fewest automated rows, every one right, whose Wilson lower bound reaches the target.
+def rows_needed(target: float) -> Optional[int]:
+    """The fewest automated rows, every one right, whose Wilson lower bound reaches the target. None for a target of
+    100%, which the bound approaches and never reaches.
 
     With all n right the lower bound is n / (n + Z^2), so n must be at least Z^2 * target / (1 - target)."""
+    if target >= 1:
+        return None
     n = max(1, ceil(Z * Z * target / (1 - target) - _EPS))
     while wilson(n, n)[0] + _EPS < target:  # guard the closed form against float rounding
         n += 1
@@ -145,7 +148,8 @@ def _probs(answer: dict) -> Dict[str, float]:
         raise ValueError("probabilities must be an object")
     if len(raw) > MAX_CLASSES:
         raise ValueError("more than %d options or levels" % MAX_CLASSES)
-    return {str(k): _unit(v, "probability") for k, v in raw.items()}
+    # Nearly every value is a float in range, which _unit would return as it is.
+    return {str(k): v if type(v) is float and 0 <= v <= 1 else _unit(v, "probability") for k, v in raw.items()}
 
 
 def _choice_formula(probs: Dict[str, float]) -> float:
@@ -181,10 +185,20 @@ def _right(qtype: str, label: Any, predicted: Any) -> bool:
 
 def _label(qtype: str, raw: Any, answer: dict) -> Any:
     """The label in the answer's own terms, or ValueError with a reason a person can act on."""
+    options: list = []
+    if qtype == "choice":
+        options = list(_probs(answer))
+    elif qtype == "score":
+        options = sorted(int(k) for k in _probs(answer))
+    return label_among(qtype, raw, options)
+
+
+def label_among(qtype: str, raw: Any, options: list) -> Any:
+    """A label in its normal form, or ValueError with a reason a person can act on. options: a Choice's option keys
+    or a Score's level numbers; the other types need none."""
     if qtype == "box":
         return _edges(raw, "label")
     if qtype == "choice":
-        options = list(_probs(answer))
         if isinstance(raw, str) and raw in options:
             return raw
         raise ValueError("label %r is not one of the options" % (raw,))
@@ -197,15 +211,14 @@ def _label(qtype: str, raw: Any, answer: dict) -> Any:
         if text in ("no", "false", "0", "n"):
             return False
         raise ValueError("label %r is not yes or no" % (raw,))
-    levels = sorted(int(k) for k in _probs(answer))
     if isinstance(raw, bool):
         raise ValueError("label %r is not a level number" % (raw,))
     try:
         level = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError("label %r is not a level number" % (raw,))
-    if not level.is_integer() or int(level) not in levels:
-        raise ValueError("label %r is not one of the levels %s" % (raw, levels))
+    if not level.is_integer() or int(level) not in options:
+        raise ValueError("label %r is not one of the levels %s" % (raw, options))
     return int(level)
 
 

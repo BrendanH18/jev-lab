@@ -1,6 +1,10 @@
 // Calibrate: one question's accuracy against its labels at a threshold, probability maps (jev/recalibrate.py)
 // and answer sets (jev/answersets.py), plus the chart and label helpers the other Bulk panels share.
-import { $, $$, api, copyText, h, handleError, icon, mount, num, pct, stat, statusBadge, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, $$, h, more, mount } from "./dom.js";
+import { num, pct } from "./format.js";
+import { icon, stat, statusBadge } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { tuningResults, bulkQuestionsForResult } from "./workbench-bulk.js";
@@ -112,7 +116,7 @@ export function renderCalibrate() {
     { class: "panel-head" },
     icon("check"),
     h("h2", {}, "Calibrate"),
-    h("span", { class: "faint", style: { fontSize: "12px" } }, "computed from these answers, no extra calls"),
+    h("span", { class: "faint text-xs" }, "computed from these answers, no extra calls"),
     h("div", { class: "spacer" }),
     h("div", { class: "cal-controls" }, qSel, sigSel, boundSelect(c, recalibrate)),
   );
@@ -123,7 +127,7 @@ export function renderCalibrate() {
       head,
       h(
         "div",
-        { class: "panel-body grid", style: { gap: "8px", fontSize: "13px" } },
+        { class: "panel-body grid gap-2 text-sm" },
         h(
           "p",
           { class: "muted" },
@@ -160,7 +164,7 @@ export function renderCalibrate() {
     head,
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "14px" } },
+      { class: "panel-body grid gap-3" },
       h(
         "div",
         { class: "stat-row" },
@@ -210,10 +214,9 @@ export function renderCalibrate() {
         h("div", { id: "cal-chart" }),
         h("div", { class: "cal-tip", id: "cal-tip", hidden: true }),
       ),
-      h(
-        "details",
-        {},
-        h("summary", { class: "faint", style: { fontSize: "12.5px", cursor: "pointer" } }, "Sweep as a table"),
+      more(
+        "cal-sweep",
+        "Sweep as a table",
         h(
           "div",
           { class: "scroll" },
@@ -253,8 +256,8 @@ export function renderCalibrate() {
           ),
         ),
       ),
-      h("div", { id: "cal-cost", class: "grid", style: { gap: "10px" } }),
-      h("div", { id: "cal-slices", class: "grid", style: { gap: "8px" } }, sliceBody("cal")),
+      h("div", { id: "cal-cost", class: "stack gap-3" }),
+      h("div", { id: "cal-slices", class: "stack" }, sliceBody("cal")),
       rep.type === "box" ? null : holdoutPanel(c, "cal-holdout", () => [c.qid]),
       rep.type === "box"
         ? h(
@@ -280,7 +283,7 @@ export function renderCalibrate() {
       ),
       h(
         "div",
-        { class: "grid", style: { gap: "4px", fontSize: "12.5px" } },
+        { class: "stack gap-1 text-sm" },
         n < 100
           ? h(
               "p",
@@ -322,7 +325,7 @@ export function renderCalibrate() {
 export function invalidNote(rep) {
   return h(
     "p",
-    { style: { color: "var(--critical-text)", fontSize: "12.5px" } },
+    { class: "text-sm text-critical" },
     `${rep.invalid.length} labels ignored: `,
     rep.invalid
       .slice(0, 4)
@@ -378,7 +381,8 @@ export function updateCal() {
     mount(
       cell,
       auto ? statusBadge("execute", "Auto") : statusBadge("review"),
-      h("span", { class: "faint mono", style: { marginLeft: "6px", fontSize: "11px" } }, signal.toFixed(2)),
+      " ",
+      h("span", { class: "faint mono text-xs" }, signal.toFixed(2)),
     );
   }
 }
@@ -406,10 +410,10 @@ function attachedSetsControl(qid, rep) {
   const ready = rep?.cut !== null && rep?.cut !== undefined && s.fitted === s.context;
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         {
@@ -426,16 +430,12 @@ function attachedSetsControl(qid, rep) {
         icon("list"),
         `Attach ${qid}'s cut to Policy export and check`,
       ),
-      h(
-        "span",
-        { class: "faint", style: { fontSize: "12px" } },
-        "Shortlists assist review. Thresholds and rules still decide automation.",
-      ),
+      h("span", { class: "faint text-xs" }, "Shortlists assist review. Thresholds and rules still decide automation."),
     ),
     Object.entries(s.attached).map(([key, spec]) =>
       h(
         "div",
-        { style: { display: "flex", gap: "8px", alignItems: "center", fontSize: "12px" } },
+        { class: "cluster text-xs" },
         h("span", { class: "mono" }, attachedSetsText({ [key]: spec })),
         h(
           "button",
@@ -452,11 +452,7 @@ function attachedSetsControl(qid, rep) {
       ),
     ),
     !ready
-      ? h(
-          "span",
-          { class: "faint", style: { fontSize: "12px" } },
-          "Fit a cut on the current run and labels before attaching it.",
-        )
+      ? h("span", { class: "faint text-xs" }, "Fit a cut on the current run and labels before attaching it.")
       : null,
   );
 }
@@ -519,11 +515,7 @@ export function renderAnswerSets() {
     { class: "panel-head" },
     icon("list"),
     h("h2", {}, "Answer sets"),
-    h(
-      "span",
-      { class: "faint", style: { fontSize: "12px" } },
-      `for “${qid}”, the question Calibrate shows; no extra calls`,
-    ),
+    h("span", { class: "faint text-xs" }, `for “${qid}”, the question Calibrate shows; no extra calls`),
     h("div", { class: "spacer" }),
     SETTABLE.has(type) ? h("div", { class: "cal-controls" }, covSel) : null,
   );
@@ -532,9 +524,9 @@ export function renderAnswerSets() {
       "div",
       { class: "panel", id: "answer-sets" },
       head,
-      h("div", { class: "panel-body grid", style: { gap: "12px" } }, ...body, attachedSetsControl(qid, s.report)),
+      h("div", { class: "panel-body grid gap-3" }, ...body, attachedSetsControl(qid, s.report)),
     );
-  const note = (...text) => h("p", { class: "faint", style: { fontSize: "12.5px" } }, ...text);
+  const note = (...text) => h("p", { class: "faint text-sm" }, ...text);
   if (!SETTABLE.has(type))
     return panel(
       h(
@@ -581,7 +573,7 @@ export function renderAnswerSets() {
   return panel(
     h(
       "p",
-      { style: { fontSize: "13px" } },
+      { class: "text-sm" },
       "Every option Jev gives ",
       h("b", { class: "mono" }, `≥ ${at}`),
       ` joins a row's set. A set of one answer can be acted on; a longer set goes to review with only those answers to choose from; a row where no option reaches ${at} goes to review with every option.`,
@@ -603,7 +595,7 @@ export function renderAnswerSets() {
       sizes.map(([k, n]) =>
         h(
           "span",
-          { class: "chip", style: { cursor: "default" } },
+          { class: "badge" },
           `${k === "none" ? "every option" : k === "1" ? "1 answer" : `${k} answers`}: ${n}`,
         ),
       ),
@@ -659,7 +651,7 @@ export function renderAnswerSets() {
     shown.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h("h3", { class: "cal-h" }, "Rows a person would choose for, from a short list"),
           h(
             "div",
@@ -680,28 +672,14 @@ export function renderAnswerSets() {
                     "tr",
                     {},
                     h("td", { class: "num" }, String(r.index + 1)),
-                    h(
-                      "td",
-                      {
-                        class: "faint",
-                        style: {
-                          maxWidth: "340px",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        },
-                      },
-                      rowText(rowsBy.get(r.index)),
-                    ),
+                    h("td", { class: "faint row-cut" }, rowText(rowsBy.get(r.index))),
                     h(
                       "td",
                       {},
-                      r.set.map((k) =>
-                        h(
-                          "span",
-                          { class: "chip", style: { cursor: "default", marginRight: "4px" } },
-                          `${k} ${pct(r.probabilities[k])}`,
-                        ),
+                      h(
+                        "div",
+                        { class: "chips" },
+                        r.set.map((k) => h("span", { class: "badge" }, `${k} ${pct(r.probabilities[k])}`)),
                       ),
                     ),
                     h(
@@ -769,13 +747,8 @@ function setSlices(rep) {
     );
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
-    h(
-      "div",
-      { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
-      h("h3", { class: "cal-h" }, "By slice"),
-      sel,
-    ),
+    { class: "stack" },
+    h("div", { class: "cluster cal-controls" }, h("h3", { class: "cal-h flush" }, "By slice"), sel),
     h(
       "div",
       { class: "scroll" },

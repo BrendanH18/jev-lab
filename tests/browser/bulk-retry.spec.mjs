@@ -98,7 +98,7 @@ test("Bulk retries only the selected unanswered row and keeps human labels and d
   await table.getByText("Choose retry rows · 2 selected", { exact: true }).hover();
   await page.mouse.down();
   await page.evaluate(async () => {
-    const loaded = performance.getEntriesByType("resource").find(({ name }) => name.endsWith("/js/common.js"));
+    const loaded = performance.getEntriesByType("resource").find(({ name }) => name.endsWith("/js/api.js"));
     const { refreshStatus } = await import(loaded.name);
     await refreshStatus();
   });

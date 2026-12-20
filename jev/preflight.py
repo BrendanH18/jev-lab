@@ -15,16 +15,17 @@ def check(rows: Any, questions: Any) -> dict:
         raise WorkbenchError("rows must be text or a list")
     asked = workbench.validate_questions(questions)
     split = workbench._split_rows(rows)
+    paths = {qid: lint._paths(question) for qid, question in asked.items()}
     findings = []
     notes = []
     for index, (row, _) in enumerate(split):
         # Findings contain positions and paths only, never inputs or labels.
         state, _ = workbench.job_state(split, index, "text", None)
         workbench.validate_state(state)
-        refs = workbench.picture_refs(split, index)
-        for qid, question in asked.items():
-            findings.extend(dict(f, row=index + 1) for f in lint._missing_paths(qid, question, state, set(refs)))
-        notes.extend(preflight_secrets.findings(state, asked, set(refs), index + 1))
+        refs = set(workbench.picture_refs(split, index))
+        for qid in asked:
+            findings.extend(dict(f, row=index + 1) for f in lint._missing_paths(qid, paths[qid], state, refs))
+        notes.extend(preflight_secrets.findings(preflight_secrets.Row(state, asked, paths, refs), index + 1))
         if workbench.has_box(asked) and not refs:
             findings.append(
                 {

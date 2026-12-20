@@ -1,5 +1,6 @@
-// Bulk and Review share the label picker and rescore the same results when a label changes.
-import { h, toast } from "./common.js";
+// The label picker the Bulk panels share. It rescores the results when a label changes.
+import { h } from "./dom.js";
+import { toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { answerClasses, labelText, labelValue, recalibrate } from "./workbench-calibrate.js";
 import { repolicy } from "./workbench-policy.js";
@@ -17,7 +18,7 @@ export function labelSelect(r, qid) {
     return label && typeof label === "object"
       ? h(
           "span",
-          { class: "mono faint", style: { fontSize: "11.5px" } },
+          { class: "mono faint text-xs" },
           ["left", "top", "right", "bottom"].map((k) => Number(label[k]).toFixed(2)).join(" "),
         )
       : null;

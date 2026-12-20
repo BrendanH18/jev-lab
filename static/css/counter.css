@@ -1,0 +1,29 @@
+@layer page {
+  /* The chart's third, fourth and fifth lines, for light and dark. The first two take the shared data colors.
+     tests/js/contrast.test.mjs checks them against the panel. */
+  :root {
+    --chart-3: light-dark(#00a183, #00a888);
+    --chart-4: light-dark(#b57c00, #d28e05);
+    --chart-5: light-dark(#d6448a, #e24d8b);
+  }
+  .chat-turn { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .chat-turn:first-child { padding-top: 0; }
+  .chat-turn p { margin-bottom: var(--space-2); white-space: pre-wrap; }
+  #compose { display: grid; justify-items: start; gap: var(--space-2); }
+  #sample-turn { max-width: 100%; overflow-wrap: anywhere; text-align: left; white-space: normal; }
+  #result { display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+  #result > .chart { width: 100%; height: auto; }
+  .chart text { fill: var(--muted); font-size: var(--text-xs); }
+  .chart .axis { fill: none; stroke: var(--line-strong); }
+  .chart .cut { stroke: var(--hue); stroke-dasharray: 6 4; }
+  .chart .trend { fill: none; stroke: var(--hue); stroke-linejoin: round; stroke-width: 2; }
+  .chart .mark { fill: var(--hue); paint-order: stroke; stroke: var(--panel); stroke-width: 3; }
+  .series-1 { --hue: var(--series); }
+  .series-2 { --hue: var(--series-2); }
+  .series-3 { --hue: var(--chart-3); }
+  .series-4 { --hue: var(--chart-4); }
+  .series-5 { --hue: var(--chart-5); }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+  .legend > span { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .legend .chart { flex: none; width: 24px; height: 12px; }
+}

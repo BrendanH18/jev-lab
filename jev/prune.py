@@ -73,11 +73,6 @@ def _outcome(
     }
 
 
-def _tuned(rows: List[dict], qids: List[str], signal: str, rules: Any, target: float, bound: str) -> dict:
-    qids, data, levels, right = policy.prepared(rows, qids, signal, rules)
-    return _outcome(levels, right, len(levels) + len(data["held"]), qids, target, bound)
-
-
 def _chars(questions: Dict[str, dict]) -> Dict[str, int]:
     """Each question's length as JSON, with its id: its part of the request's question text."""
     return {q: len(json.dumps({q: questions[q]}, ensure_ascii=False)) for q in questions}
@@ -101,7 +96,8 @@ def prune(
     labeled = len(levels) + len(data["held"])
     types = data["types"]
     reads: Dict[str, List[str]] = {}
-    for rule in rulebook.parse(rules):  # prepared() has already checked the rules against the answers
+    parsed = rulebook.parse(rules)  # prepared() has already checked the rules against the answers
+    for rule in parsed:
         for q in rulebook.questions(rule):
             reads.setdefault(q, []).append(rule["text"])
     asked = workbench.validate_questions(request) if request is not None else {}
@@ -111,13 +107,23 @@ def prune(
     def share(q: str) -> Optional[float]:
         return chars[q] / total if chars and q in chars else None
 
+    # Every question on every row is read once, then each variant scores the rows graded for all its questions.
+    graded = [(policy.grades(row, types, signal), bool(rulebook.holding(parsed, row["answers"]))) for row in rows]
+
+    def retuned(others: List[str]) -> dict:
+        scored = [([row[o] for o in others], held) for row, held in graded if all(o in row for o in others)]
+        free = [answers for answers, held in scored if not held]
+        levels = [[level for level, _ in answers] for answers in free]
+        right = [all(ok for _, ok in answers) for answers in free]
+        return _outcome(levels, right, len(scored), others, target, bound)
+
     gated = []
     for j, q in enumerate(qids):
         others = [o for o in qids if o != q]
         off = _outcome([lv[:j] + lv[j + 1 :] for lv in levels], right, labeled, others, target, bound, {q: 0.0})
         if off["gates"]:
             off["gates"] = {o: off["gates"][o] for o in qids}  # in the gate's order, with this one at 0
-        dropped = _tuned(rows, others, signal, rules, target, bound) if others else None
+        dropped = retuned(others) if others else None
         gated.append(
             {"qid": q, "type": types[q], "share": share(q), "rules": reads.get(q, []), "off": off, "dropped": dropped}
         )

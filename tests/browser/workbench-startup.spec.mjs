@@ -1,25 +1,36 @@
 import { expect, test } from "@playwright/test";
 import { startBrowserApp, servedPath } from "./app.mjs";
 
-test("Workbench stays within its startup JavaScript budget", async ({ page }) => {
-  const app = await startBrowserApp(() => [500, {}]);
-  try {
-    await page.goto(`${app.base}/workbench`);
-    await expect(page.getByRole("textbox", { name: "Request state" })).toBeEditable();
-    const scripts = await page.evaluate(() =>
-      performance
-        .getEntriesByType("resource")
-        .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
-        .map((entry) => ({ name: new URL(entry.name).pathname, bytes: entry.decodedBodySize })),
-    );
-    expect(scripts.length, scripts.map(({ name }) => name).join("\n")).toBeLessThanOrEqual(25);
-    const bytes = scripts.reduce((total, script) => total + script.bytes, 0);
-    expect(bytes).toBeGreaterThan(0);
-    expect(bytes).toBeLessThanOrEqual(500_000);
-  } finally {
-    await app.close();
-  }
-});
+// The scripts a page has loaded, with the bytes of source the browser parsed.
+const loadedScripts = (page) =>
+  page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
+      .map((entry) => ({ name: new URL(entry.name).pathname, bytes: entry.decodedBodySize })),
+  );
+
+// Raise a budget only for code the page needs before anyone can use it. Load the rest on first use.
+for (const { path, files, bytes, ready } of [
+  { path: "/workbench", files: 24, bytes: 190_000, ready: (page) => page.getByLabel("Request state") },
+  { path: "/shield", files: 10, bytes: 57_000, ready: (page) => page.locator("#key-pill") },
+]) {
+  test(`${path} stays within its startup JavaScript budget`, async ({ page }) => {
+    const app = await startBrowserApp(() => [500, {}]);
+    try {
+      await page.goto(`${app.base}${path}`);
+      await expect(ready(page)).toBeEnabled();
+      const scripts = await loadedScripts(page);
+      const list = scripts.map((script) => `${script.bytes} ${script.name}`).join("\n");
+      expect(scripts.length, list).toBeLessThanOrEqual(files);
+      const total = scripts.reduce((sum, script) => sum + script.bytes, 0);
+      expect(total, list).toBeGreaterThan(0);
+      expect(total, list).toBeLessThanOrEqual(bytes);
+    } finally {
+      await app.close();
+    }
+  });
+}
 
 test("Build defers its result tools until an editor action needs them", async ({ page }) => {
   let calls = 0;
@@ -359,7 +370,8 @@ async function checkCatalogDuringSave(page, outcome) {
       await expect(page.getByText("Test saved during startup", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: /^Run all 1 tests$/ })).toBeEnabled();
     } else {
-      await expect(page.getByRole("button", { name: /^Run all 0 tests$/ })).toBeDisabled();
+      await expect(page.getByText(/^No saved tests yet/)).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Run all/ })).toHaveCount(0);
     }
   } finally {
     releaseOld();

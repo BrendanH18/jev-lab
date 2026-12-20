@@ -224,7 +224,10 @@ test("Calibrate measures accuracy, recalibrates, demands 95% confidence and pric
 
   await test.step("Measure accuracy and choose a threshold", async () => {
     // Load sample rows: 40 support tickets labeled for the sample questions.
+    // The box starts with 40 rows too, so wait for the answer: rows typed before it arrives would be replaced.
+    const loaded = page.waitForResponse("**/api/workbench/bulk/sample");
     await page.locator("#bulk-rows").getByRole("button", { name: "Load sample rows", exact: true }).click();
+    await (await loaded).finished();
     await expect(page.getByRole("heading", { name: "Rows · 40", exact: true })).toBeVisible();
     const sample = (await rowsBox.inputValue()).split("\n").filter(Boolean);
     expect(sample).toHaveLength(40);

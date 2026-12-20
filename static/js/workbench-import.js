@@ -1,5 +1,9 @@
 // Bulk's CSV import (jev/csvimport.py) and dataset health (jev/health.py).
-import { $, api, debounce, h, handleError, icon, mount, num, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { num } from "./format.js";
+import { icon } from "./icons.js";
+import { toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { healthContext, rowLineFor, rowsText, rowsPayload, bulkQuestions } from "./workbench-bulk-inputs.js";
 import { render } from "./workbench.js";
@@ -126,21 +130,18 @@ export function renderImport() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px" } },
+      { class: "panel-body stack gap-3" },
       h(
         "p",
-        { class: "faint", style: { fontSize: "12px" } },
-        "Comma-, tab-, or semicolon-separated, with the column names on the first line. ",
-        "Choose what each column is: a field the model reads, or the label for a question. Label columns go under ",
-        h("code", {}, '"_expect"'),
-        ", so the model never sees them. Nothing is sent to the model until you run the rows.",
+        { class: "faint text-xs" },
+        "Choose what each column is: a field the model reads, or the label for a question, which the model never sees. Nothing is sent to the model until you run the rows.",
       ),
       h(
         "div",
-        { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+        { class: "cluster" },
         h("button", { class: "btn sm", onclick: () => file.click() }, "Choose a file…"),
         file,
-        c.file ? h("span", { class: "faint", style: { fontSize: "12px" } }, c.file) : null,
+        c.file ? h("span", { class: "faint text-xs" }, c.file) : null,
       ),
       text,
       h("div", { id: "csv-result" }, renderImportResult()),
@@ -208,7 +209,7 @@ function renderImportResult() {
   };
   return h(
     "div",
-    { class: "grid", style: { gap: "10px" } },
+    { class: "stack gap-3" },
     failed,
     h(
       "div",
@@ -216,16 +217,16 @@ function renderImportResult() {
       h("span", { class: "stat" }, r.delimiter, h("b", {}, "separated")),
       h("span", { class: "stat accent" }, "rows", h("b", {}, num(n))),
       h("span", { class: "stat" }, "labeled", h("b", {}, num(r.labeled))),
-      labelCounts ? h("span", { class: "faint", style: { fontSize: "12px" } }, `Labels: ${labelCounts}`) : null,
+      labelCounts ? h("span", { class: "faint text-xs" }, `Labels: ${labelCounts}`) : null,
     ),
     labelable.length
       ? null
       : h(
           "p",
-          { class: "faint", style: { fontSize: "12px" } },
+          { class: "faint text-xs" },
           "The selected questions have no Choice, Noul, or Score question, so no column can be a label. Pick the questions to run first.",
         ),
-    notes.map((t) => h("p", { class: "faint", style: { fontSize: "12px" } }, t)),
+    notes.map((t) => h("p", { class: "faint text-xs" }, t)),
     r.problems.length
       ? h(
           "div",
@@ -244,7 +245,7 @@ function renderImportResult() {
             ),
             h(
               "ul",
-              { class: "muted", style: { margin: "6px 0 0", paddingLeft: "18px" } },
+              { class: "muted" },
               r.problems
                 .slice(0, 8)
                 .map((p) =>
@@ -292,7 +293,7 @@ function renderImportResult() {
       ? h(
           "details",
           {},
-          h("summary", { class: "faint", style: { fontSize: "12px" } }, `Preview the first ${Math.min(3, n)} rows`),
+          h("summary", { class: "faint text-xs" }, `Preview the first ${Math.min(3, n)} rows`),
           h(
             "div",
             { class: "code" },
@@ -309,10 +310,10 @@ function renderImportResult() {
       : null,
     h(
       "div",
-      { style: { display: "flex", gap: "8px" } },
+      {},
       h(
         "button",
-        { class: "btn primary sm", id: "csv-put", disabled: !n || c.pending || !!c.error, onclick: put },
+        { class: "btn sm", id: "csv-put", disabled: !n || c.pending || !!c.error, onclick: put },
         `Put ${plural(n, "row")} in the rows box`,
       ),
     ),
@@ -352,7 +353,7 @@ export function healthBody() {
   const numbers = (rows) => rows.join(", ");
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "div",
       {},
@@ -364,13 +365,13 @@ export function healthBody() {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "Inspect the rows box and selected questions before a paid run. No model calls or saved changes. Load a saved dataset to inspect it here. Row numbers count nonempty rows from 1.",
+      { class: "faint text-xs" },
+      "Finds duplicate inputs and missing, invalid or conflicting labels. No model calls.",
     ),
     report
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h(
             "p",
             { class: "muted" },
@@ -535,12 +536,12 @@ function healthSlices(report, state) {
   );
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
-    h("label", {}, "Label coverage by slice ", select),
+    { class: "stack" },
+    h("label", { class: "field" }, "Label coverage by slice", select),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px" } },
-      "Fields with 2–20 distinct values are available. Missing values form a (none) slice. Counts separate tuning and held-out rows; label values stay hidden. Counts do not establish accuracy or representative data.",
+      { class: "faint text-xs" },
+      "Fields with 2–20 distinct values. Counts separate tuning and held-out rows; label values stay hidden.",
     ),
     report.fields.length ? null : h("p", { class: "muted" }, "No input field has 2–20 distinct values."),
     report.field === null

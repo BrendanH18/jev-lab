@@ -1,6 +1,10 @@
 // Policy: consistency rules (jev/rules.py), gates over several questions, "Do the gates earn their place?"
 // (jev/prune.py) and accuracy by slice (jev/slices.py).
-import { $, api, copyText, debounce, h, handleError, icon, mount, pct, stat, toast } from "./common.js";
+import { api, handleError } from "./api.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 import { tuningResults, bulkQuestionsForResult } from "./workbench-bulk.js";
@@ -113,18 +117,14 @@ export function renderRules() {
       { class: "panel-head" },
       icon("check"),
       h("h2", {}, "Rules"),
-      h(
-        "span",
-        { class: "faint", style: { fontSize: "12px" } },
-        "what answers may say together, checked in code, no extra calls",
-      ),
+      h("span", { class: "faint text-xs" }, "what answers may say together, checked in code, no extra calls"),
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "12px" } },
+      { class: "panel-body grid gap-3" },
       h(
         "p",
-        { class: "muted", style: { fontSize: "13px" } },
+        { class: "muted text-sm" },
         "Each question is asked on its own, so a row can come back as a refund request for the team that handles nothing. Write what cannot be true together, one rule per line: ",
         h("code", {}, "if <question> = <answer> then <question> in <answer>, <answer>"),
         ". Conditions use =, !=, in, not in, and for Score levels >=, <=, >, <; join them with ",
@@ -134,7 +134,7 @@ export function renderRules() {
       box,
       h(
         "div",
-        { style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap", fontSize: "12.5px" } },
+        { class: "cluster gap-3 text-sm" },
         checkButton,
         h(
           "label",
@@ -147,7 +147,7 @@ export function renderRules() {
       r.error
         ? h(
             "p",
-            { style: { color: "var(--critical-text)", fontSize: "12.5px" } },
+            { class: "text-sm text-critical" },
             r.error,
             r.applied ? " Policy keeps the rules accepted before this edit, shown below." : "",
           )
@@ -163,7 +163,7 @@ function rulesReport(rep) {
   const broken = rep.broken_rows;
   return h(
     "div",
-    { class: "grid", style: { gap: "10px" } },
+    { class: "stack gap-3" },
     h("div", { class: "stat-row" }, stat("rows that break a rule", `${rep.broken_any} of ${rep.rows}`, true)),
     h(
       "div",
@@ -206,11 +206,7 @@ function rulesReport(rep) {
             h(
               "tr",
               {},
-              h(
-                "td",
-                { class: "mono", style: { maxWidth: "340px", whiteSpace: "normal", overflowWrap: "anywhere" } },
-                x.text,
-              ),
+              h("td", { class: "wrap-any" }, h("code", {}, x.text)),
               h("td", {}, String(x.applies)),
               h("td", {}, x.broken ? h("b", {}, String(x.broken)) : "0"),
               h("td", {}, String(x.unknown)),
@@ -224,7 +220,7 @@ function rulesReport(rep) {
                   ? h(
                       "span",
                       {
-                        style: { color: "var(--critical-text)" },
+                        class: "text-critical",
                         title: `rows ${x.labels_break.map((i) => i + 1).join(", ")}`,
                       },
                       `${x.labels_break.length}: check the rule`,
@@ -239,7 +235,7 @@ function rulesReport(rep) {
     broken.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h(
             "h3",
             { class: "cal-h" },
@@ -260,29 +256,25 @@ function rulesReport(rep) {
                     "tr",
                     {},
                     h("td", { class: "num" }, String(i + 1)),
-                    h("td", { class: "row", style: { maxWidth: "420px" } }, rowText(rowsBy.get(i)?.row)),
+                    h("td", {}, rowText(rowsBy.get(i)?.row)),
                     h(
                       "td",
                       {},
                       rep.rules
                         .filter((x) => x.broken_rows.includes(i))
-                        .map((x) =>
-                          h("div", { class: "mono", style: { fontSize: "12px", whiteSpace: "normal" } }, x.text),
-                        ),
+                        .map((x) => h("div", { class: "text-xs" }, h("code", {}, x.text))),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          broken.length > 12
-            ? h("p", { class: "faint", style: { fontSize: "12px" } }, `…and ${broken.length - 12} more.`)
-            : null,
+          broken.length > 12 ? h("p", { class: "faint text-xs" }, `…and ${broken.length - 12} more.`) : null,
         )
       : null,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12.5px" } },
+      { class: "faint text-sm" },
       "Answers are read as Calibrate reads them: a Choice's option, a Noul's yes or no, a Score's most likely level. With labels, compare how often the answers are wrong on rows that break a rule and on rows it keeps: a rule worth keeping catches wrong answers more often than chance. If labels break a rule, the rule is probably wrong.",
     ),
   );
@@ -434,6 +426,7 @@ export async function repolicy() {
   await rescorePolicy();
 }
 const rescoreSoon = debounce(async () => {
+  if (!W.bulk.result) return; // the rows were replaced while this waited
   await rescorePolicy();
   updatePolicy();
 }, 120);
@@ -500,11 +493,7 @@ export function renderPolicy() {
       { class: "panel-head" },
       icon("arrow"),
       h("h2", {}, "Policy"),
-      h(
-        "span",
-        { class: "faint", style: { fontSize: "12px" } },
-        "every gated answer must clear its threshold, no extra calls",
-      ),
+      h("span", { class: "faint text-xs" }, "every gated answer must clear its threshold, no extra calls"),
       h("div", { class: "spacer" }),
       h(
         "div",
@@ -519,16 +508,16 @@ export function renderPolicy() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "14px" } },
+      { class: "panel-body grid gap-3" },
       h(
         "p",
-        { class: "muted", style: { fontSize: "13px" } },
+        { class: "muted text-sm" },
         "An application usually acts on an item only when every answer it uses is confident. Check the questions your code acts on and set a threshold for each. A row is automated when all of them clear, and it counts as right only when all of them match their labels.",
       ),
       h("div", { class: "pol-gates" }, qids.map(gateRow)),
       nOn ? null : h("p", { class: "muted" }, "Check at least one question to gate."),
       h("div", { id: "pol-tunes", class: "chips" }),
-      h("div", { id: "pol-out", class: "grid", style: { gap: "14px" } }),
+      h("div", { id: "pol-out", class: "stack gap-3" }),
       nOn ? ruleEffectsDisclosure() : null,
       nOn ? h("div", { id: "pol-prune", class: "holdout" }, pruneView(p)) : null,
       nOn ? holdoutPanel(p, "pol-holdout", () => Object.keys(activeGates())) : null,
@@ -596,7 +585,7 @@ function policyBar(rep) {
   const wrong = rep.automated - rep.correct;
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "div",
       {
@@ -665,7 +654,7 @@ function policyMistakes(rep) {
   const rowsBy = new Map(W.bulk.result.results.map((r) => [r.index, r.row]));
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "h3",
       { class: "cal-h" },
@@ -686,7 +675,7 @@ function policyMistakes(rep) {
               "tr",
               {},
               h("td", { class: "num" }, String(r.index + 1)),
-              h("td", { class: "row", style: { maxWidth: "380px" } }, rowText(rowsBy.get(r.index))),
+              h("td", {}, rowText(rowsBy.get(r.index))),
               h(
                 "td",
                 {},
@@ -694,7 +683,7 @@ function policyMistakes(rep) {
                   const a = r.answers[q];
                   return h(
                     "div",
-                    { style: { fontSize: "12.5px" } },
+                    { class: "text-sm" },
                     h("span", { class: "mono" }, q),
                     `: answered ${a.answer}, label ${a.label} `,
                     h("span", { class: "faint mono" }, `(${a.signal.toFixed(2)})`),
@@ -706,9 +695,7 @@ function policyMistakes(rep) {
         ),
       ),
     ),
-    wrong.length > 12
-      ? h("p", { class: "faint", style: { fontSize: "12px" } }, `…and ${wrong.length - 12} more.`)
-      : null,
+    wrong.length > 12 ? h("p", { class: "faint text-xs" }, `…and ${wrong.length - 12} more.`) : null,
   );
 }
 
@@ -797,7 +784,7 @@ export function updatePolicy() {
   ];
   const code = h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     pinControl(),
     h(
       "div",
@@ -807,7 +794,7 @@ export function updatePolicy() {
     ),
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         {
@@ -830,7 +817,7 @@ export function updatePolicy() {
       ),
       h(
         "span",
-        { class: "faint", style: { fontSize: "12px" } },
+        { class: "faint text-xs" },
         "A Python or JavaScript file with these questions, the model, and these thresholds built in: decide(state) routes one row.",
       ),
     ),
@@ -845,11 +832,11 @@ export function updatePolicy() {
       ),
       h(
         "p",
-        { class: "muted", style: { fontSize: "13px" } },
+        { class: "muted text-sm" },
         "No row is labeled for every gated question yet, so accuracy is unknown. In Advanced → Calibrate, pick a gated question, then label it in the results table. You can also uncheck questions without labels.",
       ),
       code,
-      h("div", { class: "grid", style: { gap: "4px", fontSize: "12.5px" } }, notes),
+      h("div", { class: "stack gap-1 text-sm" }, notes),
     );
   }
   mount(
@@ -874,9 +861,9 @@ export function updatePolicy() {
     policyBar(rep),
     policyTable(rep),
     h("div", { id: "pol-mistakes" }, policyMistakes(rep)),
-    h("div", { id: "pol-slices", class: "grid", style: { gap: "8px" } }, sliceBody("pol")),
+    h("div", { id: "pol-slices", class: "stack" }, sliceBody("pol")),
     code,
-    h("div", { class: "grid", style: { gap: "4px", fontSize: "12.5px" } }, notes),
+    h("div", { class: "stack gap-1 text-sm" }, notes),
   );
 }
 
@@ -895,6 +882,7 @@ function ruleEffectsDisclosure() {
   const disclosure = h(
     "details",
     {
+      class: "more",
       open: ruleEffectsOpen,
       ontoggle: async (event) => {
         const details = event.currentTarget;

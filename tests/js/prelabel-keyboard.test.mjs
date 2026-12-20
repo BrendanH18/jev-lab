@@ -60,6 +60,7 @@ test("shortcut is scoped to the labeling panel, follows focus, and never applies
     "labelShortcut",
     "nextPreparedLabel",
     "applyPreparedLabels",
+    "more",
     body("prelabelBody") + "; return prelabelBody;",
   )(
     { bulk: { prelabel: state } },
@@ -72,6 +73,7 @@ test("shortcut is scoped to the labeling panel, follows focus, and never applies
     labelShortcut,
     (direction) => calls.push([direction, state.nextIndex]),
     () => assert.fail("must not apply"),
+    () => null,
   );
   const panel = renderPanel();
   let prevented = 0;

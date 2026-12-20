@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { servedPath, startBrowserApp } from "./app.mjs";
+import { servedPath, startBrowserApp, watchErrors } from "./app.mjs";
 
 let app;
 test.beforeAll(async () => {
@@ -70,7 +70,7 @@ test("a second page reuses the cached scripts, needs no status request and shift
   page,
 }) => {
   await page.goto(`${app.base}/find`);
-  await expect(page.locator("#queries input").first()).toBeVisible();
+  await expect(page.locator("#queries textarea").first()).toBeVisible();
   const requests = [];
   page.on("response", (response) => {
     if (!response.fromServiceWorker()) requests.push(servedPath(response.url()));
@@ -83,7 +83,7 @@ test("a second page reuses the cached scripts, needs no status request and shift
       .filter((entry) => entry.transferSize > 0)
       .map((entry) => entry.name),
   );
-  expect(fetched.filter((url) => url.endsWith("/js/common.js") || url.endsWith("/css/app.css"))).toEqual([]);
+  expect(fetched.filter((url) => url.endsWith("/js/dom.js") || url.endsWith("/css/app.css"))).toEqual([]);
   expect(requests).not.toContain("/api/status");
 });
 
@@ -92,4 +92,85 @@ test("a stored theme shows before the page's modules run", async ({ page }) => {
   await page.route("**/js/shield.js", (route) => route.abort());
   await page.goto(`${app.base}/shield`);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
+// Each dialog's module loads the first time it opens: how to open it, its name, and the control that gets focus back.
+const DIALOGS = [
+  {
+    file: "settings.js",
+    name: "API key & safety",
+    how: "double click",
+    open: (page) => page.locator("#key-pill").dblclick(),
+  },
+  {
+    file: "palette.js",
+    name: "Command palette",
+    how: "double click",
+    open: (page) => page.getByRole("button", { name: "Commands" }).dblclick(),
+  },
+  { file: "palette.js", name: "Command palette", how: "shortcut", open: (page) => page.keyboard.press("Control+k") },
+  { file: "palette.js", name: "Keyboard shortcuts", how: "shortcut", open: (page) => page.keyboard.press("?") },
+];
+for (const { file, name, how, open } of DIALOGS) {
+  test(`${name} loads once on its first use by ${how} and can be retried after a failed load`, async ({ page }) => {
+    const requests = [];
+    page.on("request", (request) => requests.push(servedPath(request.url())));
+    let fail = true;
+    await page.route(`**/js/${file}*`, (route) => (fail ? route.abort() : route.continue()));
+    await page.goto(`${app.base}/find`);
+    const opener = file === "settings.js" ? page.locator("#key-pill") : page.getByRole("button", { name: "Commands" });
+    await expect(page.locator("#key-pill")).toBeEnabled();
+    expect(requests).not.toContain(`/js/${file}`);
+
+    await opener.focus();
+    await open(page);
+    const alert = page.getByRole("alert").filter({ hasText: "Check that Jev Lab is running and try again" });
+    await expect(alert).toHaveCount(1);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    fail = false;
+    requests.length = 0;
+    await open(page);
+    const dialog = page.getByRole("dialog", { name });
+    await expect(dialog).toHaveCount(1);
+    expect(requests.filter((path) => path === `/js/${file}`)).toHaveLength(1);
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+}
+
+test("shared dialogs work when the browser refuses HTML built from text", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`${app.base}/shield`);
+  await expect(page.locator("#key-pill")).toBeEnabled();
+  await page.locator("#key-pill").click();
+  await expect(page.getByRole("dialog", { name: "API key & safety" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.evaluate(async () => {
+    const { name } = performance.getEntriesByType("resource").find((entry) => entry.name.endsWith("/js/dialogs.js"));
+    const { inspect } = await import(name);
+    const questions = { safe: { type: "noul", instructions: "Is `body` safe?" } };
+    inspect({ request: { state: { body: "<b>Hi</b>" }, questions }, response: {}, meta: {} }, "Shield · test");
+  });
+  const inspector = page.getByRole("dialog", { name: "Request inspector" });
+  await expect(inspector.locator("pre")).toContainText('"body": "<b>Hi</b>"');
+  await expect(inspector.locator(".j-key").first()).toHaveText('"state":');
+  await page.keyboard.press("Escape");
+  expect(errors.filter((text) => /Trusted|Security Policy/.test(text))).toEqual([]);
+  // The browser did enforce the policy.
+  const refused = await page.evaluate(() => {
+    try {
+      document.createElement("div").innerHTML = "<b>text</b>";
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(refused).toBe(true);
 });

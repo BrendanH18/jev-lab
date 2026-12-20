@@ -143,7 +143,7 @@ test("expanded current-view summaries contain counts without inputs, label value
 test("new controls update mounted dataset cards and preserve hidden human queue edits", () => {
   const W = { bulk: { datasets: items } };
   const rows = items.map((item) => {
-    return { dataset: { datasetId: item.id }, style: {}, draft: "human edit" };
+    return { dataset: { datasetId: item.id }, draft: "human edit" };
   });
   const list = {
     querySelectorAll: () => rows,
@@ -171,7 +171,14 @@ test("new controls update mounted dataset cards and preserve hidden human queue 
   const nodes = (node) => (typeof node !== "object" ? [] : [node, ...node.children.flatMap(nodes)]);
   const source = workbenchSource.match(/function datasetSearchControls\([^\n]*\) \{[\s\S]*?\n\}/)[0];
   const copied = [],
-    dependencies = { ...catalog, W, $: (id) => dom[id], h, copyText: (text) => copied.push(text) };
+    dependencies = {
+      ...catalog,
+      W,
+      $: (id) => dom[id],
+      h,
+      more: (_key, _label, ...children) => h("details", {}, ...children),
+      copyText: (text) => copied.push(text),
+    };
   const make = new Function(...Object.keys(dependencies), `${source}; return datasetSearchControls;`)(
     ...Object.values(dependencies),
   );
@@ -180,7 +187,7 @@ test("new controls update mounted dataset cards and preserve hidden human queue 
     all = nodes(tree);
   const control = (label) => all.find((node) => node.attrs["aria-label"] === label);
   const action = (id) => all.find((node) => node.attrs.id === id).attrs.onclick();
-  const shown = () => rows.filter((row) => row.style.display !== "none").map((row) => row.dataset.datasetId);
+  const shown = () => rows.filter((row) => !row.hidden).map((row) => row.dataset.datasetId);
   for (const [label, value, expected] of [
     ["Minimum labeled tuning rows", "5", ["harbor-orders"]],
     ["Maximum labeled tuning rows", "0", ["empty"]],
@@ -203,7 +210,7 @@ test("new controls update mounted dataset cards and preserve hidden human queue 
   assert.match(copied[0], /18 rows/);
   assert.match(copied[0], /14 tuning rows/);
   assert.ok(rows.every((row) => row.draft === "human edit"));
-  assert.equal(rows.find((row) => row.dataset.datasetId === "reviews").style.display, "none");
+  assert.equal(rows.find((row) => row.dataset.datasetId === "reviews").hidden, true);
   control("Dataset ID prefix").attrs.oninput({ target: { value: "missing" } });
   assert.equal(dom["#dataset-catalog-copy-summary"].disabled, true);
 });

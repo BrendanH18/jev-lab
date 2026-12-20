@@ -8,23 +8,16 @@ import {
   parseBuildState,
   toQuestions,
 } from "./build-request.js";
-import {
-  $,
-  api,
-  callStats,
-  copyText,
-  currentStatus,
-  h,
-  handleError,
-  icon,
-  inspect,
-  mount,
-  refreshStatus,
-  toast,
-} from "./common.js";
+import { api, currentStatus, handleError, refreshStatus } from "./api.js";
+import { inspect } from "./dialogs.js";
+import { $, h, mount } from "./dom.js";
+import { downloadText } from "./download.js";
+import { callStats, icon } from "./icons.js";
+import { copyText, toast } from "./toast.js";
 import {
   buildEditState,
   buildRawText,
+  carryQuestionView,
   discardBuildRaw,
   renderQuestionCard,
   renderRaw,
@@ -47,13 +40,14 @@ import {
   renderBuildContentTools,
   renderQuestionTools,
   resetBuildQuestionCleanup,
+  showQuestionFilters,
   visibleBuildQuestions,
 } from "./workbench-build-question-tools.js";
-import { downloadText } from "./palette.js";
 import { testFormSnapshot, W } from "./workbench-state.js";
 import { render } from "./workbench.js";
 
 export const TYPES = ["noul", "choice", "score", "box"];
+
 let buildBaseline = null;
 let buildResults;
 let buildRunContext = null;
@@ -101,7 +95,7 @@ export function markBuildEdited() {
   $("#export")?.remove();
   $("#lint")?.remove();
   const stale = $("#build-stale");
-  if (stale) stale.style.display = buildResultStale() ? "" : "none";
+  if (stale) stale.hidden = !buildResultStale();
   const error = $("#build-validation");
   if (error) {
     error.textContent = questionEditorError() || "";
@@ -225,6 +219,14 @@ async function run() {
   }
 }
 
+// On a narrow screen Run stays at the foot of the window, so bring the answers it asked for into view.
+async function runAndShow() {
+  const before = W.result;
+  await run();
+  if (W.result !== before && window.matchMedia("(max-width: 900px)").matches)
+    $("#build-answers")?.closest(".panel").scrollIntoView({ block: "start" });
+}
+
 async function toggleBuildSaveForm() {
   const repair = W.expectRepair;
   try {
@@ -282,17 +284,13 @@ function boxWarning() {
   if (!hasBox || !st.configured || st.supports_box) return null;
   return h(
     "div",
-    { class: "panel-body", style: { paddingBottom: 0 } },
+    { class: "callout" },
+    icon("alert"),
     h(
       "div",
-      { class: "callout" },
-      icon("alert"),
-      h(
-        "div",
-        {},
-        h("b", {}, `${st.model} cannot answer Box questions.`),
-        h("div", { class: "muted" }, "Box needs Jev 1.14 or later. Change the model from the key menu in the top bar."),
-      ),
+      {},
+      h("b", {}, `${st.model} cannot answer Box questions.`),
+      h("div", { class: "muted" }, "Box needs Jev 1.14 or later. Change the model from the key menu in the top bar."),
     ),
   );
 }
@@ -420,9 +418,8 @@ function checkpointBody(body) {
     shown: visibleBuildQuestions,
     rawPending: () => buildRawText !== null,
     commit: ({ rows, expect, origins }) => {
-      const collapsed = buildEditState().collapsed;
       rows.forEach((row, index) => {
-        if (origins[index] && collapsed.has(origins[index])) collapsed.add(row);
+        if (origins[index]) carryQuestionView(origins[index], row);
       });
       W.questions = rows;
       W.expect = expect;
@@ -447,6 +444,7 @@ function checkpointDisclosure() {
   const disclosure = h(
     "details",
     {
+      class: "more",
       open: checkpointsOpen,
       ontoggle: async (event) => {
         const details = event.currentTarget;
@@ -461,7 +459,7 @@ function checkpointDisclosure() {
         }
       },
     },
-    h("summary", {}, "Question diff and checkpoints"),
+    h("summary", { "data-key": "build-checkpoints" }, "Question diff and checkpoints"),
     body,
   );
   if (checkpointsOpen) checkpointBody(body);
@@ -495,6 +493,7 @@ function handoffNote() {
 
 export function renderBuild() {
   const buildShown = new Set(visibleBuildQuestions());
+  const filters = showQuestionFilters();
   const stateArea = h(
     "textarea",
     {
@@ -511,7 +510,7 @@ export function renderBuild() {
   });
   const left = h(
     "div",
-    { class: "grid", style: { gap: "16px" } },
+    { class: "grid" },
     handoffNote(),
     h(
       "div",
@@ -520,6 +519,17 @@ export function renderBuild() {
         "div",
         { class: "panel-head" },
         h("h2", {}, "State"),
+        h(
+          "span",
+          { class: "faint text-xs" },
+          W.loadedExample
+            ? `from example: ${W.loadedExample}`
+            : W.editingId
+              ? `editing test: ${W.editingId}`
+              : W.handoff
+                ? `from ${W.handoff.source}`
+                : "",
+        ),
         h("div", { class: "spacer" }),
         h(
           "button",
@@ -530,37 +540,27 @@ export function renderBuild() {
           },
           "Format JSON",
         ),
-        h(
-          "button",
-          {
-            class: "btn sm ghost",
-            onclick: compactBuildStateText,
-            title: "Remove JSON whitespace while preserving every value",
-          },
-          "Compact JSON",
-        ),
-        h(
-          "span",
-          { class: "faint", style: { fontSize: "12px" } },
-          W.loadedExample
-            ? `from example: ${W.loadedExample}`
-            : W.editingId
-              ? `editing test: ${W.editingId}`
-              : W.handoff
-                ? `from ${W.handoff.source}`
-                : "",
-        ),
       ),
       h(
         "div",
-        { class: "panel-body state-box" },
+        { class: "panel-body state-box stack" },
         stateArea,
         h(
           "p",
-          { id: "build-request-summary", class: "faint", style: { fontSize: "12px" } },
+          { id: "build-request-summary", class: "faint text-xs" },
           buildRequestSummary(W.stateText, W.questions, W.images.length),
         ),
-        renderBuildDraft(),
+        renderBuildDraft(
+          h(
+            "button",
+            {
+              class: "btn sm",
+              onclick: compactBuildStateText,
+              title: "Remove JSON whitespace while preserving every value",
+            },
+            "Compact JSON",
+          ),
+        ),
       ),
     ),
     renderImages(),
@@ -587,10 +587,10 @@ export function renderBuild() {
       ),
       h(
         "div",
-        { class: "panel-body grid", style: { gap: "10px" } },
+        { class: "panel-body stack gap-3" },
         h(
           "p",
-          { id: "build-validation", class: "critical-text", role: "alert", hidden: !questionEditorError() },
+          { id: "build-validation", class: "text-critical", role: "alert", hidden: !questionEditorError() },
           questionEditorError(),
         ),
         !W.raw && buildRawText !== null
@@ -612,10 +612,14 @@ export function renderBuild() {
               h("button", { class: "btn sm ghost", onclick: discardBuildRaw }, "Discard Raw edits"),
             )
           : null,
-        !W.raw ? renderQuestionTools() : null,
-        !W.raw ? renderBuildAuthoringTools() : null,
-        !W.raw ? renderBuildContentTools() : null,
-        !W.raw ? checkpointDisclosure() : null,
+        !W.raw
+          ? renderQuestionTools(
+              filters,
+              renderBuildAuthoringTools(filters),
+              renderBuildContentTools(filters),
+              checkpointDisclosure(),
+            )
+          : null,
         W.raw
           ? renderRaw()
           : h(
@@ -673,13 +677,13 @@ export function renderBuild() {
 
   const runBtn = h(
     "button",
-    { class: "btn primary", id: "build-run", disabled: buildRunning, onclick: run },
+    { class: "btn primary", id: "build-run", disabled: buildRunning, onclick: runAndShow },
     icon("bolt"),
     buildRunning ? "Running…" : "Run",
   );
   const right = h(
     "div",
-    { class: "grid", style: { gap: "16px" } },
+    { class: "grid" },
     h(
       "div",
       { class: "panel" },
@@ -710,18 +714,19 @@ export function renderBuild() {
           icon("save"),
           W.expectRepair ? "Repair expectations" : "Save as test",
         ),
-        runBtn,
+        // The same button becomes a bar at the foot of a narrow window, where this panel is far down the page.
+        h("div", { class: "build-run" }, runBtn),
       ),
       h(
         "p",
-        { id: "build-stale", class: "callout", role: "status", style: { display: buildResultStale() ? "" : "none" } },
+        { id: "build-stale", class: "callout", role: "status", hidden: !buildResultStale() },
         "These answers are from the previous request. Inputs or questions have changed; run again to answer the current request.",
       ),
       boxWarning(),
       W.result
         ? h(
             "div",
-            { class: "panel-body grid", style: { gap: "12px" } },
+            { class: "panel-body stack gap-3" },
             callStats(W.result.meta, () => inspect(W.result.trace, "Workbench · one Jev request")),
             buildResults.renderBoxes(),
             h("div", { class: "answers", id: "build-answers" }, buildResults.renderBuildAnswerCards()),
@@ -741,32 +746,14 @@ export function renderBuild() {
       h("div", { class: "panel-head" }, h("h2", {}, "Writing good questions")),
       h(
         "div",
-        { class: "panel-body grid", style: { gap: "6px", fontSize: "12.5px" } },
-        h(
-          "p",
-          { class: "muted" },
+        { class: "panel-body stack text-sm" },
+        [
           "One judgment per question. If you would need a paragraph to explain the answer, split it.",
-        ),
-        h(
-          "p",
-          { class: "muted" },
           "Say exactly what a yes means and what it does not mean; Jev reads instructions literally.",
-        ),
-        h(
-          "p",
-          { class: "muted" },
           "Keep math, dates, counting, and exact lookups in code. Ask Jev to pick from options, not to generate values.",
-        ),
-        h(
-          "p",
-          { class: "muted" },
           "Include a “none of these” option when nothing may fit, and read confidence before acting.",
-        ),
-        h(
-          "p",
-          { class: "muted" },
           "A Box always returns four edges, even when the target is missing. Ask a Noul whether it is there, and ignore the box when that is low.",
-        ),
+        ].map((tip) => h("p", { class: "muted" }, tip)),
         h(
           "p",
           { class: "faint" },

@@ -1,5 +1,9 @@
 // Calibrate's analysis reports: probability maps, answer diagnostics and the threshold sweep.
-import { $, api, copyText, h, icon, mount, pct, stat } from "./common.js";
+import { api } from "./api.js";
+import { $, h, more, mount } from "./dom.js";
+import { pct } from "./format.js";
+import { icon, stat } from "./icons.js";
+import { copyText } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { tuningResults } from "./workbench-bulk.js";
 import { rowText } from "./workbench-bulk-inputs.js";
@@ -8,7 +12,7 @@ import { svg, SIGNALS, interval, withCI } from "./workbench-evaluation-ui.js";
 // Recalibrate probability values, independently of the routing thresholds above.
 export function probabilityMapsPanel(currentRevision) {
   const c = W.bulk.cal;
-  const box = h("section", { id: "recalibrate", class: "grid", style: { gap: "10px" } });
+  const box = h("section", { id: "recalibrate", class: "stack gap-3" });
   const button = h(
     "button",
     {
@@ -39,7 +43,7 @@ export function probabilityMapsPanel(currentRevision) {
     },
     "Fit and check probability maps",
   );
-  const output = h("div", { class: "grid", style: { gap: "10px" }, "aria-live": "polite" });
+  const output = h("div", { class: "stack gap-3", "aria-live": "polite" });
   box.append(
     h("h3", {}, "Recalibrate probabilities"),
     h(
@@ -90,7 +94,7 @@ function probabilityMapsReport(rep) {
       viewBox: "0 0 340 260",
       role: "img",
       "aria-label": "Cross-validated reliability: stated probability versus observed correctness",
-      style: "width:100%;max-width:440px",
+      class: "recal-chart",
     },
     svg("line", { x1: 40, y1: 220, x2: 300, y2: 20, stroke: "currentColor", "stroke-dasharray": "4 4" }),
     svg("path", { d: "M40 20V220H300", fill: "none", stroke: "currentColor" }),
@@ -116,7 +120,7 @@ function probabilityMapsReport(rep) {
   const code = rep.methods[chosen].source;
   return h(
     "div",
-    { class: "grid", style: { gap: "10px" } },
+    { class: "stack gap-3" },
     h(
       "p",
       {},
@@ -129,10 +133,9 @@ function probabilityMapsReport(rep) {
       { class: "muted" },
       `Cross-validated reliability: raw (orange), ${names[chosen]} (blue), ideal (dashed). These are predictions from maps fitted without each row. The copied map is refitted on all tuning rows. A flat part can merge distinct signals; keep routing on raw signals and existing thresholds.`,
     ),
-    h(
-      "details",
-      {},
-      h("summary", {}, "Reliability tables (fit and cross-validated)"),
+    more(
+      "cal-reliability",
+      "Reliability tables (fit and cross-validated)",
       Object.entries(rep.methods).map(([name, m]) =>
         h(
           "div",
@@ -171,7 +174,7 @@ export function ordinalBlock(o, qid) {
   const key = JSON.stringify(qid);
   return h(
     "div",
-    { class: "grid", style: { gap: "10px" } },
+    { class: "stack gap-3" },
     h("h3", { class: "cal-h" }, "How far off: Score levels are ordered"),
     h(
       "div",
@@ -221,7 +224,7 @@ export function ordinalBlock(o, qid) {
     o.cuts.length
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12.5px" } },
+          { class: "faint text-sm" },
           "An application often acts on the expected score rather than one level, for example ",
           h("code", {}, `result.scores[${key}].score >= ${o.cuts[o.cuts.length - 1].cut.toFixed(2)}`),
           ". Each cut is the one on a 0.05 grid that agrees best with the labels on these rows, so its accuracy is optimistic until you check it on rows it was not chosen on. The coarse grid keeps a cut from fitting the gap between two rows.",
