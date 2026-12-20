@@ -20,6 +20,7 @@ const S = {
   policyRev: 0,
   running: false,
   note2: "",
+  showAnswers: false,
 };
 
 const DECISION_LABELS = {
@@ -124,7 +125,7 @@ function renderForm() {
     },
     icon("upload"),
     h("span", {}, "Upload or drop a photo"),
-    h("span", { class: "faint", style: { fontSize: "11.5px" } }, "Resized in your browser to fit 280–1568 px"),
+    h("span", { class: "faint text-xs" }, "Resized in your browser to fit 280–1568 px"),
   );
   drop.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -206,7 +207,7 @@ function renderForm() {
             photoView(S.image.url, [], { alt: S.image.about || S.image.name || "Uploaded photo" }),
             h(
               "div",
-              { class: "faint", style: { fontSize: "11.5px" } },
+              { class: "faint text-xs" },
               S.image.sample
                 ? `Sample drawing: ${S.image.about}`
                 : `${S.image.name} · resized to ${S.image.width}×${S.image.height} JPEG`,
@@ -284,13 +285,15 @@ async function check() {
 }
 
 // ---------- result ----------
+const section = (label, ...body) => h("div", {}, h("div", { class: "section-label" }, label), body);
+
+const CHECK_LOOK = { reject: ["blk", "stop"], retake: ["info", "image"] };
 function checkRow(c) {
-  const cls = c.ok ? "ok" : c.level === "reject" ? "blk" : c.level === "retake" ? "info" : "no";
-  const ic = c.ok ? "check" : c.level === "reject" ? "stop" : c.level === "retake" ? "image" : "hand";
+  const [tone, ic] = c.ok ? ["ok", "check"] : CHECK_LOOK[c.level] || ["no", "hand"];
   return h(
     "div",
     { class: "check" },
-    h("span", { class: cls }, icon(ic)),
+    h("span", { class: tone }, icon(ic)),
     h("div", {}, h("b", {}, c.label), " ", h("span", { class: "muted" }, c.detail)),
   );
 }
@@ -344,8 +347,6 @@ function renderResult() {
     ? loc.reason || `Box confidence ${pct(loc.confidence)}. Edges are fractions of the image size.`
     : loc.reason;
   const remedy = v.remedy === "full_refund" ? "Full refund" : "50% credit or a replacement";
-  const severityLevel = Math.round(ev.severity);
-  const legend = r.answers.severity?.legend || {};
 
   mount(
     "#result",
@@ -359,15 +360,15 @@ function renderResult() {
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "16px" } },
+      { class: "panel-body grid" },
       h(
         "div",
         { class: "decision" },
         statusBadge(v.decision, DECISION_LABELS[v.decision], "lg"),
         v.decision === "reject" ? null : h("span", { class: "amount" }, money(v.amount)),
         v.decision === "reject" ? null : h("span", { class: "muted" }, remedy),
-        h("div", { style: { flex: 1 } }),
-        h("span", { class: "redecide-note" }, S.note2),
+        h("div", { class: "spacer" }),
+        S.note2 ? h("span", { class: "redecide-note" }, S.note2) : null,
       ),
       h(
         "ul",
@@ -380,17 +381,10 @@ function renderResult() {
         photoView(S.resultImage.url, boxes, { alt: "Claim photo", caption }),
         h(
           "div",
-          { class: "grid", style: { gap: "14px" } },
-          h(
-            "div",
-            { class: "checks" },
-            h("div", { class: "section-label" }, "Checks · plain code"),
-            v.checks.map(checkRow),
-          ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, "Photo judgments · Noul"),
+          { class: "grid" },
+          section("Checks · plain code", h("div", { class: "checks" }, v.checks.map(checkRow))),
+          section(
+            "Photo judgments · Noul",
             h(
               "div",
               { class: "bars" },
@@ -399,31 +393,26 @@ function renderResult() {
               barRow("Matches the note", ev.matches_note, { top: ev.matches_note >= S.policy.matches_note }),
             ),
           ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, `Severity · Score ${ev.severity.toFixed(2)} / 3`),
-            h("div", { class: "muted", style: { fontSize: "12.5px" } }, legend[String(severityLevel)] || ""),
+          section(
+            `Severity · Score ${ev.severity.toFixed(2)} / 3`,
+            h("div", { class: "muted text-sm" }, r.answers.severity?.legend?.[Math.round(ev.severity)] || ""),
           ),
-          h(
-            "div",
-            {},
-            h("div", { class: "section-label" }, "Kind of damage · Choice"),
-            choiceBars(r.answers.damage_kind, KIND_LABELS, 3),
-          ),
+          section("Kind of damage · Choice", choiceBars(r.answers.damage_kind, KIND_LABELS, 3)),
         ),
       ),
       h(
         "details",
-        {},
-        h(
-          "summary",
-          { class: "muted", style: { cursor: "pointer", fontSize: "12.5px" } },
-          `All ${Object.keys(r.answers).length} answers from the one call`,
-        ),
+        {
+          class: "more",
+          open: S.showAnswers,
+          ontoggle: (e) => {
+            S.showAnswers = e.currentTarget.open;
+          },
+        },
+        h("summary", {}, `All ${Object.keys(r.answers).length} answers from the one call`),
         h(
           "div",
-          { class: "answers", style: { marginTop: "10px" } },
+          { class: "answers" },
           Object.entries(r.answers).map(([qid, a]) => answerCard(qid, a, r.trace.request.questions[qid])),
         ),
       ),

@@ -233,3 +233,21 @@ test("finishing photo preparation preserves the customer's note selection", asyn
     await app.close();
   }
 });
+
+test("the answers a person opened stay open when the policy decides again", async ({ page }) => {
+  const app = await startClaimsApp();
+  try {
+    await page.goto(`${app.base}/claims`);
+    await page.getByRole("button", { name: "Check claim" }).click();
+    const answers = page.locator("#result details");
+    await answers.locator("summary").click();
+    await expect(answers).toHaveJSProperty("open", true);
+    const decided = page.waitForResponse("**/api/claims/decide");
+    await page.getByRole("button", { name: "Reset to defaults" }).click();
+    expect((await decided).status()).toBe(200);
+    await expect(page.locator("#result .redecide-note")).toContainText("Re-decided in");
+    await expect(answers).toHaveJSProperty("open", true);
+  } finally {
+    await app.close();
+  }
+});
