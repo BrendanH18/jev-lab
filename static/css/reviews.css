@@ -1,0 +1,6 @@
+@layer page {
+  .field textarea { min-height: 140px; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .decision .team { font-weight: 600; }
+  .scale-note { color: var(--muted); font-size: var(--text-sm); }
+}

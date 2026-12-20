@@ -104,7 +104,10 @@ for (const [theme, vars] of Object.entries(THEMES)) {
 test("text uses the *-text tokens, not the chart and border hues", () => {
   const root = new URL("../../static/", import.meta.url);
   const sources = [
-    ["css/app.css", css],
+    ...readdirSync(new URL("css/", root)).map((name) => [
+      `css/${name}`,
+      readFileSync(new URL(`css/${name}`, root), "utf8"),
+    ]),
     ...readdirSync(root)
       .filter((name) => name.endsWith(".html"))
       .map((name) => [name, readFileSync(new URL(name, root), "utf8")]),
