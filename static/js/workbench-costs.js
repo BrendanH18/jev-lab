@@ -4,6 +4,7 @@ import { $, debounce, h, mount } from "./dom.js";
 import { money, pct } from "./format.js";
 import { icon, stat, statusBadge } from "./icons.js";
 import { W } from "./workbench-state.js";
+import { moreDetails } from "./workbench-build.js";
 import { bulkQuestionsForResult } from "./workbench-bulk.js";
 import { svg, withCI } from "./workbench-evaluation-ui.js";
 import { targetName, answerClasses, updateCal } from "./workbench-calibrate.js";
@@ -97,7 +98,7 @@ function costChanged() {
 }
 
 function costsNote(problem) {
-  if (problem) return [h("span", { style: { color: "var(--critical-text)" } }, problem)];
+  if (problem) return [h("span", { class: "text-critical" }, problem)];
   const { costs } = costsPayload();
   if (!costs.error) return ["Mistakes cost nothing at these prices, so automating every row is cheapest."];
   const even = Math.max(0, 1 - costs.review / costs.error);
@@ -178,11 +179,7 @@ function costMistakeRow(m, i) {
       m.cost = v;
     }),
     m.label === m.answer
-      ? h(
-          "span",
-          { style: { color: "var(--critical-text)", fontSize: "12px" } },
-          "label and answer match: not a mistake",
-        )
+      ? h("span", { class: "text-xs text-critical" }, "label and answer match: not a mistake")
       : null,
     h(
       "button",
@@ -224,15 +221,11 @@ function costsBody() {
       { class: "panel-head" },
       icon("check"),
       h("h2", {}, "Costs"),
-      h(
-        "span",
-        { class: "faint", style: { fontSize: "12px" } },
-        "what a review and a mistake cost you, no extra calls",
-      ),
+      h("span", { class: "faint text-xs" }, "what a review and a mistake cost you, no extra calls"),
     ),
     h(
       "div",
-      { class: "panel-body grid", style: { gap: "10px", fontSize: "13px" } },
+      { class: "panel-body grid gap-3 text-sm" },
       h(
         "div",
         { class: "cost-prices" },
@@ -256,16 +249,16 @@ function costsBody() {
       h("p", { class: "muted", id: "costs-note" }, ...costsNote(costsPayload().problem)),
       h(
         "details",
-        { open: c.mistakes.length > 0 },
+        { class: "more", open: c.mistakes.length > 0 },
         h(
           "summary",
-          { class: "faint", style: { fontSize: "12.5px", cursor: "pointer" } },
+          {},
           `Price specific mistakes${usable.length ? ` · ${usable.length}` : ""}: some wrong answers cost more than others`,
         ),
         h(
           "div",
-          { class: "grid", style: { gap: "8px", marginTop: "8px" } },
-          h("div", { id: "cost-mistakes", class: "grid", style: { gap: "8px" } }, c.mistakes.map(costMistakeRow)),
+          { class: "stack" },
+          h("div", { id: "cost-mistakes", class: "stack" }, c.mistakes.map(costMistakeRow)),
           h(
             "div",
             {},
@@ -277,7 +270,7 @@ function costsBody() {
           ),
           h(
             "p",
-            { class: "faint", style: { fontSize: "12px" } },
+            { class: "faint text-xs" },
             "A wrong answer without its own price costs the default above. A Policy row with several wrong answers costs its most expensive one. The prices here are examples: replace them with yours.",
           ),
         ),
@@ -330,7 +323,7 @@ export function updateCalCost() {
   const rep = c.cost;
   if (!$("#cal-cost")) return;
   const { problem } = costsPayload();
-  if (problem) return mount("#cal-cost", h("p", { class: "faint", style: { fontSize: "12.5px" } }, "Costs: ", problem));
+  if (problem) return mount("#cal-cost", h("p", { class: "faint text-sm" }, "Costs: ", problem));
   if (!rep || !rep.labeled || !rep.sweep) return mount("#cal-cost");
   const t = c.threshold;
   const p = rep.sweep[Math.round(t * 100)];
@@ -367,10 +360,9 @@ export function updateCalCost() {
       ),
       costChart(rep, t),
     ),
-    h(
-      "details",
-      {},
-      h("summary", { class: "faint", style: { fontSize: "12.5px", cursor: "pointer" } }, "Cost as a table"),
+    moreDetails(
+      "cost-sweep",
+      "Cost as a table",
       h(
         "div",
         { class: "scroll" },
@@ -412,7 +404,7 @@ export function updateCalCost() {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12.5px" } },
+      { class: "faint text-sm" },
       "Each labeled row costs a review when the gate sends it to a person, nothing when it is automated and right, and its mistake's price when it is automated and wrong. ",
       "Ties go to the lower threshold. A cost measured on a few dozen rows moves a lot with one mistake; check it on unseen rows below.",
     ),
@@ -578,7 +570,7 @@ function holdoutView(state, id, qids) {
       title,
       h(
         "p",
-        { class: "muted", style: { fontSize: "13px" } },
+        { class: "muted text-sm" },
         rep.problem || `Needs at least ${rep.minimum} labeled rows to hold some out (${rep.labeled} labeled).`,
       ),
     ];
@@ -658,7 +650,7 @@ function holdoutView(state, id, qids) {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12.5px" } },
+      { class: "faint text-sm" },
       `Each of ${rep.folds} folds was tuned${lower ? " at 95% confidence" : ""} on the other labeled rows, then routed its own rows, which its thresholds never saw. `,
       "Accuracy that drops on unseen rows, or thresholds that swing between folds, mean the tuned thresholds fit these rows more than the question: label more rows before you rely on them. ",
       "The interval treats the held-out rows as independent, which cross-validation only approximates.",
