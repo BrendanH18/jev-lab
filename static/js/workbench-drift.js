@@ -10,6 +10,7 @@ import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
 import { render } from "./workbench.js";
+import { more } from "./workbench-bulk-labels.js";
 import { loadPictureUrls, rowsPayload, rowText } from "./workbench-bulk-inputs.js";
 import { refreshLabeledRows } from "./workbench-datasets.js";
 import { agreeQuestions } from "./workbench-dataset-agreement.js";
@@ -56,18 +57,18 @@ export function driftForm(x, run) {
   };
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "p",
-      { class: "muted", style: { fontSize: "12.5px", margin: 0 } },
+      { class: "muted text-sm" },
       "Paste rows the gate will see now, such as this week's traffic. Both the dataset's rows and these are sent to ",
       h("code", {}, run.model.trim() || x.check.model),
-      ", one call per row, and compared through the gate: what share it automates, how each question answers and how sure it is, and, from the labeled dataset rows like them, how accurate it is likely to be on them.",
+      ", one call per row, and compared through the gate.",
     ),
     area,
     h(
       "div",
-      { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         {
@@ -85,9 +86,9 @@ export function driftForm(x, run) {
         { class: "btn sm ghost", onclick: fromBox, title: "Copy the Bulk rows box into this box" },
         "Use the rows box",
       ),
-      h("span", { class: "faint", style: { fontSize: "12px" } }, "Up to 200 new rows. Comparing saves nothing."),
+      h("span", { class: "faint text-xs" }, "Up to 200 new rows. Comparing saves nothing."),
     ),
-    driftSessionPanel(x.id, run),
+    more(`drift-session:${x.id}`, "Save or restore traffic labels", driftSessionPanel(x.id, run)),
   );
 }
 
@@ -134,10 +135,10 @@ function driftSessionPanel(id, run) {
   const preview = d.sessionPreview;
   return h(
     "div",
-    { class: "grid", style: { gap: "6px" } },
+    { class: "stack" },
     h(
       "div",
-      { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         {
@@ -152,32 +153,32 @@ function driftSessionPanel(id, run) {
     ),
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
-      "Drafts keep queued inputs, the question schema and your human labels. Keep the saved dataset/check unchanged and pictures separately. Restore needs no paid comparison. Add remains explicit.",
+      { class: "faint text-xs" },
+      "Restoring needs the same dataset and check, and no paid comparison. Pictures travel separately.",
     ),
     d.report?.labeling && !d.report.labeling.session_context
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12px" } },
+          { class: "text-warning text-sm" },
           "Adding rows changed this dataset. Remaining labels stay on this page, but cannot be downloaded. Download before adding rows when you need recovery.",
         )
       : null,
     preview
       ? h(
           "div",
-          { class: "grid", style: { gap: "6px" } },
+          { class: "stack" },
           h("b", {}, "Traffic labeling draft preview"),
           h(
             "p",
-            { class: "faint", style: { margin: 0 } },
+            { class: "faint" },
             `${preview.result.counts.rows} queued rows · ${preview.result.counts.edited_rows} edited rows · ${preview.result.counts.labels} human labels. Nothing has been applied or saved.`,
           ),
           h(
             "div",
-            {},
+            { class: "cluster" },
             h(
               "button",
-              { class: "btn sm primary", disabled: busy, onclick: () => acceptDriftSession(id) },
+              { class: "btn sm", disabled: busy, onclick: () => acceptDriftSession(id) },
               "Accept restored traffic draft",
             ),
             h(
@@ -331,7 +332,7 @@ export function driftReport(x, run) {
   if (rep.recovered)
     return h(
       "div",
-      { class: "check-report grid", style: { gap: "8px" } },
+      { class: "check-report stack" },
       h(
         "p",
         { class: "faint" },
@@ -346,7 +347,7 @@ export function driftReport(x, run) {
     e = rep.estimate,
     t = rep.targets;
   const mark = (ok) => h("span", { class: `badge ${ok ? "good" : "critical"}` }, ok ? "meets" : "misses");
-  const shift = (on) => (on ? h("span", { class: "badge warning", style: { marginLeft: "4px" } }, "shift") : null);
+  const shift = (on) => (on ? [" ", h("span", { class: "badge warning" }, "shift")] : null);
   const moves = (q) =>
     [...q.mix]
       .sort(
@@ -358,25 +359,16 @@ export function driftReport(x, run) {
       .filter((m) => m.reference || m.new);
   const median = (s) => (s.median === null ? "—" : s.median.toFixed(2));
   const pline = (p, on) =>
-    h(
-      "div",
-      { class: "faint", style: { whiteSpace: "nowrap" } },
-      p === null ? "no test" : `adjusted p ${pval(p)}`,
-      shift(on),
-    );
+    h("div", { class: "faint nowrap" }, p === null ? "no test" : `adjusted p ${pval(p)}`, shift(on));
   return h(
     "div",
-    { class: "check-report grid", style: { gap: "8px" } },
+    { class: "check-report stack" },
     d.saved
-      ? h(
-          "p",
-          { class: "faint", style: { fontSize: "12.5px", margin: 0 } },
-          "This comparison used the dataset before the labeled rows below were added.",
-        )
+      ? h("p", { class: "faint text-xs" }, "This comparison used the dataset before the labeled rows below were added.")
       : null,
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h("span", { class: `badge ${tone}` }, icon(ic), label),
       h(
         "span",
@@ -385,7 +377,7 @@ export function driftReport(x, run) {
       ),
       h(
         "span",
-        { class: "faint", style: { fontSize: "12px" } },
+        { class: "faint text-xs" },
         `${ref.rows} dataset rows · ${nu.rows} new rows · asked ${rep.model}${rep.answered_by?.length ? `, reported ${rep.answered_by.join(", ")}` : ""}`,
       ),
     ),
@@ -451,17 +443,15 @@ export function driftReport(x, run) {
                 "td",
                 {},
                 h("div", { class: "mono" }, q.qid),
-                q.gated
-                  ? h("div", { class: "faint mono", style: { fontSize: "12px" } }, `gate ≥ ${q.threshold.toFixed(2)}`)
-                  : null,
+                q.gated ? h("div", { class: "faint mono text-xs" }, `gate ≥ ${q.threshold.toFixed(2)}`) : null,
               ),
               h(
                 "td",
-                { style: { fontSize: "12px" } },
+                { class: "text-xs" },
                 moves(q).map((m) =>
                   h(
                     "div",
-                    { style: { whiteSpace: "nowrap" } },
+                    { class: "nowrap" },
                     h("span", { class: "mono" }, m.answer),
                     ` ${pctOr(m.reference_share)} → ${pctOr(m.new_share)}`,
                   ),
@@ -470,12 +460,8 @@ export function driftReport(x, run) {
               ),
               h(
                 "td",
-                { style: { fontSize: "12px" } },
-                h(
-                  "div",
-                  { class: "mono", style: { whiteSpace: "nowrap" } },
-                  `${median(q.signal.reference)} → ${median(q.signal.new)}`,
-                ),
+                { class: "text-xs" },
+                h("div", { class: "mono nowrap" }, `${median(q.signal.reference)} → ${median(q.signal.new)}`),
                 pline(q.signal.p_adjusted, q.signal.shifted),
               ),
             ),
@@ -488,10 +474,10 @@ export function driftReport(x, run) {
     rep.thin.length
       ? h(
           "div",
-          { class: "grid", style: { gap: "4px" } },
+          { class: "stack gap-1" },
           h(
             "span",
-            { class: "faint", style: { fontSize: "12px" } },
+            { class: "faint text-xs" },
             `Worth labeling: new automated rows few labeled rows are like · ${rep.thin_total}`,
           ),
           h(
@@ -510,8 +496,8 @@ export function driftReport(x, run) {
                       "tr",
                       {},
                       h("td", { class: "num" }, String(r.index + 1)),
-                      h("td", { class: "row", style: { maxWidth: "300px" } }, r.row),
-                      h("td", { class: "mono", style: { fontSize: "12px" } }, r.answers),
+                      h("td", { class: "row" }, r.row),
+                      h("td", { class: "mono text-xs" }, r.answers),
                     ),
                   ),
               ),
@@ -521,10 +507,9 @@ export function driftReport(x, run) {
       : null,
     h(
       "p",
-      { class: "faint", style: { fontSize: "12px", margin: 0 } },
+      { class: "faint text-xs" },
       `Each p-value is adjusted for the ${rep.tests} tests in this report (Holm); a shift is an adjusted p below ${rep.alpha}. `,
-      "The estimate gives each new automated row the accuracy of the labeled, automated dataset rows with the same gated answers, and the same confidence band when enough share it. ",
-      "It assumes rows with the same answers are as often right in both sets, so label a sample of the new rows before relying on it.",
+      "The estimate assumes rows with the same answers are as often right in both sets, so label a sample of the new rows before relying on it.",
     ),
     rep.labeling ? driftLabels(x, run) : null,
   );
@@ -542,12 +527,12 @@ function driftLabels(x, run) {
     h(
       "div",
       { class: `queue-item${queueReady(item, rep.gates) ? " done" : ""}` },
-      h("span", { class: "faint mono", style: { fontSize: "11.5px" } }, `new row ${item.line}`),
-      h("div", { class: "row-text", style: { whiteSpace: "pre-wrap" } }, rowText(item.row)),
+      h("span", { class: "faint mono text-xs" }, `new row ${item.line}`),
+      h("div", { class: "row-text prewrap" }, rowText(item.row)),
       W.bulk.pictures[item.row._image]
         ? h(
             "div",
-            { style: { maxWidth: "560px" } },
+            { class: "queue-photo" },
             photoView(W.bulk.pictures[item.row._image], [], { alt: `Picture for new row ${item.line}` }),
           )
         : null,
@@ -564,11 +549,7 @@ function driftLabels(x, run) {
             "label",
             { class: "queue-label" },
             h("span", { class: "mono" }, qid, qid in rep.gates ? h("span", { class: "faint" }, " · required") : null),
-            h(
-              "span",
-              { class: "faint", style: { fontSize: "12px", maxWidth: "360px" } },
-              stringify(question.instructions),
-            ),
+            h("span", { class: "faint text-xs" }, stringify(question.instructions)),
             select,
             W.guides?.hint(x.id, qid, question),
           );
@@ -578,10 +559,10 @@ function driftLabels(x, run) {
   const n = Math.min(x.rows - (x.test?.rows || 0), 200);
   return h(
     "div",
-    { class: "grid", style: { gap: "8px", paddingTop: "8px", borderTop: "1px solid var(--line)" } },
+    { class: "stack gap-3" },
     h(
       "div",
-      { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster" },
       h(
         "button",
         {
@@ -599,7 +580,7 @@ function driftLabels(x, run) {
       counts.in_dataset || counts.repeated
         ? h(
             "span",
-            { class: "faint", style: { fontSize: "12px" } },
+            { class: "faint text-xs" },
             `${counts.in_dataset} already in the dataset · ${counts.repeated} repeated`,
           )
         : null,
@@ -607,7 +588,7 @@ function driftLabels(x, run) {
     counts.unsupported
       ? h(
           "p",
-          { class: "faint", style: { fontSize: "12px", margin: 0 } },
+          { class: "faint text-xs" },
           `${counts.unsupported} array row${counts.unsupported === 1 ? " cannot" : "s cannot"} carry labels without changing the model's input. They are left out of this queue.`,
         )
       : null,
@@ -615,8 +596,8 @@ function driftLabels(x, run) {
       ? [
           h(
             "p",
-            { class: "muted", style: { fontSize: "12.5px", margin: 0 } },
-            "These automated rows have little support in the labeled dataset. Choose labels from their text and pictures. This is a targeted sample, not a random audit; it does not measure accuracy on all new traffic. Labeling and saving make no model calls.",
+            { class: "muted text-sm" },
+            "These automated rows have little support in the labeled dataset. This is a targeted sample, not a random audit; it does not measure accuracy on all new traffic.",
           ),
           agreeQuestions(rep.questions),
           rep.items.length
@@ -625,16 +606,16 @@ function driftLabels(x, run) {
           rep.items.length
             ? h(
                 "div",
-                { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+                { class: "cluster" },
                 h(
                   "button",
-                  { class: "btn sm primary", disabled: busy || !adding, onclick: () => addDriftLabels(x.id) },
+                  { class: "btn sm", disabled: busy || !adding, onclick: () => addDriftLabels(x.id) },
                   d.busy ? h("span", { class: "spin" }) : icon("save"),
                   `Add ${adding} labeled row${adding === 1 ? "" : "s"} to “${x.name || x.id}”`,
                 ),
                 h(
                   "span",
-                  { class: "faint", style: { fontSize: "12px" } },
+                  { class: "faint text-xs" },
                   `Label every required question to add a row. Room for ${rep.room} more; other labels stay here. Only inputs and your labels are saved.`,
                 ),
               )
@@ -644,10 +625,10 @@ function driftLabels(x, run) {
     d.saved
       ? h(
           "div",
-          { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+          { class: "cluster" },
           h(
             "span",
-            { class: "muted", style: { fontSize: "12.5px" } },
+            { class: "muted text-sm" },
             `${d.saved.added} rows added${d.saved.already ? ` · ${d.saved.already} already present` : ""}.`,
           ),
           h(

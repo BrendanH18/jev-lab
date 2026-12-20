@@ -33,7 +33,7 @@ export function renderReviewCopies(report, shownLines) {
 
   return h(
     "div",
-    { class: "grid", style: { gap: "8px" } },
+    { class: "stack" },
     h(
       "div",
       { class: "stat-row" },

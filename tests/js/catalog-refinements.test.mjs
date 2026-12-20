@@ -113,7 +113,6 @@ function controlsHarness(filters = catalog.catalogDefaults()) {
   const W = { bulk: { datasets: items } };
   const rows = items.map((item) => ({
     dataset: { datasetId: item.id },
-    style: {},
     humanEdits: { pending: "keep me" },
   }));
   const list = {
@@ -137,13 +136,20 @@ function controlsHarness(filters = catalog.catalogDefaults()) {
   const nodes = (node) => (typeof node !== "object" ? [] : [node, ...node.children.flatMap(nodes)]);
   const dom = { "#dataset-search-results": list };
   const source = workbenchSource.match(/function datasetSearchControls\([^\n]*\) \{[\s\S]*?\n\}/)[0];
-  const deps = { ...catalog, W, h, $: (selector) => dom[selector], copyText() {} };
+  const deps = {
+    ...catalog,
+    W,
+    h,
+    more: (_key, _label, ...children) => h("details", {}, ...children),
+    $: (selector) => dom[selector],
+    copyText() {},
+  };
   const make = new Function(...Object.keys(deps), `${source}; return datasetSearchControls;`)(...Object.values(deps));
   const root = make(filters);
   for (const node of nodes(root)) if (node.attrs.id) dom[`#${node.attrs.id}`] = node;
   const control = (label) => nodes(root).find((node) => node.attrs["aria-label"] === label);
   const action = (id) => dom[`#${id}`].attrs.onclick();
-  const shown = () => rows.filter((row) => row.style.display !== "none").map((row) => row.dataset.datasetId);
+  const shown = () => rows.filter((row) => !row.hidden).map((row) => row.dataset.datasetId);
   return { filters, rows, dom, root, control, action, shown, nodes };
 }
 
