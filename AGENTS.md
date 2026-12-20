@@ -170,7 +170,8 @@ logic with fake answers and cannot verify model judgments.
   server's shared `dispatch_world`. The benchmark deliberately makes fresh calls.
 - Add JSON handlers to `server.py`'s `ROUTES`. `BadRequest`, `WorkbenchError` and `EnvFileError`
   produce 400s. `JevError` carries the model error status. Use the existing `static/*.html` and
-  `static/js/*.js` entries and the shared helpers in `static/js/common.js`.
+  `static/js/*.js` entries and the shared modules listed in the
+  [architecture guide](docs/architecture.md#shared-frontend-modules). Load dialogs and rarely used tools on first use.
 - Workbench panel modules share `W` from `workbench-state.js`. Their cyclic imports permit
   only declarations of functions and constants at load time. `tests/js/workbench-modules.test.mjs`
   checks this. **Open in Workbench** transfers state, ordered questions and pictures through

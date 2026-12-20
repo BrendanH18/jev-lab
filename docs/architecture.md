@@ -24,11 +24,8 @@ handler. `render_page` sends each page with what its first paint needs: a per-pr
 status, the top bar ([`static/partials/topbar.html`](../static/partials/topbar.html)), the stored theme and
 preload links for the modules it imports. Scripts and styles are requested under `/v/<asset version>/`. The
 version changes when a file in `static/js` or `static/css` does, so browsers keep those files until then.
-[`static/js/common.js`](../static/js/common.js)
-adds that token to requests, builds shared UI elements, and renders model answers and traces.
-[`static/js/settings.js`](../static/js/settings.js) holds the API key and safety dialog, which
-`common.js` re-exports as `openSettings`. The trace drawer's **Open in Workbench** passes the
-inspected request to the Workbench through the browser's `localStorage`
+[`static/js/api.js`](../static/js/api.js) adds that token to requests. The trace drawer's
+**Open in Workbench** passes the inspected request to the Workbench through the browser's `localStorage`
 ([`static/js/handoff.js`](../static/js/handoff.js)). Each click stores its request under a random ID.
 The receiving tab reads the ID from the URL fragment, replaces the fragment with `#build` and
 removes the matching entry. The handoff needs no server route.
@@ -51,6 +48,26 @@ constructs requests, translates transport errors into `JevError`, records latenc
 estimates cost, and checks the local budget and rate window. It uses the official SDK on Python 3.10+.
 Requests with images or Box questions carry TypeSafe's images header, and the SDK uploads pictures
 as multipart file parts. Request traces replace image bytes with a short description.
+
+## Shared frontend modules
+
+Pages import what they use from these modules in `static/js`. The server preloads every module a page's entry
+imports, so keep static imports in the form `import { a } from "./name.js";`.
+
+| Module | Holds |
+| --- | --- |
+| `dom.js` | `h()`, selectors, and `mount()`, which keeps focus across redraws |
+| `api.js` | Requests with the session token, the connection status and its pill |
+| `chrome.js` | The top bar, commands and keyboard shortcuts. Every page calls `initChrome()` |
+| `dialogs.js` | Loading on first use, Escape, the Tab wrap and focus return |
+| `format.js` `icons.js` `answers.js` `photos.js` `toast.js` `theme.js` `download.js` | One kind of output each |
+
+`settings.js`, `palette.js` (with keyboard help), `inspector.js` and `photo-prepare.js` load the first time someone
+uses them, through `load()` in `dialogs.js`. They import only what every page has already loaded, so each opens with
+one request. A failed load shows a message, and the next try asks for the file again under a new address.
+`tests/js/startup-modules.test.mjs` keeps them off the startup path, and `workbench-startup.spec.mjs` limits the
+JavaScript a page loads at startup. No module may turn text into HTML, because the pages are to run with
+`require-trusted-types-for 'script'`.
 
 ## Judgments and policy
 

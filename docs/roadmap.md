@@ -207,7 +207,7 @@ newcomer walkthrough remain with the owner and are listed there.
 | Open correctness bugs in quantitative tools | ≥1 (#91) | 0 known (#91 fixed); every retained interval, sample-size and test-statistic tool checked against published tables, worked closed forms or exact search (2026-12-12) | 0, each tool with a reference-value test |
 | Live validation | Manual; exits 0 on misses | `--strict` covers every demo; first recorded pass 2026-12-03 (80 of 80 checks on `jev-1.14.0`) | Manual `--strict` run on Boat recorded in every PR that changes demo questions, wording, thresholds, examples or the model version |
 | Lab | 198 JS + 35 Python packs, 134,510 lines | Retired in 0.3.0: no `static/js/lab` or `jev/lab` directory remains; the surviving tools live in Workbench panels and advisory checks | ≤20 JS packs, <15,000 lines (or folded into panels) |
-| Workbench boot | 168 modules, 4.28 MB | 17 JavaScript files, 221 KB decoded (measured 2026-12-07; 18 files since `settings.js`, 2026-12-13); `workbench-startup.spec.mjs` enforces ≤25 files and ≤500,000 bytes | ≤25 modules, ≤500 KB |
+| Workbench boot | 168 modules, 4.28 MB | 24 JavaScript files, 187 KB decoded (measured 2026-12-20); `workbench-startup.spec.mjs` enforces ≤24 files and ≤190,000 bytes | ≤25 modules, ≤500 KB |
 | Client backends | SDK + Python 3.9 `urllib` fallback | SDK only | SDK only |
 | Third-party requests from the app | Google Fonts | None | None |
 | Largest Workbench module | 2,855 lines | 1,113 lines (`workbench-review.js`, 2026-12-13) | ≤1,200 lines |

@@ -30,9 +30,9 @@ counts on 2026-12-14 after the second bug sweep.
 
 | Item | Value |
 | --- | --- |
-| Largest `static/js` module | 1,113 lines (`workbench-review.js`, 2026-12-13); `common.js` 821 after the settings dialog moved to `settings.js`; limit 1,200 |
-| `static/js` files / `workbench*.js` modules | 82 / 38 |
-| Workbench startup | Spec limit ≤25 files and ≤500,000 decoded bytes; measured 221,472 bytes in 17 files (2026-12-07); 18 files since `settings.js` (2026-12-13) |
+| Largest `static/js` module | 1,125 lines (`workbench-review.js`, 2026-12-20); limit 1,200 |
+| `static/js` files / `workbench*.js` modules | 94 / 38 |
+| Workbench startup | Spec limit ≤24 files and ≤190,000 decoded bytes; measured 187,252 bytes in 24 files (2026-12-20) |
 | `AGENTS.md` | 240 lines; target ≤250 |
 | Browser specs | 36 spec files in `tests/browser` (2026-12-13) |
 | Node test files | 74 in `tests/js` (2026-12-14) |
