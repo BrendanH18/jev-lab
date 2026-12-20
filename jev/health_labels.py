@@ -1,9 +1,10 @@
 """Dataset health: label coverage and label quality, reported without label values.
 
 Every check reads the same entries, made once from the rows as jev.health.analyze receives them (labels under
-``_expect``, held-out rows marked ``_test``), and the validated questions. Findings carry row numbers, question ids, counts and shares only, never a
-label value or input text. Answer distributions read tuning rows only; held-out rows are counted, never described by
-their answers. Label validity is jev.health's own (exact Choice keys, as Calibrate reads them).
+``_expect``, held-out rows marked ``_test``), and the validated questions. Findings carry row numbers, question ids,
+counts and shares only, never a label value or input text. Answer distributions read tuning rows only; held-out rows
+are counted, never described by their answers. Label validity is jev.health's own (exact Choice keys, as Calibrate
+reads them).
 """
 
 from __future__ import annotations
@@ -523,7 +524,7 @@ def score_labels_one_based(entries: List[dict], questions: Dict[str, dict]) -> L
 def _number(value: Any) -> Optional[float]:
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

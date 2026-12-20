@@ -61,10 +61,13 @@ def wilson(correct: int, n: int) -> Tuple[Optional[float], Optional[float]]:
     return low, high
 
 
-def rows_needed(target: float) -> int:
-    """The fewest automated rows, every one right, whose Wilson lower bound reaches the target.
+def rows_needed(target: float) -> Optional[int]:
+    """The fewest automated rows, every one right, whose Wilson lower bound reaches the target. None for a target of
+    100%, which the bound approaches and never reaches.
 
     With all n right the lower bound is n / (n + Z^2), so n must be at least Z^2 * target / (1 - target)."""
+    if target >= 1:
+        return None
     n = max(1, ceil(Z * Z * target / (1 - target) - _EPS))
     while wilson(n, n)[0] + _EPS < target:  # guard the closed form against float rounding
         n += 1
@@ -212,7 +215,7 @@ def label_among(qtype: str, raw: Any, options: list) -> Any:
         raise ValueError("label %r is not a level number" % (raw,))
     try:
         level = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError("label %r is not a level number" % (raw,))
     if not level.is_integer() or int(level) not in options:
         raise ValueError("label %r is not one of the levels %s" % (raw, options))

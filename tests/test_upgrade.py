@@ -118,6 +118,22 @@ class RunTests(Temp):
         self.assertIsNone(report["unseen"])
         self.assertIn("distinct labeled inputs", report["holdout_problem"])
 
+    def test_retune_accepts_a_check_that_allows_no_mistakes(self):
+        results = [
+            {
+                "index": i,
+                "row": {"text": "ticket %d" % i},
+                "answers": FakeClient().system_one({"text": "ticket"}, Q).answers,
+                "expect": {"dept": "other", "refund": False},
+            }
+            for i in range(20)
+        ]
+        for bound in ("estimate", "lower"):
+            with self.subTest(bound=bound):
+                report = upgrade.retune(results, dict(SPEC, min_accuracy=1.0, bound=bound))
+                self.assertIsNone(report["problem"])
+                self.assertEqual(report["gates"] is None, bound == "lower", "a lower bound never reaches 100%")
+
     def test_upgrade_proposals_require_refitting_answer_sets(self):
         fitted = {"dept": {"cut": 0.2, "coverage": 0.9}}
         for candidate, proposal in ((same, "saved"), (unsure, "retuned")):

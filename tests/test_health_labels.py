@@ -388,6 +388,12 @@ class HealthLabelsTests(unittest.TestCase):
         self.assertTrue(found[0]["message"].endswith("cannot show 95% (73 rows) at 95% confidence."))
         self.assertEqual(check(labeled([True] * 9, "urgent"), {"urgent": NOUL}), [])  # too_few_cv_labels' range
 
+    def test_a_level_number_too_large_for_a_float_is_an_invalid_label(self):
+        rows, questions = labeled([1, 10**400], "mood"), {"mood": MOOD}
+        health.analyze(rows, questions)
+        self.assertNotIn("health-labels/check-failed", [f["code"] for f in health_labels.findings(rows, questions)])
+        self.assertEqual([e["valid"] for e in health_labels._entries(rows, questions)], [{"mood": 1}, {}])
+
     def test_findings_never_name_a_label_value(self):
         rows = labeled(["billing"] * 9 + ["shipping"]) + [
             R(11, {"team": "product"}, test=True),

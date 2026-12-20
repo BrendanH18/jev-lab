@@ -383,6 +383,7 @@ class IntervalTests(unittest.TestCase):
             n = calibrate.rows_needed(target)
             self.assertTrue(calibrate.meets(n, n, target, "lower"))
             self.assertFalse(calibrate.meets(n - 1, n - 1, target, "lower"))
+        self.assertIsNone(calibrate.rows_needed(1.0), "no number of rows shows 100%")
 
     def test_sweep_and_report_carry_intervals(self):
         report = calibrate.evaluate(
