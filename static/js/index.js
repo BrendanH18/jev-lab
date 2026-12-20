@@ -2,14 +2,13 @@ import { answerCard } from "./answers.js";
 import { api, currentStatus, handleError } from "./api.js";
 import { initChrome } from "./chrome.js";
 import { inspect, openSettings } from "./dialogs.js";
-import { $, $$, debounce, h, mount } from "./dom.js";
-import { callStats, icon } from "./icons.js";
+import { $, debounce, h, mount } from "./dom.js";
+import { callStats } from "./icons.js";
 
 let seq = 0;
 let examples = [];
 
 async function boot() {
-  $$(".ic[data-i]").forEach((el) => el.append(icon(el.dataset.i)));
   const status = initChrome();
   const input = $("#play-text");
   try {
@@ -19,18 +18,7 @@ async function boot() {
   }
   mount(
     "#play-examples",
-    examples.map((e) =>
-      h(
-        "button",
-        {
-          class: "chip",
-          onclick: () => {
-            setText(e.text);
-          },
-        },
-        e.label,
-      ),
-    ),
+    examples.map((e) => h("button", { class: "chip", onclick: () => setText(e.text) }, e.label)),
   );
   const askAfterEdit = debounce((revision) => {
     if (revision === seq) ask();
@@ -42,53 +30,15 @@ async function boot() {
   });
   window.addEventListener("jev:key", ask);
   window.addEventListener("jev:status", (e) => renderOnboarding(e.detail));
+  $("#onboard-connect").addEventListener("click", () => openSettings());
   renderOnboarding(status);
   ask();
 }
 
-function renderOnboarding(status) {
-  const panel = $("#onboard");
-  if (status.configured) {
-    panel.classList.add("hidden");
-    return;
-  }
-  panel.classList.remove("hidden");
-  $("#onboard-note").textContent = "every answer is a live Jev call";
-  $("#onboard-title").textContent = "Get set up in about a minute";
-  const step = (n, title, body, action) =>
-    h(
-      "div",
-      { class: "step" },
-      h("div", { class: "n" }, n),
-      h("b", {}, title),
-      h("div", { class: "muted" }, body),
-      action,
-    );
-  mount(
-    "#onboard-steps",
-    step(
-      "STEP 1",
-      "Get a TypeSafe API key",
-      "Sign up and create a key in the console. New accounts come with free credits; a whole run of these demos costs well under a cent.",
-      h(
-        "a",
-        { class: "btn sm", href: "https://console.typesafe.ai/settings/keys", target: "_blank", rel: "noopener" },
-        "Open console.typesafe.ai",
-      ),
-    ),
-    step(
-      "STEP 2",
-      "Connect it here",
-      "The key is validated against TypeSafe, kept on this local server, and optionally saved to a gitignored .env with owner-only permissions. It is never sent to the browser.",
-      h("button", { class: "btn sm primary", onclick: () => openSettings() }, icon("key"), "Connect API key"),
-    ),
-    step(
-      "STEP 3",
-      "Run the inbox",
-      "Open Autopilot and press “Run the inbox” to watch ten emails get handled, or start with the playground above.",
-      h("a", { class: "btn sm", href: "/autopilot" }, "Open Autopilot"),
-    ),
-  );
+// Until a key is connected, the setup steps show and connecting one is the page's primary action.
+function renderOnboarding({ configured }) {
+  $("#onboard").classList.toggle("hidden", configured);
+  $("#open-autopilot").classList.toggle("primary", configured);
 }
 
 // What an example chip does: put the text in the playground and ask about it.

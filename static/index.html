@@ -14,7 +14,7 @@
       <div>
         <h1>Jev returns typed answers your code can use</h1>
         <p class="lede">Give Jev some context and a list of questions with fixed answer options. It returns a choice, a score or a probability for each one, and your code decides what to do with them. TypeSafe's docs say most queries take about 100 ms and cost $0.042 per million input tokens, with output free. Every page here shows the latency and cost it measured.</p>
-        <a class="btn primary" href="/autopilot">Open Autopilot</a>
+        <a class="btn primary" id="open-autopilot" href="/autopilot">Open Autopilot</a>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Try four questions in one call</h2><div class="spacer"></div><span class="text-sm" id="play-status" role="status"></span></div>
@@ -30,8 +30,24 @@
     </section>
 
     <section class="panel hidden" id="onboard">
-      <div class="panel-head"><h2 id="onboard-title">Get set up in about a minute</h2><div class="spacer"></div><span class="faint text-xs" id="onboard-note"></span></div>
-      <div class="panel-body onboard" id="onboard-steps"></div>
+      <div class="panel-head"><h2>Get set up in about a minute</h2><div class="spacer"></div><span class="faint text-xs">every answer is a live Jev call</span></div>
+      <div class="panel-body onboard">
+        <div class="step">
+          <h3>Get a TypeSafe API key</h3>
+          <p>Sign up and create a key in the console. New accounts come with free credits; a whole run of these demos costs well under a cent.</p>
+          <a class="btn sm" href="https://console.typesafe.ai/settings/keys" target="_blank" rel="noopener">Open console.typesafe.ai</a>
+        </div>
+        <div class="step">
+          <h3>Connect it here</h3>
+          <p>The key is validated against TypeSafe, kept on this local server, and optionally saved to a gitignored .env with owner-only permissions. It is never sent to the browser.</p>
+          <button class="btn sm primary" id="onboard-connect">Connect API key</button>
+        </div>
+        <div class="step">
+          <h3>Run the inbox</h3>
+          <p>Open Autopilot and press “Run the inbox” to watch ten emails get handled, or start with the playground above.</p>
+          <a class="btn sm" href="/autopilot">Open Autopilot</a>
+        </div>
+      </div>
     </section>
 
     <section class="home-section">

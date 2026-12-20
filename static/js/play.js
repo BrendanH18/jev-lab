@@ -3,7 +3,7 @@ import { initChrome } from "./chrome.js";
 import { inspect } from "./dialogs.js";
 import { $, focusLost, h, mount } from "./dom.js";
 import { ms, pct, usd } from "./format.js";
-import { icon } from "./icons.js";
+import { icon, stat } from "./icons.js";
 
 const S = { game: null, pending: "", draft: "", unavailable: "" };
 const SUGGESTIONS = [
@@ -116,40 +116,31 @@ function turnNode(t) {
   );
 }
 
-// Fills the turn list, newest first.
-function renderTurns() {
-  const box = $("#turns");
-  if (!box || !S.game) return;
-  const turns = S.game.turns.filter((turn) => turn && typeof turn === "object").reverse();
-  mount(box, turns.map(turnNode));
-}
+// The turns, newest first.
+const turnList = () => h("div", { id: "turns" }, [...S.game.turns].reverse().map(turnNode));
+
+const newGameButton = (label, ic = null) =>
+  h(
+    "button",
+    { class: "btn primary", id: "next-game", disabled: Boolean(S.pending), onclick: newGame },
+    ic && icon(ic),
+    S.pending ? "Picking a secret…" : label,
+  );
 
 function render(notice = "") {
   const g = S.game;
-  if (S.unavailable) {
-    mount(
+  if (S.unavailable)
+    return mount(
       "#board",
-      h(
-        "div",
-        { class: "ends" },
-        h("div", {}, S.unavailable),
-        h(
-          "button",
-          { class: "btn primary", id: "next-game", disabled: Boolean(S.pending), onclick: newGame },
-          S.pending ? "Picking a secret…" : "New game",
-        ),
-      ),
-      h("div", { class: "turns", id: "turns" }),
+      h("div", { class: "ends" }, h("div", {}, S.unavailable), newGameButton("New game")),
+      turnList(),
     );
-    renderTurns();
-    return;
-  }
   if (!g) {
     return mount(
       "#board",
       S.pending
         ? h("div", { class: "empty", role: "status" }, h("span", { class: "spin" }), " Picking a secret…")
-        : h("button", { class: "btn primary", id: "next-game", onclick: newGame }, "Retry starting game"),
+        : newGameButton("Retry starting game"),
     );
   }
   const cost = g.turns.reduce((s, t) => s + (t.meta?.cost_usd || 0), 0);
@@ -186,18 +177,17 @@ function render(notice = "") {
     "#board",
     h(
       "div",
-      { style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" } },
+      { class: "cluster gap-3" },
       h(
         "div",
         { class: "thinking" },
         "I'm thinking of ",
-        h("em", {}, /^[aeiou]/i.test(g.category) ? `an ${g.category}` : `a ${g.category}`),
+        /^[aeiou]/i.test(g.category) ? `an ${g.category}` : `a ${g.category}`,
         ".",
       ),
-      h("div", { style: { flex: 1 } }),
-      h("span", { class: "stat" }, "questions left", h("b", {}, String(g.turns_left))),
-      g.turns.length ? h("span", { class: "stat" }, "avg", h("b", {}, ms(avg))) : null,
-      g.turns.length ? h("span", { class: "stat" }, "game cost", h("b", {}, usd(cost))) : null,
+      h("div", { class: "spacer" }),
+      stat("questions left", g.turns_left),
+      g.turns.length ? [stat("avg", ms(avg)), stat("game cost", usd(cost))] : null,
     ),
     notice ? h("p", {}, notice) : null,
     g.over
@@ -207,26 +197,19 @@ function render(notice = "") {
           h(
             "div",
             {},
-            g.won
-              ? "🎉 You got it in " + g.turns.length + (g.turns.length === 1 ? " question." : " questions.")
-              : "It was:",
+            g.won ? `You got it in ${g.turns.length} question${g.turns.length === 1 ? "" : "s"}.` : "It was:",
           ),
           h("div", { class: "secret" }, g.secret),
           h(
             "div",
-            { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-            h(
-              "button",
-              { class: "btn primary", id: "next-game", disabled: Boolean(S.pending), onclick: newGame },
-              icon("play"),
-              S.pending ? "Picking a secret…" : "Play again",
-            ),
+            { class: "cluster" },
+            newGameButton("Play again", "play"),
             g.traces?.length
               ? h(
                   "button",
                   {
                     class: "btn",
-                    onclick: () => inspect(g.traces[g.traces.length - 1], "Play · last turn (secret now revealed)"),
+                    onclick: () => inspect(g.traces.at(-1), "Play · last turn (secret now revealed)"),
                   },
                   icon("code"),
                   "Inspect a turn's JSON",
@@ -244,11 +227,11 @@ function render(notice = "") {
           ),
         )
       : null,
-    h("div", { class: "turns", id: "turns" }),
+    turnList(),
     !g.over
       ? h(
           "div",
-          { style: { display: "flex", gap: "8px" } },
+          { class: "cluster" },
           h(
             "button",
             { class: "btn ghost sm", disabled: Boolean(S.pending), onclick: giveUp },
@@ -263,7 +246,6 @@ function render(notice = "") {
         )
       : null,
   );
-  renderTurns();
 }
 
 boot().catch(handleError);

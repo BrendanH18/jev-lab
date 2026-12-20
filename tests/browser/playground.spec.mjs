@@ -45,6 +45,7 @@ test("a disconnected playground opens quietly and validates the key field before
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(calls).not.toContain("/api/hello");
 
+    await expect(page.locator("main .btn.primary:visible")).toHaveText("Connect API key");
     await page.locator("#onboard").getByRole("button", { name: "Connect API key", exact: true }).click();
     const field = page.getByLabel("TypeSafe API key", { exact: true });
     await field.press("Enter");
