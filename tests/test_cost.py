@@ -208,6 +208,15 @@ class SearchTests(unittest.TestCase):
             value = [p["review"] - c for c in priced]
             self.assertEqual(cost.search(levels, value), brute(levels, value), (seed, prices))
 
+    def test_prices_whose_float_sums_depend_on_the_order_added_still_tie(self):
+        # 0.1 three times is not 0.3 as a float, and which rows tie must not turn on the order they are summed in.
+        for seed in range(8):
+            rng = random.Random(seed)
+            levels = [[rng.randrange(0, 101, 20) for _ in range(2)] for _ in range(12)]
+            review = rng.choice([0.1, 0.35, 1 / 3])
+            value = [review - rng.choice([0, 0, 0.3, 0.7, 1 / 3]) for _ in levels]
+            self.assertEqual(cost.search(levels, value), brute(levels, value), seed)
+
     def test_never_worse_than_review_or_automate_all(self):
         for seed in range(6):
             rows = random_rows(seed, 60, qids=tuple("abcde"))

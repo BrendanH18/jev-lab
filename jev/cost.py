@@ -19,8 +19,10 @@ thresholds. When every threshold costs more than reviewing every row, the result
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from itertools import accumulate
 from math import isfinite
-from typing import Any, List, Optional, Tuple
+from typing import Any, Iterable, List, Optional, Tuple
 
 from . import calibrate, policy
 from .calibrate import STEPS, CalibrationError
@@ -94,74 +96,76 @@ def row_costs(scored: List[dict], qids: List[str], prices: dict) -> List[float]:
     return out
 
 
-def _candidates(column: List[int]) -> List[int]:
-    """The grid steps worth trying for one question: 0, and each step just above a row's level. Any other step
-    admits the same rows as the next one below it, and ties go to the lower threshold."""
-    return sorted({0} | {lv + 1 for lv in column if lv < STEPS})
-
-
 def search(levels: List[List[int]], value: List[float]) -> Optional[List[int]]:
     """Grid steps that maximize the summed `value` of the rows they admit, or None when no rows are worth
     automating. value[i] is the review cost a row saves minus what automating it costs; levels as policy.search."""
     if not levels:
         return None
     n, k = len(levels), len(levels[0])
-    columns = [[lv[q] for lv in levels] for q in range(k)]
-    cands = [_candidates(col) for col in columns]
-    # The index of each row's level among each question's candidates: candidate j admits the row when j <= pos.
-    pos = [[sum(1 for c in cands[q] if c <= columns[q][i]) - 1 for q in range(k)] for i in range(n)]
+    grid = policy.Grid(levels)
+    # Prices as whole numbers of 1 / unit, so that sums are exact whatever order they are added in. Floats divide
+    # by powers of two, so the largest divisor is a multiple of the others.
+    ratios = [v.as_integer_ratio() for v in value]
+    unit = max(d for _, d in ratios)
+    worth = [v * (unit // d) for v, d in ratios]
+    # The index of each row's level among each question's steps worth trying: step j admits the row when j <= place.
+    place = [[bisect_right(cuts, lv) - 1 for lv in column] for cuts, column in zip(grid.cuts, grid.columns)]
+
+    def price(total: int) -> float:
+        return round(total / unit, _ROUND)
+
+    def members(rows: int) -> List[int]:
+        return [i for i in range(n) if rows >> i & 1]
 
     def key(steps: List[int]) -> Tuple[float, int, int]:
-        auto = [i for i in range(n) if all(levels[i][q] >= steps[q] for q in range(k))]
-        return (round(sum(value[i] for i in auto), _ROUND), len(auto), -sum(steps))
+        auto = members(grid.admits(steps))
+        return (price(sum(worth[i] for i in auto)), len(auto), -sum(steps))
+
+    def improve(groups: Iterable[Tuple[int, List[int]]], r: int, rest: int) -> Optional[tuple]:
+        """The best (key, step, r's step) that beats `best`, or None. Each group is another question's step and the
+        rows it admits that the groups before it do not; `rest` is the sum of the steps held."""
+        found = None
+        steps = grid.cuts[r][::-1]  # highest first, so that running totals give what each step admits
+        last = len(steps) - 1
+        val, cnt = [0] * len(steps), [0] * len(steps)
+        most = 0  # the rows that pay to automate, summed alone: no step's total is higher
+        for step, rows in groups:
+            for i in rows:
+                val[last - place[r][i]] += worth[i]
+                cnt[last - place[r][i]] += 1
+                most += max(0, worth[i])
+            if price(most) < best[0]:
+                continue
+            sums = list(accumulate(val))
+            top = price(max(sums))
+            if top < (found[0] if found else best)[0]:
+                continue
+            # Of the steps worth the most, the lowest automates the most rows and is the lowest threshold.
+            b = next(b for b in range(last, -1, -1) if price(sums[b]) == top)
+            here = (top, sum(cnt[: b + 1]), -(rest + step + steps[b]))
+            if here > (found[0] if found else best):
+                found = (here, step, steps[b])
+        return found
 
     right = [v >= 0 for v in value]
-    starts = [[0] * k] + [steps for steps, _, _ in policy._greedy(levels, right, k)]
-    current = max(starts, key=key)
+    current = max((steps for steps, _, _ in policy._greedy(levels, right, k)), key=key)
     best = key(current)
     improved = True
     while improved:
         improved = False
         for q in range(k):
             for r in range(q, k):
-                held = [i for i in range(n) if all(levels[i][o] >= current[o] for o in range(k) if o not in (q, r))]
-                rest = sum(current) - current[q] - (current[r] if r != q else 0)
-                if r == q:
-                    m = len(cands[q])
-                    val, cnt = [0.0] * m, [0] * m
+                held = members(grid.admits(current, (q, r)))
+                if q == r:  # one question: every step, the others held
+                    groups = [(0, held)]
+                else:  # two questions: lower q's threshold one step at a time, and take r's best for each
+                    groups = [(step, []) for step in grid.cuts[q]]
                     for i in held:
-                        val[pos[i][q]] += value[i]
-                        cnt[pos[i][q]] += 1
-                    acc_v, acc_c = 0.0, 0
-                    found = None
-                    for a in range(m - 1, -1, -1):
-                        acc_v += val[a]
-                        acc_c += cnt[a]
-                        here = (round(acc_v, _ROUND), acc_c, -(rest + cands[q][a]))
-                        if here > best and (found is None or here > found[0]):
-                            found = (here, a)
-                    if found:
-                        current[q] = cands[q][found[1]]
-                        best, improved = found[0], True
-                    continue
-                mq, mr = len(cands[q]), len(cands[r])
-                val = [[0.0] * (mr + 1) for _ in range(mq + 1)]
-                cnt = [[0] * (mr + 1) for _ in range(mq + 1)]
-                for i in held:
-                    val[pos[i][q]][pos[i][r]] += value[i]
-                    cnt[pos[i][q]][pos[i][r]] += 1
-                found = None
-                # Suffix sums in place: cell (a, b) becomes the total over rows admitted by candidates a and b.
-                for a in range(mq - 1, -1, -1):
-                    for b in range(mr - 1, -1, -1):
-                        val[a][b] += val[a + 1][b] + val[a][b + 1] - val[a + 1][b + 1]
-                        cnt[a][b] += cnt[a + 1][b] + cnt[a][b + 1] - cnt[a + 1][b + 1]
-                        here = (round(val[a][b], _ROUND), cnt[a][b], -(rest + cands[q][a] + cands[r][b]))
-                        if here > best and (found is None or here > found[0]):
-                            found = (here, a, b)
+                        groups[place[q][i]][1].append(i)
+                found = improve(reversed(groups), r, sum(current) - current[q] - (current[r] if r != q else 0))
                 if found:
-                    current[q], current[r] = cands[q][found[1]], cands[r][found[2]]
-                    best, improved = found[0], True
+                    best, current[q], current[r] = found
+                    improved = True
     # Reviewing every row saves nothing and costs nothing extra; it wins only when every gate loses money.
     if best[1] == 0 or best[0] < 0:
         return None

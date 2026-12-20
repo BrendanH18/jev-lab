@@ -24,7 +24,7 @@ to review whatever its signals: it still counts among the rows, but no threshold
 from __future__ import annotations
 
 from math import isfinite
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import calibrate, rules as rulebook
 from .calibrate import STEPS, TARGETS, CalibrationError
@@ -153,6 +153,23 @@ def _prepare(rows: List[dict], qids: List[str], signal: str, rules: Any = None) 
     }
 
 
+def grades(row: dict, types: Dict[str, str], signal: str) -> Dict[str, Tuple[int, bool]]:
+    """(grid level, whether the answer is right) for each question whose answer on this row is readable and whose
+    label is valid. A row is scored for any set of questions that are all here, as _prepare scores it."""
+    labels = row.get("labels") if isinstance(row.get("labels"), dict) else {}
+    out = {}
+    for qid, qtype in types.items():
+        answer, raw = row["answers"].get(qid), labels.get(qid)
+        if raw in (None, ""):
+            continue
+        try:
+            predicted, gate, _ = calibrate._read(qtype, answer, signal)
+            out[qid] = (_level(gate), calibrate._label(qtype, raw, answer) == predicted)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
 def _clears(item: dict, gates: Dict[str, float]) -> bool:
     """Whether the gate automates this row: every signal clears its threshold and no rule holds it."""
     return not item["rules"] and all(item["signals"][q] + EPS >= t for q, t in gates.items())
@@ -256,21 +273,24 @@ def _greedy(levels: List[List[int]], right: List[bool], k: int) -> List[Tuple[Li
     one that drops the largest share of wrong rows per row dropped. Returns each state: (steps, automated, correct)."""
     steps = [0] * k
     alive = list(range(len(levels)))
-    path = [(steps[:], len(alive), sum(right[i] for i in alive))]
+    correct = sum(right)
+    # How many of the rows still automated, and how many of their wrong ones, sit at each level of each question.
+    total = [[0] * (STEPS + 1) for _ in range(k)]
+    wrong = [[0] * (STEPS + 1) for _ in range(k)]
+    for row, ok in zip(levels, right):
+        for q, lv in enumerate(row):
+            total[q][lv] += 1
+            wrong[q][lv] += not ok
+    path = [(steps[:], len(alive), correct)]
     while alive:
         best = None  # (share wrong, wrong dropped, -step, -question) -> larger is better
         for q in range(k):
-            wrong = [0] * (STEPS + 1)
-            total = [0] * (STEPS + 1)
-            for i in alive:
-                total[levels[i][q]] += 1
-                wrong[levels[i][q]] += not right[i]
             dropped = dropped_wrong = 0
             for s in range(steps[q] + 1, STEPS + 1):
-                if not total[s - 1]:
+                if not total[q][s - 1]:
                     continue
-                dropped += total[s - 1]
-                dropped_wrong += wrong[s - 1]
+                dropped += total[q][s - 1]
+                dropped_wrong += wrong[q][s - 1]
                 key = (dropped_wrong / dropped, dropped_wrong, -s, -q)
                 if best is None or key > best[0]:
                     best = (key, q, s)
@@ -278,110 +298,146 @@ def _greedy(levels: List[List[int]], right: List[bool], k: int) -> List[Tuple[Li
             break  # every remaining row sits at the top step of every question; nothing more can be dropped
         _, q, s = best
         steps[q] = s
-        alive = [i for i in alive if levels[i][q] >= s]
-        path.append((steps[:], len(alive), sum(right[i] for i in alive)))
+        kept = []
+        for i in alive:
+            if levels[i][q] >= s:
+                kept.append(i)
+                continue
+            correct -= right[i]
+            for o, lv in enumerate(levels[i]):
+                total[o][lv] -= 1
+                wrong[o][lv] -= not right[i]
+        alive = kept
+        path.append((steps[:], len(alive), correct))
     return path
 
 
-def _relax(levels: List[List[int]], right: List[bool], steps: List[int], target: float, bound: str) -> List[int]:
+def _bits(flags: Iterable[Any]) -> int:
+    """The true flags as the set bits of one whole number, so rows can be combined with & and counted with bit_count."""
+    out = 0
+    for i, flag in enumerate(flags):
+        if flag:
+            out |= 1 << i
+    return out
+
+
+def cuts(column: List[int]) -> List[int]:
+    """The grid steps worth trying for one question, lowest first: 0, and each step just above a row's level. Any
+    other step admits the same rows as the next one below it, which a search prefers."""
+    return sorted({0} | {lv + 1 for lv in column if lv < STEPS})
+
+
+class Grid:
+    """Scored rows as bits: at[q][s] holds the rows question q admits at step s, and cuts[q] the steps worth trying."""
+
+    def __init__(self, levels: List[List[int]]):
+        self.every = (1 << len(levels)) - 1
+        self.columns = [list(column) for column in zip(*levels)]
+        self.cuts = [cuts(column) for column in self.columns]
+        self.at = []
+        for column in self.columns:
+            rows = [0] * (STEPS + 1)
+            for i, lv in enumerate(column):
+                rows[lv] |= 1 << i
+            for s in range(STEPS - 1, -1, -1):
+                rows[s] |= rows[s + 1]
+            self.at.append(rows)
+
+    def admits(self, steps: List[int], skip: Tuple[int, ...] = ()) -> int:
+        """The rows that clear every threshold, those of the questions in `skip` aside."""
+        rows = self.every
+        for q, s in enumerate(steps):
+            if q not in skip:
+                rows &= self.at[q][s]
+        return rows
+
+
+def _reach(n: int, target: float, bound: str) -> List[int]:
+    """For 0 to n automated rows, how many must be right to reach the target: calibrate.meets(good, auto) holds
+    exactly when good >= need[auto]. When even all of them right would not do, it is one more than there are.
+    One more automated row never needs fewer right, so each count starts from the one before."""
+    need = [1]
+    good = 0
+    for auto in range(1, n + 1):
+        while good <= auto and not calibrate.meets(good, auto, target, bound):
+            good += 1
+        need.append(good)
+    return need
+
+
+def _relax(grid: Grid, right: int, need: List[int], steps: List[int]) -> List[int]:
     """Lower each threshold as far as the target allows, given the others, until no threshold moves."""
     steps = steps[:]
-    k = len(steps)
-    columns = [[lv[q] for lv in levels] for q in range(k)]
     moved = True
     while moved:
         moved = False
-        for q in range(k):
-            others = [True] * len(levels)  # rows every other gate admits
-            for o in range(k):
-                if o != q and steps[o]:
-                    others = [ok and lv >= steps[o] for ok, lv in zip(others, columns[o])]
-            total = [0] * (STEPS + 1)
-            hits = [0] * (STEPS + 1)
-            for ok, lv, hit in zip(others, columns[q], right):
-                if ok:
-                    total[lv] += 1
-                    hits[lv] += hit
-            auto = sum(total[steps[q] :])
-            good = sum(hits[steps[q] :])
-            best = steps[q]
-            for s in range(steps[q] - 1, -1, -1):
-                auto += total[s]
-                good += hits[s]
-                if calibrate.meets(good, auto, target, bound):
-                    best = s
-            if best < steps[q]:
-                steps[q] = best
-                moved = True
+        for q, s in enumerate(steps):
+            others = grid.admits(steps, (q,))
+            for lower in grid.cuts[q]:
+                if lower >= s:
+                    break
+                rows = others & grid.at[q][lower]
+                if (rows & right).bit_count() >= need[rows.bit_count()]:
+                    steps[q] = lower
+                    moved = True
+                    break
     return steps
 
 
-def _pairs(
-    levels: List[List[int]], right: List[bool], steps: List[int], target: float, bound: str
-) -> Optional[List[int]]:
+def _pairs(grid: Grid, right: int, need: List[int], steps: List[int]) -> Optional[List[int]]:
     """Re-choose two thresholds at a time, exactly, with the others held, and keep any change that automates more
     rows at the target. Repeat until no pair improves. `steps` need not reach the target; None if nothing does.
 
     Relaxing lowers one threshold at a time, so it cannot reach a better state that needs one threshold higher
     and another lower. For one or two questions this search is exhaustive over the 0.01 grid."""
+    floor = next((auto for auto, good in enumerate(need) if good <= auto), None)
+    if floor is None:
+        return None  # not even every row, all right, would reach the target
+
+    def lowest(rows: int, q: int, least: int) -> Optional[Tuple[int, int]]:
+        """(rows automated, step) at question q's lowest step that reaches the target, if that automates at least
+        `least` of these rows."""
+        for s in grid.cuts[q]:
+            auto = rows & grid.at[q][s]
+            count, good = auto.bit_count(), (auto & right).bit_count()
+            if count < least or good < need[least]:
+                return None  # higher steps automate fewer rows and fewer right ones, and more rows never need fewer
+            if good >= need[count]:
+                return count, s
+        return None
+
     k = len(steps)
-    n = len(levels)
-
-    def held(skip: Tuple[int, ...], current: List[int]) -> List[int]:
-        return [i for i in range(n) if all(levels[i][o] >= current[o] for o in range(k) if o not in skip)]
-
-    def scan(total: List[int], hits: List[int]) -> Tuple[int, int]:
-        """(rows automated, step) at the lowest step on this histogram that reaches the target, or (0, -1)."""
-        best = (0, -1)
-        auto = good = 0
-        for s in range(STEPS, -1, -1):
-            auto += total[s]
-            good += hits[s]
-            if calibrate.meets(good, auto, target, bound):
-                best = (auto, s)
-        return best
-
     current = steps[:]
-    alive = held((), current)
-    best_n = len(alive) if calibrate.meets(sum(right[i] for i in alive), len(alive), target, bound) else 0
-    best = current[:] if best_n else None
+    alive = grid.admits(current)
+    best_n = alive.bit_count()
+    if (alive & right).bit_count() < need[best_n]:
+        best_n = 0
+    # Only a step at some row's level adds rows as a threshold comes down.
+    tops = [sorted(set(column), reverse=True) for column in grid.columns]
     improved = True
     while improved:
         improved = False
         for q in range(k):
             for r in range(q, k):
-                rows = held((q, r), current)
-                if r == q:  # one question: every threshold, the others held
-                    total, hits = [0] * (STEPS + 1), [0] * (STEPS + 1)
-                    for i in rows:
-                        total[levels[i][q]] += 1
-                        hits[levels[i][q]] += right[i]
-                    count, s = scan(total, hits)
-                    if count > best_n:
-                        current[q] = s
-                        best_n, best, improved = count, current[:], True
-                    continue
-                # Two questions: lower q's threshold one step at a time, adding its rows to r's histogram.
-                by_q: List[List[int]] = [[] for _ in range(STEPS + 1)]
-                for i in rows:
-                    by_q[levels[i][q]].append(i)
-                total, hits = [0] * (STEPS + 1), [0] * (STEPS + 1)
+                held = grid.admits(current, (q, r))
                 found = None
-                for sq in range(STEPS, -1, -1):
-                    for i in by_q[sq]:
-                        total[levels[i][r]] += 1
-                        hits[levels[i][r]] += right[i]
-                    count, sr = scan(total, hits)
-                    if count > best_n:
-                        best_n, found = count, (sq, sr)
+                if r == q:  # one question: every threshold, the others held
+                    hit = lowest(held, q, max(best_n + 1, floor))
+                    if hit:
+                        best_n, s = hit
+                        found = (s, s)
+                else:  # two questions: lower q's threshold one step at a time, and take r's best for each
+                    for sq in tops[q]:
+                        hit = lowest(held & grid.at[q][sq], r, max(best_n + 1, floor))
+                        if hit:
+                            best_n, sr = hit
+                            found = (sq, sr)
                 if found:
                     current[q], current[r] = found
-                    best, improved = current[:], True
+                    improved = True
             if improved:
                 break
-        if best is not None:
-            current = best[:]
-    return best
+    return current if best_n else None
 
 
 def search(
@@ -394,22 +450,23 @@ def search(
         return [None] * len(targets)
     k = len(levels[0])
     path = _greedy(levels, right, k)
+    grid, hits = Grid(levels), _bits(right)
     out: List[Optional[List[int]]] = []
     for target in targets:
+        need = _reach(len(levels), target, bound)
         # Relax every state on the path that reaches the target, not only the first: a later move can drop the
         # rows an earlier one was raised for, and relaxing then gives the earlier threshold back.
         best = None
         for steps, auto, good in path:
-            if not calibrate.meets(good, auto, target, bound):
+            if good < need[auto]:
                 continue
-            steps = _relax(levels, right, steps, target, bound)
-            auto = sum(1 for lv in levels if all(lv[q] >= steps[q] for q in range(k)))
+            steps = _relax(grid, hits, need, steps)
+            auto = grid.admits(steps).bit_count()
             if best is None or auto > best[1]:
                 best = (steps, auto)
         # The greedy path can jump past the region a target needs, especially a lower-bound target, which needs
         # many rows. Re-choosing pairs of thresholds exactly recovers it, starting from the best found.
-        steps = _pairs(levels, right, best[0] if best else [0] * k, target, bound)
-        out.append(steps if steps is not None else (best[0] if best else None))
+        out.append(_pairs(grid, hits, need, best[0] if best else [0] * k))
     return out
 
 

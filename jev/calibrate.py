@@ -145,7 +145,8 @@ def _probs(answer: dict) -> Dict[str, float]:
         raise ValueError("probabilities must be an object")
     if len(raw) > MAX_CLASSES:
         raise ValueError("more than %d options or levels" % MAX_CLASSES)
-    return {str(k): _unit(v, "probability") for k, v in raw.items()}
+    # Nearly every value is a float in range, which _unit would return as it is.
+    return {str(k): v if type(v) is float and 0 <= v <= 1 else _unit(v, "probability") for k, v in raw.items()}
 
 
 def _choice_formula(probs: Dict[str, float]) -> float:
