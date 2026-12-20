@@ -426,6 +426,7 @@ export async function repolicy() {
   await rescorePolicy();
 }
 const rescoreSoon = debounce(async () => {
+  if (!W.bulk.result) return; // the rows were replaced while this waited
   await rescorePolicy();
   updatePolicy();
 }, 120);

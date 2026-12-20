@@ -592,6 +592,7 @@ export async function rereview() {
 }
 // The threshold moved: re-rank Label next in place, without rebuilding the slider under the pointer.
 export const reviewSoon = debounce(async () => {
+  if (!W.bulk.result) return; // the rows were replaced while this waited
   await rereview();
   if ($("#review")) mount("#review", ...reviewBody());
 }, 250);

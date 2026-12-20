@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openMore, startBrowserApp } from "./app.mjs";
+import { openBulkWith, openMore, startBrowserApp, watchErrors } from "./app.mjs";
 
 test("a dataset copy supports blind agreement and held-out scoring", async ({ page }) => {
   const calls = [];
@@ -264,6 +264,52 @@ test("Load discards unsaved table labels before reusing answers for a test score
     ]);
     expect(await score.json()).toMatchObject({ labeled: 2, correct: 2, accuracy: 1 });
     expect(calls).toHaveLength(4);
+  } finally {
+    await app.close();
+  }
+});
+
+test("loading a copy right after moving a threshold or price drops the refreshes still waiting", async ({ page }) => {
+  const app = await startBrowserApp(({ state }) => [
+    200,
+    {
+      model: "jev-1.14.0",
+      answers: { wants_refund: { type: "noul", noul: state.text.startsWith("Refund") ? 0.9 : 0.1 } },
+      usage: { input_tokens: 100, output_tokens: 1 },
+    },
+  ]);
+  try {
+    const errors = watchErrors(page);
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.clock.install();
+    await page.goto(`${app.base}/workbench#build`);
+    await page.getByRole("button", { name: "Advanced", exact: true }).click();
+    const rows = await openBulkWith(page, {
+      wants_refund: { type: "noul", instructions: "Does `text` ask for a refund?" },
+    });
+    await rows.fill(
+      ["Refund the missing bag", "Track the shipment"]
+        .map((text) => JSON.stringify({ text, _expect: { wants_refund: text.startsWith("Refund") } }))
+        .join("\n"),
+    );
+    await page.getByRole("textbox", { name: "Dataset name" }).fill("Support labels");
+    await page.getByRole("button", { name: "Save rows and labels" }).click();
+    const saved = page.locator('[data-dataset-id="support-labels"]');
+    await openMore(saved.getByText("More dataset actions", { exact: true }));
+    await page.locator("#bulk-run").click();
+    await expect(page.locator("#calibrate")).toBeVisible();
+    await expect(page.locator("#pol-t-0")).toBeEnabled();
+
+    // Stop the page's clock, so each change below is still waiting to refresh when the copy loads.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
+    await page.locator("#cal-slider").fill("0.9");
+    await page.locator("#pol-t-0").fill("0.9");
+    await page.getByLabel("Cost of one wrong automated answer", { exact: true }).fill("20");
+    await saved.getByRole("button", { name: "Load as copy", exact: true }).click();
+    await expect(page.locator("#calibrate")).toHaveCount(0);
+    await page.clock.runFor(1000);
+    await expect(rows).toHaveValue(/Refund the missing bag/);
+    expect(errors).toEqual([]);
   } finally {
     await app.close();
   }

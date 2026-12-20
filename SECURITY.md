@@ -60,8 +60,8 @@ The server binds to `127.0.0.1`. [`jev/security.py`](jev/security.py) and
    downloads. The policy also blocks plugins and framing.
    Responses also use `nosniff`, a no-referrer policy, a same-origin resource policy,
    `X-Frame-Options: DENY` and a Permissions-Policy that denies browser features the app does not
-   use. Pages and API answers use `no-store`. A page that another site may have opened also gets a
-   same-origin opener policy, so that site keeps no handle on its window.
+   use. Pages and API answers use `no-store`. A page opened from another site also gets a same-origin
+   opener policy, so that site keeps no handle on its window.
 6. Static-file resolution confined to the `static/` directory, including resolved symlink targets.
 7. Time limits on idle connections, on receiving a request and on sending an answer, and at most 64
    connections at once. Waiting for a model call has no limit here.

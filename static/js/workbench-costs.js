@@ -77,6 +77,7 @@ export async function costCalibrate() {
 // Prices changed: every cost and both unseen-row checks are stale. Update in place so the field being typed in keeps focus.
 const recost = debounce(async () => {
   const b = W.bulk;
+  if (!b.result) return; // the rows were replaced while this waited
   clearHoldout(b.cal);
   clearHoldout(b.policy);
   for (const [state, id, qids] of [

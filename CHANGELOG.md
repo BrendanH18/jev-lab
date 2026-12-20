@@ -21,6 +21,7 @@
   before any other call uses it: a bad key entered during a Bulk run used to stop that run. `JEV_LAB_BUDGET_USD=nan` no
   longer turns the budget off.
 - Comparing model versions works for a check with a 100% accuracy target. It failed after making the paid calls.
+- Loading a dataset copy right after moving a Policy or Calibrate slider no longer logs an error in the console.
 - A checkout is about 30% smaller. Screenshots are lossless WebP files with the same pixels, an unused 1 MB icon is gone,
   and repeated controls and test set-up share one copy. No feature, page or command changed.
 - Pages open and respond much faster. Every response on a reused connection waited about 40 ms for an acknowledgement;

@@ -11,6 +11,7 @@ import { refreshSets } from "./workbench-calibrate.js";
 const sliceSeq = { cal: 0, pol: 0 };
 function sliceRows(kind) {
   const b = W.bulk;
+  if (!b.result) return null; // the rows were replaced while this waited
   const rowsBy = new Map(b.result.results.map((r) => [r.index, r.row]));
   if (kind === "cal") {
     const rep = b.cal.report;
