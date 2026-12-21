@@ -430,7 +430,18 @@ export function renderQuestionCard(row, i) {
                 mark.open = target.open;
               },
             },
-            h("summary", { "aria-label": `More for ${label}`, "data-key": `${mark.key}-more` }, "More"),
+            h(
+              "summary",
+              {
+                "aria-label": `More for ${label}`,
+                "data-key": `${mark.key}-more`,
+                // The toggle event comes a task after the click, and a redraw in between would close the More again.
+                onclick: ({ currentTarget }) => {
+                  mark.open = !currentTarget.parentElement.open;
+                },
+              },
+              "More",
+            ),
             h(
               "div",
               { class: "cluster gap-1" },
@@ -499,7 +510,19 @@ export function renderQuestionCard(row, i) {
         else open.delete(row);
       },
     },
-    h("summary", { "aria-label": `More for question ${name}`, "data-key": questionFocusKey("more") }, "More"),
+    h(
+      "summary",
+      {
+        "aria-label": `More for question ${name}`,
+        "data-key": questionFocusKey("more"),
+        // The toggle event comes a task after the click, and a redraw in between would close the More again.
+        onclick: ({ currentTarget }) => {
+          if (currentTarget.parentElement.open) open.delete(row);
+          else open.add(row);
+        },
+      },
+      "More",
+    ),
     h(
       "div",
       { class: "stack" },

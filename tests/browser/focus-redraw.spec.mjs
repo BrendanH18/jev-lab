@@ -141,6 +141,33 @@ test("More stays open and keeps focus on its option as the option moves", async 
   await expect(page.getByRole("button", { name: "Run", exact: true })).toBeInViewport({ ratio: 1 });
 });
 
+test("a More opened just before a redraw stays open", async ({ page }) => {
+  await page.goto(`${app.base}/workbench#build`);
+  await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
+  await page.getByRole("textbox", { name: "Questions as JSON" }).fill(
+    JSON.stringify({
+      team: {
+        type: "choice",
+        instructions: "Who should reply?",
+        criteria: { billing: "Charges", shipping: "Parcels", other: "Anything else" },
+      },
+      late: { type: "noul", instructions: "Was the order late?" },
+    }),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  // The details toggle event comes a task after the click: open each More and redraw within that one task.
+  for (const [summary, control, after] of [
+    ["More for option billing", "Move option billing down", "Move option billing up"],
+    ["More for question late", "Move question late first", "Move question late last"],
+  ]) {
+    await page.getByLabel(summary, { exact: true }).evaluate((node, label) => {
+      node.click();
+      node.parentElement.querySelector(`[aria-label="${label}"]`).click();
+    }, control);
+    await expect.soft(page.getByRole("button", { name: after, exact: true })).toBeVisible();
+  }
+});
+
 test("removing a Score level never hands focus to the level that takes its number", async ({ page }) => {
   await page.goto(`${app.base}/workbench#build`);
   await page.getByRole("button", { name: "Raw JSON", exact: true }).click();
