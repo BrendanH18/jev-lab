@@ -89,10 +89,6 @@ def _listed_in_gitignore(root: Path, name: str) -> bool:
     return any(ln in (name, "/" + name, name + "*", "*.env", ".env*") for ln in lines)
 
 
-def tracked_by_git(root: Path, name: str = ".env") -> bool:
-    return in_git_repo(root) and bool(_tracked(root, name))
-
-
 def preflight(root: Path, name: str = ".env") -> List[str]:
     """Reasons the key must NOT be written. Empty list means it is safe to proceed."""
     problems = []

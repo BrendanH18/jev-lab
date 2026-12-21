@@ -31,7 +31,6 @@ from .client import JevClient, is_versioned
 from .compare import mcnemar
 from .workbench import WorkbenchError
 
-VERDICTS = ("keep", "retune", "stay", "error")
 SIDES = ("current", "candidate")
 CHANGED_SHOWN = 20
 

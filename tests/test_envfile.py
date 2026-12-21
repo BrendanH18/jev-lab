@@ -117,7 +117,6 @@ class WriteTests(unittest.TestCase):
         (self.root / ".env").write_text("TYPESAFE_API_KEY=leaked\n")
         subprocess.run(["git", "-C", str(self.root), "add", "-f", ".env"], check=True, capture_output=True, env=env)
         subprocess.run(["git", "-C", str(self.root), "commit", "-qm", "oops"], check=True, capture_output=True, env=env)
-        self.assertTrue(envfile.tracked_by_git(self.root))
         self.assertTrue(any("tracked" in p for p in envfile.preflight(self.root)))
         with self.assertRaises(envfile.EnvFileError):
             envfile.write_key(self.root, "sk-test")

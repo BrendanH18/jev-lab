@@ -36,7 +36,6 @@ from .calibrate import CalibrationError
 from .client import JevClient, is_versioned
 from .workbench import WorkbenchError, dataset_revision as spend_revision
 
-STATUSES = ("pass", "fail", "error")
 MAX_MODEL_CHARS = 100
 MISTAKES_SHOWN = 20
 MAX_SLICE_TARGETS = 20
