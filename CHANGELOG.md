@@ -37,6 +37,8 @@
 - About 290,000 random and extreme cases compared the Workbench calculations with the code before the redesign and
   with brute-force searches. They found no wrong answers. Tune's greedy path and the three-question cost search now
   have tests worked out by hand and with exact sums.
+- Biome reports no warnings. Python names and JavaScript exports that nothing used after the redesign are gone, and
+  the architecture, design and contributing guides match the code again. No feature or page changed.
 
 - Every page has a new, plainer design: neutral light and dark themes, one main button per view, no text under 12px and
   one set of sizes and spacing, described in `docs/design.md`.
