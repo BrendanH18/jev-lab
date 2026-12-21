@@ -197,7 +197,11 @@ def _action_key(tool: str, exec_args: dict) -> str:
     args = {}
     for key, value in exec_args.items():
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            number = float(value)
-            value = int(number) if number.is_integer() else round(number, 2)
+            try:
+                number = float(value)
+            except OverflowError:
+                pass  # a JSON integer too large for a float stays as it is, and no plan holds one
+            else:
+                value = int(number) if number.is_integer() else round(number, 2)
         args[key] = value
     return json.dumps({"tool": tool, "args": args}, sort_keys=True, separators=(",", ":"))

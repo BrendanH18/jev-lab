@@ -23,7 +23,6 @@ to review whatever its signals: it still counts among the rows, but no threshold
 
 from __future__ import annotations
 
-from math import isfinite
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import calibrate, rules as rulebook
@@ -58,7 +57,8 @@ def _gates(gates: Any) -> Dict[str, float]:
     _qids(list(gates))
     out = {}
     for qid, t in gates.items():
-        if isinstance(t, bool) or not isinstance(t, (int, float)) or not isfinite(t) or not 0 <= t <= 1:
+        # The bounds alone reject NaN and infinities, and a JSON integer too large for a float cannot overflow them.
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t <= 1:
             raise CalibrationError("Threshold for %r must be a number from 0 to 1" % qid)
         out[qid] = float(t)
     return out
