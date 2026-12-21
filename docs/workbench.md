@@ -1291,7 +1291,8 @@ right, which nothing else in the Workbench can tell you about your own traffic.
    `python gate.py < rows.jsonl > decisions.jsonl`. Each line is a decision with its `row`.
 2. Paste the lines, or choose the file, and pick how many automated rows to audit. **Read decisions**.
 3. Label the rows in the queue. A row is ready once every gated question has a label.
-4. **Add N labeled rows** appends the ready rows, with their labels, to the dataset.
+4. **Add N labeled rows** appends the ready rows, with their labels, to the dataset. It refuses a row
+   that still carries `"_test": true`: only **Hold out test rows…** picks [test rows](#hold-out-test-rows).
 
 The queue lists every row the gate sent to review, in file order, then the audit sample. Rows already
 in the dataset are left out, a repeated row is listed once, and lines that are not a decision of this
