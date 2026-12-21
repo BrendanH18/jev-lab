@@ -245,3 +245,11 @@ test("Search has keyboard focus again after its results arrive, unless focus mov
   await expect(search).toBeEnabled();
   await expect(query).toBeFocused();
 });
+
+test("the line that answers a question reads like the lines around it", async ({ page }) => {
+  await page.goto(`${app.base}/find`);
+  const answer = page.locator("#ln-3");
+  await expect(answer).toHaveClass(/\bhit\b/);
+  const color = await page.locator("#ln-2").evaluate((line) => getComputedStyle(line).color);
+  await expect(answer).toHaveCSS("color", color);
+});

@@ -16,7 +16,10 @@ export async function api(path, body) {
           headers: { "Content-Type": "application/json", "X-Jev-Token": TOKEN },
           body: JSON.stringify(body),
         };
-  const res = await fetch(path, opts);
+  // The browser's own words for a refused connection ("Failed to fetch", "Load failed") don't say what to do.
+  const res = await fetch(path, opts).catch(() => {
+    throw new Error("Could not reach Jev Lab. Check that it is running and try again.");
+  });
   let parsed = true;
   const data = await res.json().catch(() => {
     parsed = false;
@@ -27,9 +30,15 @@ export async function api(path, body) {
     err.status = res.status;
     err.reason = data.reason;
     err.data = data;
-    if (res.status === 401 && data.jev_status === 401 && !status.configured)
-      openSettings("Connect a key to make live calls.");
-    else if (res.status === 403 && data.reason === "token") toast("Session changed. Reload the page.", "error");
+    // `shown` tells handleError() that the user has already been told.
+    if (res.status === 401 && data.jev_status === 401 && !status.configured) {
+      // Later, once the page has enabled the button that made the call again, so closing the dialog focuses it.
+      setTimeout(() => openSettings("Connect a key to make live calls."));
+      err.shown = true;
+    } else if (res.status === 403 && data.reason === "token") {
+      toast("Session changed. Reload the page.", "error");
+      err.shown = true;
+    }
     throw err;
   }
   if (body !== undefined && !path.startsWith("/api/status")) refreshStatusSoon();
@@ -39,7 +48,7 @@ export async function api(path, body) {
 // Shows what went wrong, unless api() already has.
 export function handleError(e) {
   console.error(e);
-  if (e.status !== 401 && e.status !== 403) toast(e.message, "error");
+  if (!e.shown) toast(e.message, "error");
 }
 
 export function currentStatus() {
