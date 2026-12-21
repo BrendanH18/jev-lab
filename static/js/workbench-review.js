@@ -53,6 +53,7 @@ export function queueClasses(question) {
 // An answer or label as the gate shows it: a Noul's yes or no is a boolean.
 export function shownAnswer(value) {
   if (value === null || value === undefined) return "no answer";
+  if (typeof value === "object") return JSON.stringify(value); // a Box answer's edges, never "[object Object]"
   return typeof value === "boolean" ? (value ? "yes" : "no") : String(value);
 }
 
