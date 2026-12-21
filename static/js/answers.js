@@ -69,7 +69,7 @@ export function answerCard(qid, answer, question = null) {
     "div",
     { class: "ans pop" },
     h("div", { class: "t" }, h("span", { class: "typ" }, type), h("code", {}, qid)),
-    title ? h("div", { class: "muted text-xs", title }, title.length > 110 ? title.slice(0, 109) + "…" : title) : null,
+    title ? h("div", { class: "muted text-xs", title }, title.length > 110 ? `${title.slice(0, 109)}…` : title) : null,
     h("div", { class: "big" }, big),
     body,
     type !== "noul" ? h("div", { class: "faint text-xs" }, `confidence ${pct(answer.confidence)}`) : null,

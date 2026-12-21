@@ -179,7 +179,9 @@ class CascadeTests(unittest.TestCase):
     def test_cost_is_unknown_when_any_row_lacks_usage(self):
         partial = metered(*self.ROWS)
         partial[2]["meta"] = [CHEAP, {"cost_usd": float("nan"), "latency_ms": 1}]
-        for given in (rows(*self.ROWS), partial):
+        huge = metered(*self.ROWS)
+        huge[2]["meta"] = [CHEAP, {"cost_usd": 0.01, "latency_ms": 10**400}]  # too large for a float
+        for given in (rows(*self.ROWS), partial, huge):
             c = compare.evaluate(given)["cascade"]
             self.assertIsNone(c["sweep"][50]["cost_usd"])
             self.assertIsNone(c["second_alone"]["latency_ms"])

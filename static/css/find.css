@@ -14,7 +14,7 @@
   .result.selected { background: var(--panel-2); }
   .result button { border: 0; background: none; cursor: pointer; text-align: left; }
   .result .q { padding: 0; font-weight: 600; }
-  .hit { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--text-sm); }
+  .result .hit { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--text-sm); }
   .result .hit:hover { background: var(--panel-3); }
   .hit.top { color: var(--text); }
   .hit .p { display: block; font: var(--text-xs) var(--mono); text-align: right; }

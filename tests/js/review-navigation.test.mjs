@@ -22,6 +22,13 @@ const row = (line, kind, value) => ({
   provenance: { version: 1 },
 });
 
+test("the gate's answer reads as yes, no, text or JSON, never [object Object]", () => {
+  const shownAnswer = new Function(`${body("shownAnswer")}; return shownAnswer;`)();
+  const answers = [true, false, "billing", 3, null, { x0: 1, y0: 2, x1: 3, y1: 4 }];
+  const shown = ["yes", "no", "billing", "3", "no answer", '{"x0":1,"y0":2,"x1":3,"y1":4}'];
+  assert.deepEqual(answers.map(shownAnswer), shown);
+});
+
 test("kind and status filters preserve the queue and treat false and zero as ready labels", () => {
   const items = [row(1, "review", null), row(2, "audit", false), row(3, "audit", null), row(4, "review", 0)];
   const original = structuredClone(items);

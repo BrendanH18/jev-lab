@@ -114,6 +114,12 @@ class EvaluateTests(unittest.TestCase):
         with self.assertRaises(policy.CalibrationError):
             policy.evaluate(ROWS, {"dept": 0.5}, "vibes")
 
+    def test_a_threshold_too_large_for_a_float_is_refused_by_name(self):
+        # JSON allows an integer of any length, and 10**400 overflows a float.
+        for t in (10**400, -(10**400)):
+            with self.subTest(t=t), self.assertRaisesRegex(policy.CalibrationError, "^Threshold for 'dept' must be"):
+                policy.evaluate(ROWS, {"dept": t, "refund": 0.5})
+
 
 class TuneTests(unittest.TestCase):
     def test_raises_the_gate_that_drops_wrong_rows_and_keeps_the_rest(self):
@@ -128,7 +134,7 @@ class TuneTests(unittest.TestCase):
                 self.assertEqual((check["automated"], check["accuracy"]), (3, 1.0))
 
     def test_lowers_a_threshold_that_another_gate_made_unnecessary(self):
-        # The search first drops row 0 with q1, then drops row 1 with q2, which also drops row 0. q1 then returns to 0.
+        # The search's first move raises q2 to 0.31, which drops both wrong rows (q2 at 0.1 and 0.3), so q1 stays at 0.
         right = [row(i, {"q1": noul(0.97), "q2": noul(0.97)}, {"q1": True, "q2": True}) for i in range(2, 8)]
         rows = [
             row(0, {"q1": noul(0.55), "q2": noul(0.55)}, {"q1": False, "q2": True}),
@@ -239,6 +245,17 @@ class TuneTests(unittest.TestCase):
                         for held in range(3):
                             tries = [steps[q] if q != held else [found[q]] for q in range(3)]
                             self.assertLessEqual(max(map(automated, itertools.product(*tries))), best)
+
+    def test_the_greedy_path_worked_by_hand(self):
+        # Each move takes the largest share of wrong rows per row dropped, then the most wrong rows, the lowest step
+        # and the first question. W leaves at move 1 with q1 at 95: if it still counted for q1, move 3 would take
+        # q1 to 96 (1 wrong in 4) instead of 61, which drops only T.
+        levels = [[10, 95], [90, 40], [90, 95], [90, 95], [90, 60]]  # W, P, Q, S, T
+        right = [False, False, True, True, True]
+        self.assertEqual(
+            policy._greedy(levels, right, 2),
+            [([0, 0], 5, 3), ([11, 0], 4, 3), ([11, 41], 3, 3), ([11, 61], 2, 2), ([91, 61], 0, 0)],
+        )
 
     def test_the_count_of_right_rows_a_target_needs_agrees_with_meets(self):
         for bound in policy.calibrate.BOUNDS:

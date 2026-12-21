@@ -225,7 +225,7 @@ function shareShownQuestions() {
     return toast("Give every shown question an id before sharing JSON.", "error");
   const error = questionEditorError(rows);
   if (error) return toast(error, "error");
-  const text = JSON.stringify(toQuestions(rows), null, 2) + "\n";
+  const text = `${JSON.stringify(toQuestions(rows), null, 2)}\n`;
   downloadText("jev-questions.json", text, "application/json");
 }
 
@@ -407,7 +407,7 @@ function cleanupBuildQuestions(action) {
       if (!shown.length) return toast("No questions are shown.", "error");
       downloadText(
         "jev-question-diagnostics.json",
-        JSON.stringify(buildDiagnosticsMetadata(shown), null, 2) + "\n",
+        `${JSON.stringify(buildDiagnosticsMetadata(shown), null, 2)}\n`,
         "application/json",
       );
       return;

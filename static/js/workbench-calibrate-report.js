@@ -401,12 +401,11 @@ export function calChart(rep, t, signal, setThreshold) {
     const flush = () => {
       if (run.length) {
         d += run.map((q, i) => `${i ? "L" : "M"}${x(q.threshold).toFixed(1)},${y(q.high).toFixed(1)}`).join("");
-        d +=
-          run
-            .slice()
-            .reverse()
-            .map((q) => `L${x(q.threshold).toFixed(1)},${y(q.low).toFixed(1)}`)
-            .join("") + "Z";
+        d += `${run
+          .slice()
+          .reverse()
+          .map((q) => `L${x(q.threshold).toFixed(1)},${y(q.low).toFixed(1)}`)
+          .join("")}Z`;
       }
       run = [];
     };

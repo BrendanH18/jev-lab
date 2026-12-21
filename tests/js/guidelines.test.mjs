@@ -157,6 +157,7 @@ test("the payload reports incomplete examples before a request", () => {
 test("a question id such as __proto__ stays an ordinary guideline", () => {
   const questions = JSON.parse('{"__proto__": {"type": "noul", "instructions": "?"}}');
   const draft = editorDraft(JSON.parse('{"__proto__": {"note": "N"}}'), questions);
+  // biome-ignore lint/suspicious/noProto: reads the own key named __proto__ under test, not the accessor
   assert.equal(draft.__proto__.note, "N");
   const { guidelines } = draftPayload(draft, questions);
   assert.deepEqual(JSON.parse(JSON.stringify(guidelines)), JSON.parse('{"__proto__": {"note": "N"}}'));

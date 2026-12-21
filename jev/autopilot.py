@@ -36,8 +36,13 @@ def photo_answers(answers: Dict[str, dict]) -> Dict[str, dict]:
 
 def attached_photo(message: dict) -> Optional[tuple]:
     """(reference, asset, attachment) for the email's first sample picture, or None."""
-    for attachment in message.get("attachments") or []:
+    attachments = message.get("attachments") or []
+    if not isinstance(attachments, list) or not all(isinstance(a, dict) for a in attachments):
+        raise AutopilotError("message.attachments must be a list of objects.")
+    for i, attachment in enumerate(attachments):
         if attachment.get("sample"):
+            if not isinstance(attachment["sample"], str):
+                raise AutopilotError("message.attachments[%d].sample must be text." % i)
             entry = images.sample_asset(attachment["sample"])
             return images.new_ref(entry["data"], "photo"), entry, attachment
     return None
@@ -107,7 +112,7 @@ class Autopilot:
         return self.process_with_worlds(message)["record"]
 
     def process_with_worlds(self, message: dict, generation: str | None = None) -> dict:
-        message_id = message.get("id")
+        message_id = shield.check_message(message).get("id")
         if message_id is not None and not _is_record_id(message_id):
             raise AutopilotError("An Autopilot email id must be text or a whole number.")
         with self._lock:

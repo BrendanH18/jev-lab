@@ -204,15 +204,15 @@ newcomer walkthrough remain with the owner and are listed there.
 
 | Measure | 2026-11-20 | Latest | May 2027 target |
 | --- | --- | --- | --- |
-| Open correctness bugs in quantitative tools | ≥1 (#91) | 0 known (#91 fixed); every retained interval, sample-size and test-statistic tool checked against published tables, worked closed forms or exact search (2026-12-12) | 0, each tool with a reference-value test |
+| Open correctness bugs in quantitative tools | ≥1 (#91) | 0 known (#91 fixed); every retained interval, sample-size and test-statistic tool checked against published tables, worked closed forms or exact search (2026-12-12); the calculations rewritten for speed in #199 matched the earlier code and brute-force searches on about 290,000 cases (2026-12-21) | 0, each tool with a reference-value test |
 | Live validation | Manual; exits 0 on misses | `--strict` covers every demo; first recorded pass 2026-12-03 (80 of 80 checks on `jev-1.14.0`) | Manual `--strict` run on Boat recorded in every PR that changes demo questions, wording, thresholds, examples or the model version |
 | Lab | 198 JS + 35 Python packs, 134,510 lines | Retired in 0.3.0: no `static/js/lab` or `jev/lab` directory remains; the surviving tools live in Workbench panels and advisory checks | ≤20 JS packs, <15,000 lines (or folded into panels) |
 | Workbench boot | 168 modules, 4.28 MB | 24 JavaScript files, 187 KB decoded (measured 2026-12-20); `workbench-startup.spec.mjs` enforces ≤24 files and ≤190,000 bytes | ≤25 modules, ≤500 KB |
 | Client backends | SDK + Python 3.9 `urllib` fallback | SDK only | SDK only |
 | Third-party requests from the app | Google Fonts | None | None |
-| Largest Workbench module | 2,855 lines | 1,113 lines (`workbench-review.js`, 2026-12-13) | ≤1,200 lines |
-| Browser-tested flows | 0 | 4 of 4 planned flows covered (`reviews-handoff`, `bulk-retry`, `dataset-history` and `review-session` specs), plus the route-to-production flow; 36 spec files in `tests/browser` (focus across redraws added 2026-12-13), including answer sets, gate-routed labeling, CSV import, model pinning, calibration and cost thresholds, the multi-question Policy gate, dataset health and agreement, Compare's robustness checks, slice targets, Check on unseen rows, Check questions and Export code, and then Rules, Bulk picture rows, Bulk input checks and label repairs, the spend preview and Compare's cascade (2026-12-10) | 4 flows |
-| `AGENTS.md` | 524 lines | 240 lines (2026-12-13) | ≤250 lines, invariants intact |
+| Largest Workbench module | 2,855 lines | 1,110 lines (`workbench-review.js`, 2026-12-21) | ≤1,200 lines |
+| Browser-tested flows | 0 | 4 of 4 planned flows covered (`reviews-handoff`, `bulk-retry`, `dataset-history` and `review-session` specs), plus the route-to-production flow; 38 spec files in `tests/browser` (focus across redraws added 2026-12-13; every page, Workbench panel and main dialog checked at 390 px on 2026-12-21), including answer sets, gate-routed labeling, CSV import, model pinning, calibration and cost thresholds, the multi-question Policy gate, dataset health and agreement, Compare's robustness checks, slice targets, Check on unseen rows, Check questions and Export code, and then Rules, Bulk picture rows, Bulk input checks and label repairs, the spend preview and Compare's cascade (2026-12-10) | 4 flows |
+| `AGENTS.md` | 524 lines | 245 lines (2026-12-21) | ≤250 lines, invariants intact |
 | Improvement docs | 16 shards | 1 changelog | 1 changelog |
 | Newcomer path | Undefined | Reviews walkthrough and Basic view, verified by independent offline agents at desktop and narrow widths | One path, most testers finish it unaided |
 

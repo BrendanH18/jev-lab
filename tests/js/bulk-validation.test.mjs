@@ -6,7 +6,7 @@ test("Bulk Run reports a current Build duplicate-key error before requesting any
   const body = workbenchSource.match(/async function runBulk\(\) \{[\s\S]*?\n\}/)[0];
   const W = { bulk: { source: "current" } },
     messages = [];
-  const run = new Function("W", "questionEditorError", "toast", "$", "updateBulkRetry", body + "; return runBulk;")(
+  const run = new Function("W", "questionEditorError", "toast", "$", "updateBulkRetry", `${body}; return runBulk;`)(
     W,
     () => "Question id q is repeated",
     (message) => messages.push(message),
@@ -19,14 +19,14 @@ test("Bulk Run reports a current Build duplicate-key error before requesting any
 });
 
 const bulkRowHelpers = new Function(
-  ["rowsPayload", "rowLineFor", "rowsText", "countRows", "jsonMembers", "patchRowLabels", "rowsWithBulkLabels"]
+  `${["rowsPayload", "rowLineFor", "rowsText", "countRows", "jsonMembers", "patchRowLabels", "rowsWithBulkLabels"]
     .map((name) => workbenchSource.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0])
-    .join("\n") + "; return { rowsText, countRows, rowsPayload, rowsWithBulkLabels };",
+    .join("\n")}; return { rowsText, countRows, rowsPayload, rowsWithBulkLabels };`,
 )();
 
 test("a leading BOM keeps a pasted JSON array structured for counting and submission", () => {
   const rows = [{ text: "Refund", _expect: { urgent: false }, _test: true }, { text: "Ship\ufefftoday" }];
-  const pasted = "\ufeff " + JSON.stringify(rows);
+  const pasted = `\ufeff ${JSON.stringify(rows)}`;
   assert.equal(bulkRowHelpers.countRows(pasted), 2);
   assert.deepEqual(bulkRowHelpers.rowsPayload(pasted), rows);
 });

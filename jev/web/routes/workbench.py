@@ -69,6 +69,9 @@ def list_items(_app: App, _body: dict) -> dict:
 
 
 def save_item(_app: App, body: dict) -> dict:
+    for name in ("id", "name", "notes"):
+        if body.get(name) is not None and not isinstance(body[name], str):
+            raise BadRequest("%s must be a string" % name)
     item = wb.save_item(body, expected_revision=expected_revision(body))
     return {"item": dict(item, revision=wb.items_revision([item]))}
 
@@ -83,16 +86,21 @@ def delete_item(_app: App, body: dict) -> dict:
 
 
 def _selected_items(body: dict) -> list:
-    ids = body.get("ids")
+    ids, item = body.get("ids"), body.get("item")
+    # Only a missing or null item means saved tests: false, 0 or {} must not fall back to running all of them.
     if "expected_revisions" in body:
-        if body.get("item"):
+        if item is not None:
             raise BadRequest("Choose saved tests or an unsaved request.")
         return wb.load_selected_items(ids, body["expected_revisions"])
+    if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+        raise BadRequest("ids must be a list of saved test ids")
+    if item is not None and not isinstance(item, dict):
+        raise BadRequest("item must be an object")
     items = wb.list_items()
     if ids:
         items = [it for it in items if it["id"] in set(ids)]
-    if body.get("item"):  # run an unsaved item
-        items = [dict(body["item"], questions=wb.validate_questions(body["item"].get("questions")))]
+    if item is not None:  # run an unsaved item
+        items = [dict(item, questions=wb.validate_questions(item.get("questions")))]
     if not items:
         raise BadRequest("No saved tests yet. Save one from the Workbench first.")
     return items

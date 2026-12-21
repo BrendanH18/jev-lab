@@ -39,7 +39,9 @@ test("duplicate ids and option keys are rejected before serialization, including
   const rows = [choice("__proto__", ["__proto__", "constructor"])];
   const questions = toQuestions(rows);
   assert.equal(Object.hasOwn(questions, "__proto__"), true);
+  // biome-ignore lint/suspicious/noProto: reads the own key named __proto__ under test, not the accessor
   assert.deepEqual(Object.keys(questions.__proto__.criteria), ["__proto__", "constructor"]);
+  // biome-ignore lint/suspicious/noProto: reads the own key named __proto__ under test, not the accessor
   assert.equal(JSON.parse(JSON.stringify(questions)).__proto__.type, "choice");
 });
 
@@ -347,6 +349,6 @@ test("key scanning skips escaped quotes, slashes, punctuation and long string va
   const state = { 'quoted"key': ['\\"[{},:]', { nested: "!".repeat(100000) }], "comma,key": true };
   assert.deepEqual(parseUniqueJson(JSON.stringify(state)), state);
   const text = JSON.stringify({ a: "!".repeat(100000) });
-  assert.throws(() => parseUniqueJson(text.slice(0, -1) + ',"a":null}'), /repeats key/);
-  assert.throws(() => parseUniqueJson('"' + "!".repeat(100000)), SyntaxError);
+  assert.throws(() => parseUniqueJson(`${text.slice(0, -1)},"a":null}`), /repeats key/);
+  assert.throws(() => parseUniqueJson(`"${"!".repeat(100000)}`), SyntaxError);
 });

@@ -286,6 +286,8 @@ def _item(item: Any, number: int, questions: Dict[str, dict]) -> dict:
     row = item["row"]
     if workbench.LABEL_KEY in row:
         raise WorkbenchError("Item %d: the row cannot carry its own %s" % (number, workbench.LABEL_KEY))
+    if workbench.TEST_KEY in row:
+        raise WorkbenchError("Item %d is a held-out test row and cannot be added through Review" % number)
     raw = item.get("labels")
     if not isinstance(raw, dict):
         raise WorkbenchError("Item %d needs labels, keyed by question id" % number)

@@ -39,7 +39,7 @@ function harness(api, approve = true) {
     "render",
     "window",
     "preparedLabelsUnsaved",
-    source + "; return {state,prepareEdits,previewEdits,applyEdits,datasetEditsBody,datasetEditsUnsaved};",
+    `${source}; return {state,prepareEdits,previewEdits,applyEdits,datasetEditsBody,datasetEditsUnsaved};`,
   )(
     api,
     h,

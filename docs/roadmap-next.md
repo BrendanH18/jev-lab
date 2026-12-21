@@ -26,19 +26,20 @@ startup measurement, the four new browser specs, the guide's docs-label test and
 2026-12-10 for four more browser specs. The table was remeasured on 2026-12-12 at `82391d1`
 with the guideline and settlement revision checks and the reference-value audit in the working tree,
 again on 2026-12-13 after the `common.js` split, the stale-tab route tests and the guide trim, and the test
-counts on 2026-12-14 after the second bug sweep.
+counts on 2026-12-14 after the second bug sweep, and again on 2026-12-21 after the sweep that followed the redesign
+(#199).
 
 | Item | Value |
 | --- | --- |
-| Largest `static/js` module | 1,125 lines (`workbench-review.js`, 2026-12-20); limit 1,200 |
+| Largest `static/js` module | 1,110 lines (`workbench-review.js`, 2026-12-21); limit 1,200 |
 | `static/js` files / `workbench*.js` modules | 94 / 38 |
 | Workbench startup | Spec limit ≤24 files and ≤190,000 decoded bytes; measured 187,252 bytes in 24 files (2026-12-20) |
 | `AGENTS.md` | 240 lines; target ≤250 |
-| Browser specs | 36 spec files in `tests/browser` (2026-12-13) |
-| Node test files | 74 in `tests/js` (2026-12-14) |
-| `docs/workbench.md` | 1,519 lines (2,058 on 2026-12-04) |
-| Python test modules / `def test_` | 56 / 941 (2026-12-14) |
-| Python modules in `jev/` | 60 |
+| Browser specs | 38 spec files in `tests/browser`, 189 tests (2026-12-21) |
+| Node test files | 78 in `tests/js` (2026-12-21) |
+| `docs/workbench.md` | 1,539 lines (2,058 on 2026-12-04) |
+| Python test modules / `def test_` | 58 / 996 (2026-12-21) |
+| Python modules in `jev/` | 61, plus 13 in `jev/web/` (2026-12-21) |
 | Open issues and pull requests (`gh`) | none listed on 2026-12-14 |
 | Git tags | `v0.3.0` at `e04b26d` |
 
@@ -96,7 +97,7 @@ These need a live key, a decision or a person.
   undocumented and untested but not duplicates were kept for the walkthrough to judge, among them
   Build's shown-question and per-card copy tools, checkpoint Download, Go to and Bring back, the
   Tests pasted-ID and question inventory tools, example pins and the labeling draft download.
-- Keep `docs/workbench.md` (1,519 lines, down from 2,058) shrinking. `tests/js/docs-labels.test.mjs`
+- Keep `docs/workbench.md` (1,539 lines, down from 2,058) shrinking. `tests/js/docs-labels.test.mjs`
   fails when a bold UI label in the guide no longer exists in `static/`. Move each worked example into the tutorial only if
   a spec runs it.
 

@@ -49,8 +49,8 @@ class ConfigTests(unittest.TestCase):
             {"dept": {"cut": 0.2}},
         ]
         for field, values in (
-            ("cut", [True, None, "0.2", -0.1, 1.1, float("nan"), float("inf")]),
-            ("coverage", [True, None, "0.9", 0, 1, -0.1, 1.1, float("nan")]),
+            ("cut", [True, None, "0.2", -0.1, 1.1, float("nan"), float("inf"), 10**400]),
+            ("coverage", [True, None, "0.9", 0, 1, -0.1, 1.1, float("nan"), 10**400]),  # 10**400: too large for a float
         ):
             bad += [{"dept": dict({"cut": 0.2, "coverage": 0.9}, **{field: value})} for value in values]
         for spec in bad:

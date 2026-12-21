@@ -9,14 +9,14 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 from unittest.mock import patch
 
 from helpers import FakeClient, call, fake_answers, make_app
 from jev import checks, claims, envfile, find, images, shield, workbench
 from jev.approvals import ApprovalError
-from jev.client import JevClient, JevError
+from jev.client import JevClient, JevError, SpendGuard
 from jev.config import Settings
 from jev.play import Games
 from jev.scenarios import COMMANDS, INBOX
@@ -24,6 +24,7 @@ from jev.shield import ShieldError
 from jev.web.app import STATIC, App, BadRequest
 from jev.web.http import Handler, Server
 from jev.web.pages import CSP, PAGES, read_assets, render_page
+from jev.web.response import error_response
 from jev.web.routes import ROUTES
 
 SHIPPING_PICKS = {
@@ -1136,12 +1137,17 @@ class HttpTests(unittest.TestCase):
     def test_malformed_shield_weights_and_claims_policy_fail_before_model_calls(self):
         message = {"id": "a", "subject": "One", "body": "Hello"}
         client = FakeClient()
+        vendors = self.app.world.state["vendors"]
+        judged = fake_answers(shield.questions(vendors))
+        rescore = {"answers": judged, "fact": shield.facts(message, judged, vendors)}
+        self.assertIn("verdict", call(self.app, "/api/shield/rescore", rescore))
         shield_cases = (
             ({"weights": ["pressure"]}, "weights must be an object"),
             ({"weights": {"pressure": "high"}}, "weights.pressure must be a number"),
             ({"weights": {"pressure": True}}, "weights.pressure must be a number"),
             ({"policy": {"review_at": None}}, "policy.review_at must be a number"),
             ({"policy": {"quarantine_at": float("nan")}}, "policy.quarantine_at must be a number"),
+            ({"weights": {"pressure": 10**400}}, "weights.pressure must be a number"),  # too large for a float
         )
         claim = {"order": "A-1041", "image": {"sample": "torn-bag"}, "note": "The bag arrived torn"}
         answers = fake_answers(claims.questions(with_box=False))
@@ -1156,6 +1162,11 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual((status, json.loads(response)["error"]), (400, error))
                 batch = call(self.app, "/api/shield/batch", dict(settings, messages=[message]))
                 self.assertEqual(batch["results"], [{"id": "a", "error": error, "status": 400}])
+                # Rescoring makes no call, but took any numbers: 10**400 was a 500 and NaN gave a NaN risk.
+                status, _, response = self.request(
+                    "POST", "/api/shield/rescore", json.dumps(dict(settings, **rescore)), self.post_headers()
+                )
+                self.assertEqual((status, json.loads(response)["error"]), (400, error))
         for policy in (["damage_yes"], "strict"):
             with self.subTest(policy=policy):
                 for path, body in (("/api/claims/check", claim), ("/api/claims/decide", decided)):
@@ -1163,6 +1174,161 @@ class HttpTests(unittest.TestCase):
                         "POST", path, json.dumps(dict(body, policy=policy)), self.post_headers()
                     )
                     self.assertEqual((status, json.loads(response)["error"]), (400, "policy must be an object"))
+        self.assertEqual(client.calls, [])
+
+    def test_rescoring_answers_with_numbers_too_large_for_a_float_is_a_bad_request(self):
+        # Rescoring reads answers the page kept from an earlier call. A JSON integer too large for a float in one was a
+        # 500.
+        vendors = self.app.world.state["vendors"]
+        message = {"subject": "One", "body": "Hello", "from_email": "a@harbor.example"}
+        judged = fake_answers(shield.questions(vendors))
+        fact = shield.facts(message, judged, vendors)
+        claim_answers = fake_answers(claims.questions(with_box=False))
+        facts = claims.order_facts(self.app.world, "A-1041")
+        huge = 10**400
+        pressure = dict(judged, pressure=dict(judged["pressure"], score=huge))
+        sure = {qid: dict(answer, confidence=huge) for qid, answer in claim_answers.items()}
+        for path, body in (
+            ("/api/shield/rescore", {"answers": pressure, "fact": fact}),
+            ("/api/shield/rescore", {"answers": judged, "fact": dict(fact, claimed_identity_prob=huge)}),
+            ("/api/claims/decide", {"answers": sure, "facts": facts}),
+        ):
+            with self.subTest(path=path):
+                status, _, response = self.request("POST", path, json.dumps(body), self.post_headers())
+                self.assertIn(status, (200, 400), response)
+
+    def test_claims_policy_numbers_too_large_for_a_float_use_the_default(self):
+        # As in Counter and Reviews, a value that is no usable number keeps the default. It used to be a 500, after the
+        # paid call for a check.
+        claim = {"order": "A-1041", "image": {"sample": "torn-bag"}, "note": "The bag arrived torn"}
+        answers = fake_answers(claims.questions(with_box=False))
+        decided = {"answers": answers, "facts": claims.order_facts(self.app.world, "A-1041")}
+        policy = {"auto_limit_usd": 10**400}
+        self.use(FakeClient())
+        for path, body in (("/api/claims/check", claim), ("/api/claims/decide", decided)):
+            with self.subTest(path=path):
+                body = json.dumps(dict(body, policy=policy))
+                status, _, response = self.request("POST", path, body, self.post_headers())
+                self.assertEqual(status, 200, response)
+                limit = json.loads(response)["policy"]["auto_limit_usd"]
+                self.assertEqual(limit, claims.DEFAULT_POLICY["auto_limit_usd"])
+
+    def test_malformed_messages_fail_before_model_calls(self):
+        client = FakeClient()
+        self.use(client)
+        good = {"id": "a", "from_name": "A", "from_email": "a@example.com", "subject": "One", "body": "Hello"}
+        cases = (
+            ("Hello", None, "message must be an object"),
+            (dict(good, id="b", from_email=5), "b", "message.from_email must be text"),
+            (dict(good, id="b", from_email=None), "b", "message.from_email must be text"),
+            (dict(good, id="b", subject=["One"]), "b", "message.subject must be text"),
+        )
+        for message, message_id, error in cases:
+            with self.subTest(message=message):
+                # A 400 before the call, where the paid call used to end in a 500.
+                for path in ("/api/shield", "/api/autopilot/process"):
+                    body = json.dumps({"message": message})
+                    status, _, response = self.request("POST", path, body, self.post_headers())
+                    self.assertEqual((status, json.loads(response)["error"]), (400, error))
+                self.assertEqual(client.calls, [])
+                # One such message in a batch used to lose every result after all the calls were paid for.
+                batch = call(self.app, "/api/shield/batch", {"messages": [good, message]})
+                self.assertEqual(batch["results"][1], {"id": message_id, "error": error, "status": 400})
+                self.assertEqual((batch["completed"], len(client.calls)), (1, 1))
+                client.calls.clear()
+        for attachments, error in (
+            ("torn-bag", "message.attachments must be a list of objects."),
+            (["torn-bag"], "message.attachments must be a list of objects."),
+            ([{"sample": ["torn-bag"]}], "message.attachments[0].sample must be text."),
+        ):
+            with self.subTest(attachments=attachments):
+                message = dict(good, id="c", attachments=attachments)
+                status, response = self.autopilot_request("process", {"message": message})
+                self.assertEqual((status, response["error"]), (400, error))
+        self.assertEqual(client.calls, [])
+
+    def test_non_text_commands_are_rejected_without_model_calls(self):
+        client = FakeClient()
+        self.use(client)
+        for path in ("/api/hello", "/api/dispatch"):
+            for text in (True, 5, ["Refund A-1041"], {"text": "Refund A-1041"}):
+                with self.subTest(path=path, text=text):
+                    status, _, response = self.request("POST", path, json.dumps({"text": text}), self.post_headers())
+                    self.assertEqual((status, json.loads(response)["error"]), (400, "text must be a string"))
+        self.assertEqual(client.calls, [])
+
+    def test_wrong_typed_fields_get_an_answer_and_an_error_spends_nothing(self):
+        """Each field a POST route reads, alone and of the wrong type: never a 500, and never a 400 after a call."""
+        sent = []
+
+        def post(_client, payload):
+            sent.append(payload)
+            answers = fake_answers(payload["questions"])
+            return {"model": "jev-1.14.0", "answers": answers, "usage": {"input_tokens": 1}}
+
+        class Reads(dict):
+            """An empty body that records the fields a route asks it for."""
+
+            names: list = []
+
+            def get(self, name, default=None):
+                self.names.append(name)
+                return super().get(name, default)
+
+            def __getitem__(self, name):
+                self.names.append(name)
+                return super().__getitem__(name)
+
+            def __contains__(self, name):
+                self.names.append(name)
+                return super().__contains__(name)
+
+        models = {"models": [{"name": "jev-latest"}]}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with (
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder.name)),
+            patch.object(JevClient, "_post_system_one", post),
+            patch.object(JevClient, "models", lambda _client: models),
+            patch("traceback.print_exception"),
+        ):
+            # One saved test, so that a selection of saved tests is read.
+            questions = {"q": {"type": "noul", "instructions": "Is it?"}}
+            workbench.save_item({"name": "one", "state": "one", "questions": questions})
+            for (method, path), route in ROUTES.items():
+                if method != "POST":
+                    continue
+                app = self.use(environ={"TYPESAFE_API_KEY": "sk-test"})
+                app.client.guard = SpendGuard(budget_usd=100, rpm=0)
+                Reads.names = []
+                with suppress(Exception):
+                    route(app, Reads())
+                for name in dict.fromkeys(Reads.names):
+                    for value in (None, True, False, 0, 5, "", "x", [], [1], {}, {"a": 1}):
+                        sent.clear()
+                        try:
+                            route(app, {name: value})
+                        except Exception as err:  # noqa: BLE001
+                            with self.subTest(path=path, name=name, value=value):
+                                self.assertNotEqual(error_response(err).status, 500, repr(err))
+                                self.assertEqual(len(sent), 0, "a call before %r" % err)
+
+    def test_a_falsy_unsaved_item_is_refused_instead_of_running_every_saved_test(self):
+        client = FakeClient()
+        self.use(client)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with patch.object(workbench, "WORKBENCH_DIR", Path(folder.name)):
+            questions = {"q": {"type": "noul", "instructions": "Is it?"}}
+            workbench.save_item({"name": "one", "state": "one", "questions": questions})
+            for item in (False, 0, "", [], {}):
+                with self.subTest(item=item):
+                    status, _, response = self.request(
+                        "POST", "/api/workbench/items/run", json.dumps({"item": item}), self.post_headers()
+                    )
+                    self.assertEqual(status, 400, response)
+            with self.assertRaisesRegex(BadRequest, "saved tests or an unsaved request"):
+                call(self.app, "/api/workbench/items/run", {"item": False, "expected_revisions": {}})
         self.assertEqual(client.calls, [])
 
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
@@ -1273,6 +1439,31 @@ class HttpTests(unittest.TestCase):
                 meeting = fresh["world"]["meetings"]["team_sync"]
                 self.assertEqual((meeting["day"], meeting["time"]), ("friday", "15:00"))
                 self.assertEqual(len(fresh["world"]["activity"]), 2)
+
+    def test_dispatch_refuses_a_malformed_override_without_changing_the_world(self):
+        self.use(FakeClient(lambda _state, _questions: {"tool": "reschedule_meeting"}))
+        world = call(self.app, "/api/dispatch/world")
+        move = {"tool": "reschedule_meeting", "args": {"meeting": "team_sync", "time": "afternoon"}}
+        for override, error in (
+            ("reschedule", "override must be"),
+            ([move], "override must be"),
+            ({"tool": 5}, "override must be"),
+            ({"tool": "refund_order", "args": ["order"]}, "override must be"),
+            # A day that is not text used to reach the world, then fail every later command that lists the meetings.
+            ({"tool": "reschedule_meeting", "args": dict(move["args"], day=5)}, "override must be"),
+            ({"tool": "refund_order", "args": {"order": "A-0000", "reason": "damaged"}}, "A-0000"),
+        ):
+            with self.subTest(override=override):
+                shown = call(self.app, "/api/dispatch", {"text": "Move the team sync.", "editor": "tab"})
+                replan = {"editor": "tab", "generation": shown["generation"], "preview": shown["preview"]}
+                status, _, response = self.request(
+                    "POST", "/api/dispatch/replan", json.dumps(dict(replan, override=override)), self.post_headers()
+                )
+                self.assertEqual(status, 400, response)
+                self.assertIn(error, json.loads(response)["error"])
+        self.assertEqual(call(self.app, "/api/dispatch/world"), world)
+        later = call(self.app, "/api/dispatch", {"text": "Move the team sync."})
+        self.assertEqual(later["plan"]["tool"], "reschedule_meeting")
 
     def test_dispatch_rechecks_a_meeting_slot_inside_world_execution(self):
         answers = {

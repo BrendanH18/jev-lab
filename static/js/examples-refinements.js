@@ -15,7 +15,7 @@ export function exampleCounts(example) {
   };
 }
 
-export function exampleSearchText(example, scope = "all") {
+function exampleSearchText(example, scope = "all") {
   const questions = example.questions || {};
   const authored = (value) => (typeof value === "string" ? value : value == null ? "" : JSON.stringify(value));
   const fields = {
@@ -108,7 +108,7 @@ export function exampleMetadataCsv(metadata) {
   const fields = ["id", "title", "question_count", "types", "image_count", "expectation_count", "state_type"];
   const cell = (value) => {
     const text = Array.isArray(value) ? value.join("; ") : String(value ?? "");
-    return `"${(/^[\s]*[=+\-@\t\r\n]/.test(text) ? "'" + text : text).replaceAll('"', '""')}"`;
+    return `"${(/^[\s]*[=+\-@\t\r\n]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
   };
   return [fields.join(","), ...metadata.map((row) => fields.map((key) => cell(row[key])).join(","))].join("\r\n");
 }

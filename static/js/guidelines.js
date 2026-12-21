@@ -5,11 +5,11 @@
 // DOM. createGuidelines() wires them to the API for the Workbench: hint() beside a label control, toggle() and
 // panel() for the editor under a saved dataset.
 
-export const LABEL_TYPES = ["choice", "noul", "score"];
-export const MAX_NOTE_CHARS = 2000;
-export const MAX_EXAMPLES = 10;
-export const MAX_INPUT_CHARS = 500;
-export const MAX_WHY_CHARS = 500;
+const LABEL_TYPES = ["choice", "noul", "score"];
+const MAX_NOTE_CHARS = 2000;
+const MAX_EXAMPLES = 10;
+const MAX_INPUT_CHARS = 500;
+const MAX_WHY_CHARS = 500;
 
 const has = (v) => v !== null && v !== undefined && v !== "";
 const own = (obj, key) => !!obj && Object.hasOwn(obj, key); // a question id may be __proto__
@@ -30,7 +30,7 @@ export function exampleLabelText(label, question) {
   return String(label);
 }
 
-export function exampleLabelValue(value, question) {
+function exampleLabelValue(value, question) {
   if (!has(value)) return null;
   if (question?.type === "noul") return value === "yes" ? true : value === "no" ? false : value;
   if (question?.type === "score" && /^\d+$/.test(value)) return Number(value);

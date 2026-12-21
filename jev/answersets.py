@@ -23,7 +23,7 @@ Choice, Noul (as yes and no), and Score answers have sets; Box answers have no o
 
 from __future__ import annotations
 
-from math import ceil, isfinite
+from math import ceil
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import calibrate, holdout, slices
@@ -56,10 +56,10 @@ def validate_config(spec: Any, questions: Any) -> dict:
         values = {}
         for field in ("cut", "coverage"):
             value = fitted.get(field)
+            # The bounds alone reject NaN and infinities, and a JSON integer too large for a float cannot overflow them.
             if (
                 isinstance(value, bool)
                 or not isinstance(value, (int, float))
-                or not isfinite(value)
                 or not 0 <= value <= 1
                 or (field == "coverage" and value in (0, 1))
             ):

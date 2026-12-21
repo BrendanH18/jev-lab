@@ -26,7 +26,7 @@ function sliceRows(kind) {
   if (!rep?.labeled) return null;
   return rep.rows.map((r) => ({ row: rowsBy.get(r.index), correct: r.correct, automated: r.automated }));
 }
-export async function reslice(kind) {
+async function reslice(kind) {
   const b = W.bulk;
   const seq = ++sliceSeq[kind];
   const rows = sliceRows(kind);

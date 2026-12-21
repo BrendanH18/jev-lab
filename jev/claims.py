@@ -146,7 +146,7 @@ def _num(policy: Optional[dict], key: str) -> float:
     value = (policy or {}).get(key, DEFAULT_POLICY[key])
     try:
         value = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         value = DEFAULT_POLICY[key]
     if key == "damage_no":  # never above damage_yes, so an approved photo is never also one that shows no damage
         value = min(value, _num(policy, "damage_yes"))

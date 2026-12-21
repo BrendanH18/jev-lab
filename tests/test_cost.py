@@ -4,6 +4,7 @@ import itertools
 import random
 import sys
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -77,6 +78,17 @@ class ParseTests(unittest.TestCase):
             with self.assertRaises(CalibrationError, msg=repr(bad)):
                 cost.parse(bad)
         self.assertEqual(cost.parse({"review": 0, "error": 3})["review"], 0.0)
+
+    def test_a_price_too_large_for_a_float_is_refused_by_name(self):
+        # JSON allows an integer of any length, and 10**400 overflows a float.
+        mistake = {"question": "q", "label": "a", "answer": "b", "cost": 10**400}
+        for costs, name in (
+            ({"review": 10**400, "error": 2}, "The review cost"),
+            ({"review": 1, "error": -(10**400)}, "The cost of a wrong automated answer"),
+            ({"review": 1, "error": 2, "mistakes": [mistake]}, "A mistake's cost"),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(CalibrationError, "^%s must be a number" % name):
+                cost.parse(costs)
 
     def test_mistakes_are_validated(self):
         ok = {"question": "q", "label": "a", "answer": "b", "cost": 5}
@@ -216,6 +228,26 @@ class SearchTests(unittest.TestCase):
             review = rng.choice([0.1, 0.35, 1 / 3])
             value = [review - rng.choice([0, 0, 0.3, 0.7, 1 / 3]) for _ in levels]
             self.assertEqual(cost.search(levels, value), brute(levels, value), seed)
+
+    def test_three_questions_no_change_of_one_or_two_thresholds_does_better(self):
+        # With three questions the search is local. Scored here row by row in exact arithmetic, with the same tie
+        # rule, changing any one or two of its thresholds never saves more, or as much with more rows or lower ones.
+        for seed in range(8):
+            rng = random.Random(seed)
+            levels = [[rng.choice((0, 40, 70, 90, 97, 100)) for _ in range(3)] for _ in range(14)]
+            value = [rng.choice((0.1, 0.2, 1 / 3, 0.7, -0.3, -2 / 3)) for _ in levels]
+            steps = [sorted({0} | {lv[q] + 1 for lv in levels if lv[q] < 100}) for q in range(3)]
+
+            def key(tried):
+                auto = [i for i, lv in enumerate(levels) if all(v >= s for v, s in zip(lv, tried))]
+                return (round(float(sum(Fraction(value[i]) for i in auto)), 9), len(auto), -sum(tried))
+
+            found = cost.search(levels, value)
+            with self.subTest(seed=seed):
+                self.assertIsNotNone(found)
+                for held in range(3):
+                    tries = [steps[q] if q != held else [found[q]] for q in range(3)]
+                    self.assertLessEqual(max(map(key, itertools.product(*tries))), key(found))
 
     def test_never_worse_than_review_or_automate_all(self):
         for seed in range(6):

@@ -33,6 +33,25 @@ test("the Demos menu opens by keyboard, names the current page and returns focus
   await expect(page.getByRole("button", { name: "Demos / Find" })).toBeVisible();
 });
 
+for (const [name, keys] of [
+  ["Command palette", "Control+k"],
+  ["Keyboard shortcuts", "?"],
+]) {
+  test(`${name}, opened from inside the Demos menu, gives focus back to the Demos button`, async ({ page }) => {
+    await page.goto(`${app.base}/find`);
+    const button = page.getByRole("button", { name: "Demos / Find" });
+    await button.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#demos-menu").getByRole("link", { name: /^Shield/ })).toBeFocused();
+    await page.keyboard.press(keys);
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await expect(page.locator("#demos-menu")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
+}
+
 for (const width of [360, 720, 1280]) {
   test(`the top bar stays on one line and fits at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });

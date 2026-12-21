@@ -510,6 +510,16 @@ class AppendTests(Temp):
             decisions.append("tickets", [item])
         self.assertEqual(workbench.load_dataset("tickets"), before)
 
+    def test_append_refuses_a_held_out_test_row(self):
+        # A row logged with its test marker would join the held-out rows with no split history behind it.
+        item = self.queued()["items"][0]
+        item["row"] = dict(item["row"], text="A ticket logged with its test marker", **{workbench.TEST_KEY: True})
+        item["labels"] = {"department": "billing", "is_urgent": True}
+        before = workbench.load_dataset("tickets")
+        with self.assertRaisesRegex(workbench.WorkbenchError, "held-out test row"):
+            decisions.append("tickets", [item])
+        self.assertEqual(workbench.load_dataset("tickets"), before)
+
     def test_legacy_append_cannot_claim_an_audit_score(self):
         self.save()
         item = {

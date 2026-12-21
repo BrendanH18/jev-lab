@@ -35,8 +35,15 @@ def scenarios(_app: App, _body: dict) -> dict:
     }
 
 
+def _text(body: dict) -> str:
+    text = body.get("text") or ""
+    if not isinstance(text, str):
+        raise BadRequest("text must be a string")
+    return text.strip()
+
+
 def ask_hello(app: App, body: dict) -> dict:
-    text = (body.get("text") or "").strip()
+    text = _text(body)
     if not text:
         raise BadRequest("text is required")
     return hello.ask(app.client, text[:4000])
@@ -55,8 +62,10 @@ def shield_rescore(_app: App, body: dict) -> dict:
     answers, fact = body.get("answers"), body.get("fact")
     if not isinstance(answers, dict) or not isinstance(fact, dict):
         raise BadRequest("answers and fact must be objects")
-    with bad_request(KeyError, TypeError, ValueError, prefix="Invalid Shield answers: "):
-        return timed(lambda: {"verdict": shield.verdict(answers, fact, body.get("weights"), body.get("policy"))})
+    weights = shield.check_numbers("weights", body.get("weights"))
+    policy = shield.check_numbers("policy", body.get("policy"))
+    with bad_request(KeyError, TypeError, ValueError, OverflowError, prefix="Invalid Shield answers: "):
+        return timed(lambda: {"verdict": shield.verdict(answers, fact, weights, policy)})
 
 
 def shield_batch(app: App, body: dict) -> dict:
@@ -73,7 +82,7 @@ def shield_batch(app: App, body: dict) -> dict:
 
 
 def dispatch_command(app: App, body: dict) -> dict:
-    text = (body.get("text") or "").strip()[:1000]
+    text = _text(body)[:1000]
     if not text:
         raise BadRequest("text is required")
     return app.approvals.command(
@@ -160,7 +169,7 @@ def claims_decide(_app: App, body: dict) -> dict:
     if not isinstance(answers, dict) or not isinstance(facts, dict):
         raise BadRequest("answers and facts must be objects")
     policy = optional_object(body, "policy")
-    with bad_request(KeyError, TypeError, ValueError, prefix="Invalid claim answers: "):
+    with bad_request(KeyError, TypeError, ValueError, OverflowError, prefix="Invalid claim answers: "):
         return timed(lambda: claims.redecide(answers, facts, policy))
 
 

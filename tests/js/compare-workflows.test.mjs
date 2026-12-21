@@ -468,7 +468,7 @@ function handoffHarness(api, confirm = () => true) {
     "navigateGuideStep",
     "syncAttachedSets",
     "applyBuildQuestions",
-    body("handoffCompareDisagreements") + "; return handoffCompareDisagreements;",
+    `${body("handoffCompareDisagreements")}; return handoffCompareDisagreements;`,
   )(
     W,
     (path, data) => api(path, data, prepared),
@@ -607,7 +607,7 @@ test("Compare slice controls retain full value identity behind display truncatio
     "render",
     "pct",
     "withCI",
-    body("compareSlices") + "; return compareSlices;",
+    `${body("compareSlices")}; return compareSlices;`,
   )(
     { compare: { slices: report } },
     h,

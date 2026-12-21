@@ -151,6 +151,7 @@ test("Page tools refresh on reopen and copy the displayed metrics", async ({ pag
     .getByRole("row", { name: /Areas with unsaved work/ })
     .getByRole("cell")
     .nth(1)
+    // biome-ignore lint/performance/useDomNodeTextContent: Playwright's locator.innerText(), the text as shown
     .innerText();
   await copy.click();
   await expect.poll(clipboard).toContain(`Areas with unsaved work\t${displayed}\n`);

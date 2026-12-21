@@ -266,7 +266,12 @@ function updateBulkRetry() {
   const active = document.activeElement;
   const focusedId = active !== host && host.contains(active) ? active.id : null;
   const scrollTop = $("#bulk-retry-list")?.scrollTop || 0;
+  // The new spend line is blank until its preview arrives. It keeps the old line's space meanwhile (workbench.css),
+  // so the rows below it hold still. With nothing selected there is no preview to wait for, and no space to keep.
+  const spend = $("#bulk-retry-spend");
+  const held = spend?.textContent || spend?.dataset.held;
   mount(host, ...bulkRetryControls());
+  if (held && currentBulkRetryPlan().body) $("#bulk-retry-spend")?.setAttribute("data-held", held);
   const list = $("#bulk-retry-list");
   if (list) list.scrollTop = scrollTop;
   if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
@@ -385,24 +390,28 @@ function bulkRetryControls() {
       )
     : null;
   if (selection) selection.details = chooser;
+  // The chooser comes first, so lines that change length as rows are ticked never move the rows being ticked.
   return [
+    chooser,
     h(
       "button",
       { class: "btn sm", id: "bulk-retry-run", disabled: W.bulk.running || !plan.body, onclick: retryBulk },
       W.bulk.running ? "Running…" : `Retry ${plan.indices.length} selected row${plan.indices.length === 1 ? "" : "s"}`,
     ),
-    estimateLine(h, api, "bulk", () => currentBulkRetryPlan().body),
+    Object.assign(
+      estimateLine(h, api, "bulk", () => currentBulkRetryPlan().body),
+      { id: "bulk-retry-spend" },
+    ),
     h(
       "span",
       { class: "faint text-xs" },
       plan.reason ||
         "Only selected unanswered rows make new calls. Successful answers and your labels stay in this page; totals include every attempt.",
     ),
-    chooser,
   ];
 }
 
-export function renderBulk() {
+function renderBulk() {
   if (!bulkRetryListening) {
     bulkRetryModel = currentStatus()?.model;
     window.addEventListener("jev:status", onBulkRetryStatus);
@@ -534,12 +543,15 @@ export function renderBulk() {
           b.dataset.questions
             ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
             : null,
-          h(
-            "div",
-            { class: "cluster" },
-            runBtn,
-            estimateLine(h, api, "bulk", () =>
-              Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
+          // Run and its spend preview become a bar at the foot of a narrow window, as Build's Run does.
+          sizeRunBar(
+            h(
+              "div",
+              { class: "cluster bulk-run" },
+              runBtn,
+              estimateLine(h, api, "bulk", () =>
+                Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
+              ),
             ),
           ),
           h(
@@ -742,6 +754,19 @@ function labelCell(r, qid) {
 
 // A test row's answers stay hidden, even from sorting and the CSV.
 const bulkVisibleAnswers = (r) => (isTest(r) ? null : r.answers);
+
+// On a phone the Run bar grows with its spend preview, up to several lines on a narrow screen. workbench.css keeps
+// the end of the page, a focused control and toasts clear of its measured height. A hidden bar keeps the last one.
+let runBarSize = null;
+function sizeRunBar(bar) {
+  runBarSize ||= new ResizeObserver(([entry]) => {
+    const height = Math.ceil(entry.target.getBoundingClientRect().height);
+    if (height) document.documentElement.style.setProperty("--bulk-run-bar", `${height}px`);
+  });
+  runBarSize.disconnect();
+  runBarSize.observe(bar);
+  return bar;
+}
 
 // The run's rows in the table's own order: its column sort when one is set, else row order.
 function bulkTableOrder() {

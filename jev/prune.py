@@ -27,7 +27,8 @@ from .calibrate import STEPS, TARGETS, CalibrationError
 
 
 def _target(target: Any) -> float:
-    if isinstance(target, bool) or not isinstance(target, (int, float)):
+    # The bounds also keep float() below from overflowing on a JSON integer too large for a float.
+    if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 <= target <= 1:
         raise CalibrationError("target must be one of %s" % ", ".join("%g" % t for t in TARGETS))
     for t in TARGETS:
         if abs(float(target) - t) < 1e-9:

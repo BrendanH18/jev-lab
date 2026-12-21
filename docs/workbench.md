@@ -243,7 +243,7 @@ name (default `text`); a JSON object line, and every object or array in a JSON a
 own state. Every row gets the same question set in its own call, eight at a time. Empty rows are
 removed and only the first 200 are processed. A missing-key or budget error stops new work where
 possible, though admitted calls may complete. Per-row errors stay in the results, which you can sort
-and export as CSV.
+and export as CSV. On a narrow screen **Run** and its spend preview stay at the foot of the window.
 
 #### Retry a partial run
 
@@ -1291,7 +1291,9 @@ right, which nothing else in the Workbench can tell you about your own traffic.
    `python gate.py < rows.jsonl > decisions.jsonl`. Each line is a decision with its `row`.
 2. Paste the lines, or choose the file, and pick how many automated rows to audit. **Read decisions**.
 3. Label the rows in the queue. A row is ready once every gated question has a label.
-4. **Add N labeled rows** appends the ready rows, with their labels, to the dataset.
+4. **Add N labeled rows** appends the ready rows, with their labels, to the dataset. A row that still
+   carries `"_test": true` stays in the queue, marked held out: only **Hold out test rows…** picks
+   [test rows](#hold-out-test-rows).
 
 The queue lists every row the gate sent to review, in file order, then the audit sample. Rows already
 in the dataset are left out, a repeated row is listed once, and lines that are not a decision of this
@@ -1463,7 +1465,8 @@ The code reads `TYPESAFE_API_KEY` in its own environment and never contains your
 calls the provider directly, without Jev Lab's spending guards or business policies, so review it
 before running it. Pictures load from files named in the snippet (a sample such as `torn-bag.png` from
 `static/img/samples/`, or the picture's reference), so save them beside it first; the SDK snippets pass
-them as `assets`, and curl sends one multipart file part per picture.
+them as `assets`, and curl sends one multipart file part per picture. On a phone, long lines wrap on
+screen; **Copy** still copies the code exactly as written.
 
 ### Keep requests and inputs safe while iterating
 

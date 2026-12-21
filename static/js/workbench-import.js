@@ -321,7 +321,7 @@ function renderImportResult() {
 }
 
 // The "Check dataset health" button.
-export async function checkHealth() {
+async function checkHealth() {
   if (W.bulk.health.busy) return;
   if (!settleLabels("Check the rows box")) return;
   const state = W.bulk.health;
