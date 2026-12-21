@@ -10,11 +10,13 @@
   dialog. Before, focus went to the top of the page.
 - Find draws the document line its top result points at in normal text. It was grey, like a secondary line.
 - On phones, Bulk keeps **Run** and its spend preview at the foot of the window, as Build does, so Run is in reach
-  without scrolling past the rows. Generated code wraps below 720 px instead of scrolling sideways, and Copy and
-  Download still give it exactly. Dispatch's function call wraps between arguments. A button that quotes a long dataset
+  without scrolling past the rows. Generated code wraps below 720 px instead of scrolling sideways, with **Copy** above
+  it rather than over its first line, and Copy and Download still give it exactly. Dispatch's function call wraps between arguments. A button that quotes a long dataset
   name, such as **Add N labeled rows**, stays inside its panel.
-- Bulk's **Choose retry rows** holds still while its spend line refreshes. It jumped by up to 44 px for a moment after
-  each row was unticked.
+- Bulk's **Choose retry rows** comes before the retry button, so its rows hold still as you tick them. The spend
+  preview and note above it change length with the selection and moved the rows by up to 44 px, sometimes under the
+  pointer.
+- Review's queue shows a Box answer from your gate as JSON. It read `[object Object]`.
 - In Build, a Score level's **Duplicate** copies the level as typed. It copied the text from before your typing. A
   question's or option's **More** no longer closes by itself when the page redraws right after you open it.
 - Review's **Add N labeled rows** refuses a decision whose row is still marked as a held-out test row, as drift labeling
