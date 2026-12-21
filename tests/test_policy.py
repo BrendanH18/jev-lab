@@ -134,7 +134,7 @@ class TuneTests(unittest.TestCase):
                 self.assertEqual((check["automated"], check["accuracy"]), (3, 1.0))
 
     def test_lowers_a_threshold_that_another_gate_made_unnecessary(self):
-        # The search first drops row 0 with q1, then drops row 1 with q2, which also drops row 0. q1 then returns to 0.
+        # The search's first move raises q2 to 0.31, which drops both wrong rows (q2 at 0.1 and 0.3), so q1 stays at 0.
         right = [row(i, {"q1": noul(0.97), "q2": noul(0.97)}, {"q1": True, "q2": True}) for i in range(2, 8)]
         rows = [
             row(0, {"q1": noul(0.55), "q2": noul(0.55)}, {"q1": False, "q2": True}),
