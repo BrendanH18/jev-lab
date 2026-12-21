@@ -32,7 +32,8 @@ export async function api(path, body) {
     err.data = data;
     // `shown` tells handleError() that the user has already been told.
     if (res.status === 401 && data.jev_status === 401 && !status.configured) {
-      openSettings("Connect a key to make live calls.");
+      // Later, once the page has enabled the button that made the call again, so closing the dialog focuses it.
+      setTimeout(() => openSettings("Connect a key to make live calls."));
       err.shown = true;
     } else if (res.status === 403 && data.reason === "token") {
       toast("Session changed. Reload the page.", "error");

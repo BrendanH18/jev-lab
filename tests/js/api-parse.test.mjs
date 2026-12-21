@@ -84,6 +84,7 @@ test("a missing key opens the settings instead of a toast", async () => {
   console.error = () => {};
   setStatus({ ...b.status, configured: false });
   await failWith(401, { error: "No TypeSafe API key yet.", jev_status: 401 });
+  b.runTimers();
   const error = await b.until(() => b.find(".form-error"));
   assert.equal(error.textContent, "Connect a key to make live calls.");
   assert.deepEqual(shownErrors(), []);

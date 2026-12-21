@@ -251,3 +251,30 @@ test("the answers a person opened stay open when the policy decides again", asyn
     await app.close();
   }
 });
+
+test("a check without a key gives focus back to Check claim when the key dialog closes", async ({ page }) => {
+  const app = await startBrowserApp(() => [500, {}]);
+  try {
+    await page.route(`${app.base}/claims`, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('"configured": true', '"configured": false');
+      await route.fulfill({ response, body });
+    });
+    await page.route("**/api/claims/check", (route) =>
+      route.fulfill({ status: 401, json: { error: "No TypeSafe API key yet.", jev_status: 401 } }),
+    );
+    await page.goto(`${app.base}/claims`);
+    const check = page.getByRole("button", { name: "Check claim" });
+    // The first time loads the dialog's code, the second finds it loaded.
+    for (let time = 0; time < 2; time++) {
+      await check.focus();
+      await check.press("Enter");
+      await expect(page.getByRole("alert")).toHaveText("Connect a key to make live calls.");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(check).toBeFocused();
+    }
+  } finally {
+    await app.close();
+  }
+});
