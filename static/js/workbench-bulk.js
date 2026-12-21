@@ -544,12 +544,14 @@ function renderBulk() {
             ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
             : null,
           // Run and its spend preview become a bar at the foot of a narrow window, as Build's Run does.
-          h(
-            "div",
-            { class: "cluster bulk-run" },
-            runBtn,
-            estimateLine(h, api, "bulk", () =>
-              Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
+          sizeRunBar(
+            h(
+              "div",
+              { class: "cluster bulk-run" },
+              runBtn,
+              estimateLine(h, api, "bulk", () =>
+                Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
+              ),
             ),
           ),
           h(
@@ -752,6 +754,19 @@ function labelCell(r, qid) {
 
 // A test row's answers stay hidden, even from sorting and the CSV.
 const bulkVisibleAnswers = (r) => (isTest(r) ? null : r.answers);
+
+// On a phone the Run bar grows with its spend preview, up to several lines on a narrow screen. workbench.css keeps
+// the end of the page, a focused control and toasts clear of its measured height. A hidden bar keeps the last one.
+let runBarSize = null;
+function sizeRunBar(bar) {
+  runBarSize ||= new ResizeObserver(([entry]) => {
+    const height = Math.ceil(entry.target.getBoundingClientRect().height);
+    if (height) document.documentElement.style.setProperty("--bulk-run-bar", `${height}px`);
+  });
+  runBarSize.disconnect();
+  runBarSize.observe(bar);
+  return bar;
+}
 
 // The run's rows in the table's own order: its column sort when one is set, else row order.
 function bulkTableOrder() {

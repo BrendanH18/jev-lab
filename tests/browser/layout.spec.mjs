@@ -10,20 +10,22 @@ const WIDTHS = [390, 820, 1440];
 const PHONE = { width: 390, height: 844 };
 const THEMES = ["light", "dark"];
 
+function respond({ questions, state }) {
+  // Bulk rows that fail, for the retry chooser.
+  if (String(state?.text).startsWith("fail")) return [422, { detail: { message: "Stub row failure" } }];
+  const answers = fakeAnswers(questions, { picks: { tool: "create_task", intent: "order_status" }, score: 1 });
+  for (const [id, answer] of Object.entries(answers)) {
+    // Counter asks for a probability per option.
+    if (answer.type === "choice")
+      for (const option of Object.keys(questions[id].criteria)) answer.probabilities[option] ??= 0;
+    if (id.endsWith(".where")) Object.assign(answer, { choice: "L003", probabilities: { L003: 1 } });
+  }
+  return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 90, output_tokens: 14 } }];
+}
+
 let app;
 test.beforeAll(async () => {
-  app = await startBrowserApp(({ questions, state }) => {
-    // Bulk rows that fail, for the retry chooser.
-    if (String(state?.text).startsWith("fail")) return [422, { detail: { message: "Stub row failure" } }];
-    const answers = fakeAnswers(questions, { picks: { tool: "create_task", intent: "order_status" }, score: 1 });
-    for (const [id, answer] of Object.entries(answers)) {
-      // Counter asks for a probability per option.
-      if (answer.type === "choice")
-        for (const option of Object.keys(questions[id].criteria)) answer.probabilities[option] ??= 0;
-      if (id.endsWith(".where")) Object.assign(answer, { choice: "L003", probabilities: { L003: 1 } });
-    }
-    return [200, { model: "jev-1.14.0", answers, usage: { input_tokens: 90, output_tokens: 14 } }];
-  });
+  app = await startBrowserApp(respond);
 });
 test.afterAll(() => app?.close());
 
@@ -484,6 +486,44 @@ test("generated code wraps on a phone, and Copy and Download give its text byte 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
 });
 
+test("Bulk's Run bar keeps the page end and a focused control clear of it, however tall it grows", async ({ page }) => {
+  // A budget too small for the sample rows gives the longest preview, which a 320 px phone wraps beside Run.
+  const tight = await startBrowserApp(respond, { budgetUsd: 0.0001 });
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(`${tight.base}/workbench`);
+    await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+    await page.getByRole("button", { name: "Load sample rows", exact: true }).click();
+    const bar = page.locator(".bulk-run");
+    await expect(bar).toContainText("more than the");
+    await expect
+      .poll(() =>
+        bar.evaluate((el) => {
+          const bottom = (target, property) => Number.parseFloat(getComputedStyle(target)[property]);
+          const height = el.getBoundingClientRect().height;
+          return [
+            height > 96, // taller than the clearance the page used to reserve
+            bottom(document.documentElement, "scrollPaddingBottom") >= height,
+            bottom(document.querySelector(".page"), "paddingBottom") >= height,
+          ];
+        }),
+      )
+      .toEqual([true, true, true]);
+  } finally {
+    await tight.close();
+  }
+});
+
+test("Copy sits clear of generated code on a desktop", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "/workbench");
+  await page.getByRole("button", { name: "Export code", exact: true }).click();
+  const code = page.locator("#export .code");
+  await expect(code.locator("pre")).toContainText("TypeSafe");
+  const [copy, pre] = [await code.locator(".copy").boundingBox(), await code.locator("pre").boundingBox()];
+  expect(copy.y + copy.height).toBeLessThanOrEqual(pre.y); // laid over the code, it hid the first line's end
+});
+
 for (const size of [PHONE, { width: 1440, height: 900 }])
   test(`Bulk's retry chooser holds still while rows are ticked, ${size.width}px`, async ({ page }) => {
     await page.setViewportSize(size);
@@ -495,7 +535,10 @@ for (const size of [PHONE, { width: 1440, height: 900 }])
     await expect(spend).toHaveText(/^2 calls · ≤ /);
     const summary = page.locator("#bulk-retry-summary");
     await summary.click();
-    const top = () => summary.evaluate((el) => el.getBoundingClientRect().top + scrollY);
+    // On a desktop, scrolled to the end of the page, a page that gets shorter pulls the rows down the screen.
+    const inView = size.width > 900;
+    if (inView) await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const top = () => summary.evaluate((el, inView) => el.getBoundingClientRect().top + (inView ? 0 : scrollY), inView);
     const before = await top();
     // Each tick redraws the chooser with a blank spend line until its new preview arrives, about 400 ms later, and
     // the lines beside Retry change length with the selection: none of it may move the rows being ticked.

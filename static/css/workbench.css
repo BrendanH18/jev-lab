@@ -37,9 +37,10 @@
   .lint a { font-size: var(--text-xs); }
   .exp { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
   .exp input { width: 90px; }
-  .code { position: relative; }
   .code pre { max-height: 460px; line-height: 1.55; white-space: pre; }
-  .code .copy { position: absolute; top: 8px; right: 8px; background: var(--panel); }
+  /* Copy sits above the code, wherever its markup puts it: laid over the code, it hid the end of the first line. */
+  .code:has(> .copy) { display: flex; flex-direction: column; }
+  .code > .copy { order: -1; align-self: flex-end; margin-bottom: var(--space-2); }
   .img-list { display: grid; gap: var(--space-3); }
   .img-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
   .img-row .ref {
@@ -60,10 +61,10 @@
     :root:has(.build-run) { scroll-padding: 56px 0 64px; }
     :root:has(.build-run) .page { padding-bottom: 80px; }
     :root:has(.build-run) .toast-host { bottom: 68px; }
-    /* The spend preview can take three lines beside Run on a phone. */
-    :root:has(.bulk-run) { scroll-padding: 56px 0 96px; }
-    :root:has(.bulk-run) .page { padding-bottom: 112px; }
-    :root:has(.bulk-run) .toast-host { bottom: 100px; }
+    /* The spend preview can take several lines beside Run on a phone: workbench-bulk.js measures the bar. */
+    :root:has(.bulk-run) { scroll-padding: 56px 0 calc(var(--bulk-run-bar, 96px) + 8px); }
+    :root:has(.bulk-run) .page { padding-bottom: calc(var(--bulk-run-bar, 96px) + 24px); }
+    :root:has(.bulk-run) .toast-host { bottom: calc(var(--bulk-run-bar, 96px) + 4px); }
   }
 
   /* ---------- Examples, Tests and Datasets ---------- */
@@ -121,7 +122,8 @@
 
   /* ---------- Bulk, Compare and Review tables ---------- */
   #bulk-retry:empty { display: none; }
-  #bulk-retry > .more { flex-basis: 100%; }
+  /* The note after Retry takes a line of its own, so Retry's changing label and preview never rewrap it. */
+  #bulk-retry > .more, #bulk-retry > :last-child { flex-basis: 100%; }
   #bulk-retry select { width: auto; }
   /* A redrawn spend line is blank until its preview arrives: it holds the last preview's space, unseen, meanwhile. */
   #bulk-retry-spend:empty::before { content: attr(data-held); visibility: hidden; }
@@ -229,9 +231,6 @@
     .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     /* Generated code wraps instead of scrolling sideways. Copy and Download use the code itself, never this layout. */
     .code pre, pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
-    /* Wrapped code fills its first line, so Copy sits above it rather than over it. */
-    .code:has(> .copy) { display: flex; flex-direction: column; }
-    .code > .copy { position: static; align-self: flex-end; margin-bottom: var(--space-2); }
     /* The name or number keeps its buttons beside it, with the description on the line below. */
     .crit .cr:not(.noul) { grid-template-columns: minmax(0, 1fr) auto auto; }
     .crit .cr:not(.noul) > :nth-child(2) { grid-column: 1 / -1; order: 1; }
