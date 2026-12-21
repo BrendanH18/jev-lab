@@ -267,11 +267,11 @@ function updateBulkRetry() {
   const focusedId = active !== host && host.contains(active) ? active.id : null;
   const scrollTop = $("#bulk-retry-list")?.scrollTop || 0;
   // The new spend line is blank until its preview arrives. It keeps the old line's space meanwhile (workbench.css),
-  // so the chooser below it holds still while rows are ticked.
+  // so the rows below it hold still. With nothing selected there is no preview to wait for, and no space to keep.
   const spend = $("#bulk-retry-spend");
   const held = spend?.textContent || spend?.dataset.held;
   mount(host, ...bulkRetryControls());
-  if (held) $("#bulk-retry-spend")?.setAttribute("data-held", held);
+  if (held && currentBulkRetryPlan().body) $("#bulk-retry-spend")?.setAttribute("data-held", held);
   const list = $("#bulk-retry-list");
   if (list) list.scrollTop = scrollTop;
   if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
@@ -390,7 +390,9 @@ function bulkRetryControls() {
       )
     : null;
   if (selection) selection.details = chooser;
+  // The chooser comes first, so lines that change length as rows are ticked never move the rows being ticked.
   return [
+    chooser,
     h(
       "button",
       { class: "btn sm", id: "bulk-retry-run", disabled: W.bulk.running || !plan.body, onclick: retryBulk },
@@ -406,7 +408,6 @@ function bulkRetryControls() {
       plan.reason ||
         "Only selected unanswered rows make new calls. Successful answers and your labels stay in this page; totals include every attempt.",
     ),
-    chooser,
   ];
 }
 

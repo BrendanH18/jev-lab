@@ -228,6 +228,13 @@ function spills() {
     if (!layered && (box.left < edge.left - 1 || box.right > edge.right + 1))
       say(`spills out of ${holder ? name(holder) : "the page"}`, el);
   }
+  // Copy laid over wrapped code hides the start of the text it copies.
+  for (const copy of document.querySelectorAll(".code > .copy")) {
+    const pre = copy.parentElement.querySelector("pre");
+    if (!pre || !shown(copy) || !shown(pre)) continue;
+    const [a, b] = [copy.getBoundingClientRect(), pre.getBoundingClientRect()];
+    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) say("covers its code", copy);
+  }
   return [...new Set(found)];
 }
 
@@ -477,26 +484,36 @@ test("generated code wraps on a phone, and Copy and Download give its text byte 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
 });
 
-test("Bulk's retry chooser holds still while its spend line refreshes", async ({ page }) => {
-  await page.setViewportSize(PHONE);
-  await open(page, "/workbench");
-  await page.getByRole("tab", { name: "Bulk", exact: true }).click();
-  await page.locator("#bulk-rows").getByRole("textbox").fill("fail one\nfail two\nRefund my duplicate charge");
-  await page.locator("#bulk-run").click();
-  const spend = page.locator("#bulk-retry > [aria-live]");
-  await expect(spend).toHaveText(/^2 calls · ≤ /);
-  const summary = page.locator("#bulk-retry-summary");
-  await summary.click();
-  const top = () => summary.evaluate((el) => el.getBoundingClientRect().top + scrollY);
-  const before = await top();
-  // Each tick redraws the chooser with a blank spend line until its new preview arrives, about 400 ms later.
-  await page.getByRole("checkbox", { name: "Retry row 2" }).uncheck();
-  const tops = [];
-  for (let i = 0; i < 12 && !(await spend.textContent()).startsWith("1 call"); i++) {
+for (const size of [PHONE, { width: 1440, height: 900 }])
+  test(`Bulk's retry chooser holds still while rows are ticked, ${size.width}px`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await open(page, "/workbench");
+    await page.getByRole("tab", { name: "Bulk", exact: true }).click();
+    await page.locator("#bulk-rows").getByRole("textbox").fill("fail one\nfail two\nRefund my duplicate charge");
+    await page.locator("#bulk-run").click();
+    const spend = page.locator("#bulk-retry > [aria-live]");
+    await expect(spend).toHaveText(/^2 calls · ≤ /);
+    const summary = page.locator("#bulk-retry-summary");
+    await summary.click();
+    const top = () => summary.evaluate((el) => el.getBoundingClientRect().top + scrollY);
+    const before = await top();
+    // Each tick redraws the chooser with a blank spend line until its new preview arrives, about 400 ms later, and
+    // the lines beside Retry change length with the selection: none of it may move the rows being ticked.
+    const tops = [];
+    const tick = async (row, checked, preview) => {
+      await page.getByRole("checkbox", { name: `Retry row ${row}` }).setChecked(checked);
+      for (let i = 0; i < 12 && !preview.test(await spend.textContent()); i++) {
+        tops.push(await top());
+        await page.waitForTimeout(50);
+      }
+      await expect(spend).toHaveText(preview);
+      tops.push(await top());
+    };
+    await tick(2, false, /^1 call · ≤ /);
+    await tick(1, false, /^$/); // nothing selected: no preview
+    await expect(page.locator("#bulk-retry")).toContainText("Select at least one unanswered row to retry.");
     tops.push(await top());
-    await page.waitForTimeout(50);
-  }
-  await expect(spend).toHaveText(/^1 call · ≤ /);
-  tops.push(await top());
-  expect(tops).toEqual(tops.map(() => before));
-});
+    await tick(1, true, /^1 call · ≤ /);
+    await tick(2, true, /^2 calls · ≤ /);
+    expect(tops).toEqual(tops.map(() => before));
+  });
