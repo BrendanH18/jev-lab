@@ -27,9 +27,14 @@ export async function api(path, body) {
     err.status = res.status;
     err.reason = data.reason;
     err.data = data;
-    if (res.status === 401 && data.jev_status === 401 && !status.configured)
+    // `shown` tells handleError() that the user has already been told.
+    if (res.status === 401 && data.jev_status === 401 && !status.configured) {
       openSettings("Connect a key to make live calls.");
-    else if (res.status === 403 && data.reason === "token") toast("Session changed. Reload the page.", "error");
+      err.shown = true;
+    } else if (res.status === 403 && data.reason === "token") {
+      toast("Session changed. Reload the page.", "error");
+      err.shown = true;
+    }
     throw err;
   }
   if (body !== undefined && !path.startsWith("/api/status")) refreshStatusSoon();
@@ -39,7 +44,7 @@ export async function api(path, body) {
 // Shows what went wrong, unless api() already has.
 export function handleError(e) {
   console.error(e);
-  if (e.status !== 401 && e.status !== 403) toast(e.message, "error");
+  if (!e.shown) toast(e.message, "error");
 }
 
 export function currentStatus() {
