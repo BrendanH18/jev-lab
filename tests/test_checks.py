@@ -116,6 +116,7 @@ class ValidateTests(unittest.TestCase):
             (dict(CHECK, min_accuracy=0.4), "from 0.5 to 1", Q),
             (dict(CHECK, min_accuracy=True), "min_accuracy", Q),
             (dict(CHECK, min_coverage=float("nan")), "min_coverage", Q),
+            (dict(CHECK, min_accuracy=10**400), "min_accuracy", Q),  # too large for a float
             (dict(CHECK, tuned_on="jev-latest"), "versioned model id", Q),
             (dict(CHECK, tuned_on=14), "versioned model id", Q),
         ]
@@ -151,6 +152,7 @@ class SliceValidationTests(unittest.TestCase):
                 {"min_accuracy": 0.4},
                 {"min_coverage": -1},
                 {"min_coverage": float("nan")},
+                {"min_coverage": 10**400},
             )
         ]
         for spec in bad:

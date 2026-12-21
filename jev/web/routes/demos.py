@@ -62,8 +62,10 @@ def shield_rescore(_app: App, body: dict) -> dict:
     answers, fact = body.get("answers"), body.get("fact")
     if not isinstance(answers, dict) or not isinstance(fact, dict):
         raise BadRequest("answers and fact must be objects")
+    weights = shield.check_numbers("weights", body.get("weights"))
+    policy = shield.check_numbers("policy", body.get("policy"))
     with bad_request(KeyError, TypeError, ValueError, prefix="Invalid Shield answers: "):
-        return timed(lambda: {"verdict": shield.verdict(answers, fact, body.get("weights"), body.get("policy"))})
+        return timed(lambda: {"verdict": shield.verdict(answers, fact, weights, policy)})
 
 
 def shield_batch(app: App, body: dict) -> dict:

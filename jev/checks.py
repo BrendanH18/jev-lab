@@ -29,7 +29,6 @@ from __future__ import annotations
 import json
 import statistics
 import time
-from math import isfinite
 from typing import Any, Dict, List, Optional
 
 from . import answersets, calibrate, policy, rules as rulebook, slices, workbench
@@ -45,7 +44,8 @@ EPS = calibrate._EPS  # a share equal to its target meets it, as a threshold equ
 
 
 def _unit(value: Any, what: str, low: float = 0.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not low <= value <= 1:
+    # The bounds alone reject NaN and infinities, and a JSON integer too large for a float cannot overflow them.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= 1:
         raise WorkbenchError("%s must be a number from %g to 1" % (what, low))
     return float(value)
 

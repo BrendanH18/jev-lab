@@ -1137,6 +1137,10 @@ class HttpTests(unittest.TestCase):
     def test_malformed_shield_weights_and_claims_policy_fail_before_model_calls(self):
         message = {"id": "a", "subject": "One", "body": "Hello"}
         client = FakeClient()
+        vendors = self.app.world.state["vendors"]
+        judged = fake_answers(shield.questions(vendors))
+        rescore = {"answers": judged, "fact": shield.facts(message, judged, vendors)}
+        self.assertIn("verdict", call(self.app, "/api/shield/rescore", rescore))
         shield_cases = (
             ({"weights": ["pressure"]}, "weights must be an object"),
             ({"weights": {"pressure": "high"}}, "weights.pressure must be a number"),
@@ -1158,6 +1162,11 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual((status, json.loads(response)["error"]), (400, error))
                 batch = call(self.app, "/api/shield/batch", dict(settings, messages=[message]))
                 self.assertEqual(batch["results"], [{"id": "a", "error": error, "status": 400}])
+                # Rescoring makes no call, but took any numbers: 10**400 was a 500 and NaN gave a NaN risk.
+                status, _, response = self.request(
+                    "POST", "/api/shield/rescore", json.dumps(dict(settings, **rescore)), self.post_headers()
+                )
+                self.assertEqual((status, json.loads(response)["error"]), (400, error))
         for policy in (["damage_yes"], "strict"):
             with self.subTest(policy=policy):
                 for path, body in (("/api/claims/check", claim), ("/api/claims/decide", decided)):

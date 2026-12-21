@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import json
 from math import comb
-from math import isfinite
+from sys import float_info
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import calibrate
@@ -79,7 +79,8 @@ def _usage(meta: Any) -> Optional[Tuple[float, float]]:
     out = []
     for key in ("cost_usd", "latency_ms"):
         value = meta.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+        # The bounds reject NaN, infinities and a JSON integer too large for a float, without overflowing on it.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= float_info.max:
             return None
         out.append(float(value))
     return out[0], out[1]

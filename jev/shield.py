@@ -312,7 +312,7 @@ def check_message(message: Any) -> dict:
     return message
 
 
-def _numbers(name: str, value: Any) -> Optional[dict]:
+def check_numbers(name: str, value: Any) -> Optional[dict]:
     """Weights or a policy as sent: absent, or an object of finite numbers. Checked before any call."""
     if value is None:
         return None
@@ -337,8 +337,8 @@ def check(client: JevClient, message: Any, vendors: Dict[str, dict], weights: An
     message = check_message(message)
     if not (message.get("body") or message.get("subject")):
         raise ShieldError("message.body is required")
-    policy = _numbers("policy", policy)
-    weights = _numbers("weights", weights)
+    policy = check_numbers("policy", policy)
+    weights = check_numbers("weights", weights)
     qs = questions(vendors)
     result = client.system_one(state_for(message), qs)
     answers = result.answers
