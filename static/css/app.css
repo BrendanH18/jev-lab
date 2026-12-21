@@ -426,6 +426,8 @@
     .nav > a, .nav > button, .palette-button, .key-pill { height: 40px; }
     .demos-menu { inset: 52px 12px auto 12px; width: auto; }
     .page { padding: var(--space-4) var(--space-4) var(--space-8); }
+    /* A function call wraps between its arguments instead of scrolling sideways. */
+    .code-call { white-space: normal; overflow-wrap: anywhere; }
     /* Toasts span the screen above the home indicator instead of a centered column. */
     .toast-host { left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); transform: none; }
     .toast { max-width: none; }

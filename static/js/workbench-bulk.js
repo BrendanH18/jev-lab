@@ -266,7 +266,12 @@ function updateBulkRetry() {
   const active = document.activeElement;
   const focusedId = active !== host && host.contains(active) ? active.id : null;
   const scrollTop = $("#bulk-retry-list")?.scrollTop || 0;
+  // The new spend line is blank until its preview arrives. It keeps the old line's space meanwhile (workbench.css),
+  // so the chooser below it holds still while rows are ticked.
+  const spend = $("#bulk-retry-spend");
+  const held = spend?.textContent || spend?.dataset.held;
   mount(host, ...bulkRetryControls());
+  if (held) $("#bulk-retry-spend")?.setAttribute("data-held", held);
   const list = $("#bulk-retry-list");
   if (list) list.scrollTop = scrollTop;
   if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
@@ -391,7 +396,10 @@ function bulkRetryControls() {
       { class: "btn sm", id: "bulk-retry-run", disabled: W.bulk.running || !plan.body, onclick: retryBulk },
       W.bulk.running ? "Running…" : `Retry ${plan.indices.length} selected row${plan.indices.length === 1 ? "" : "s"}`,
     ),
-    estimateLine(h, api, "bulk", () => currentBulkRetryPlan().body),
+    Object.assign(
+      estimateLine(h, api, "bulk", () => currentBulkRetryPlan().body),
+      { id: "bulk-retry-spend" },
+    ),
     h(
       "span",
       { class: "faint text-xs" },
@@ -534,9 +542,10 @@ export function renderBulk() {
           b.dataset.questions
             ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
             : null,
+          // Run and its spend preview become a bar at the foot of a narrow window, as Build's Run does.
           h(
             "div",
-            { class: "cluster" },
+            { class: "cluster bulk-run" },
             runBtn,
             estimateLine(h, api, "bulk", () =>
               Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
