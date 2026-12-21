@@ -77,9 +77,12 @@ document.addEventListener(
 
 // Register a dialog before it takes focus. The function this returns ends the layer and gives focus back.
 export function openLayer(name, close, opener = document.activeElement) {
-  $("#demos-menu")?.hidePopover?.(); // it would stay above the dialog, in the browser's top layer
-  // A redraw while the dialog loaded may have replaced the opener. Its replacement holds focus now.
-  const returnTo = opener?.isConnected ? opener : document.activeElement;
+  // The menu would stay above the dialog, in the browser's top layer. Hiding it gives focus back to its Demos button.
+  const menu = $("#demos-menu");
+  menu?.hidePopover?.();
+  // A redraw while the dialog loaded may have replaced the opener, and a link in the hidden menu can't take focus.
+  // Either way, what holds focus now gets it back.
+  const returnTo = opener?.isConnected && !menu?.contains(opener) ? opener : document.activeElement;
   const layer = { name, close };
   layers.push(layer);
   return () => {
