@@ -78,6 +78,17 @@ class ParseTests(unittest.TestCase):
                 cost.parse(bad)
         self.assertEqual(cost.parse({"review": 0, "error": 3})["review"], 0.0)
 
+    def test_a_price_too_large_for_a_float_is_refused_by_name(self):
+        # JSON allows an integer of any length, and 10**400 overflows a float.
+        mistake = {"question": "q", "label": "a", "answer": "b", "cost": 10**400}
+        for costs, name in (
+            ({"review": 10**400, "error": 2}, "The review cost"),
+            ({"review": 1, "error": -(10**400)}, "The cost of a wrong automated answer"),
+            ({"review": 1, "error": 2, "mistakes": [mistake]}, "A mistake's cost"),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(CalibrationError, "^%s must be a number" % name):
+                cost.parse(costs)
+
     def test_mistakes_are_validated(self):
         ok = {"question": "q", "label": "a", "answer": "b", "cost": 5}
         self.assertEqual(cost.parse({"review": 1, "error": 2, "mistakes": [ok]})["mistakes"], {("q", "a", "b"): 5.0})

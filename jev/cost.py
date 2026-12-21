@@ -21,7 +21,6 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from itertools import accumulate
-from math import isfinite
 from typing import Any, Iterable, List, Optional, Tuple
 
 from . import calibrate, policy
@@ -34,12 +33,8 @@ _ROUND = 9  # float sums of prices compare equal after rounding to this many pla
 
 
 def _price(value: Any, what: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not isfinite(value)
-        or not 0 <= value <= MAX_COST
-    ):
+    # The bounds alone reject NaN and infinities, and a JSON integer too large for a float cannot overflow them.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_COST:
         raise CalibrationError("%s must be a number from 0 to %s" % (what, "{:,}".format(MAX_COST)))
     return float(value)
 
