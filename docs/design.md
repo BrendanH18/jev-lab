@@ -8,7 +8,7 @@ the Content Security Policy blocks them.
 
 - `static/css/app.css` holds the tokens, base elements, shared components and the utilities below.
 - `static/css/<page>.css` holds what only that page needs. A rule two pages need moves to `app.css`.
-- Every rule sits in a cascade layer: `app`, then `page`, then `utilities`. A later layer wins whatever the selector,
+- Every rule but the tokens sits in a cascade layer: `app`, then `page`, then `utilities`. A later layer wins whatever the selector,
   so a page file can override a shared component and a utility class overrides both.
 
 ## Tokens

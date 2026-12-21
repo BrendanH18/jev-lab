@@ -150,8 +150,7 @@ Include screenshots for visible interface changes and reference any related issu
 when commands, limits, configuration, or user-facing behavior change.
 
 The PR template prompts for this information. Maintainers review changes and CI results before
-merging; this guide does not assume repository branch protection is configured. No particular
-commit-message format is required.
+merging. No particular commit-message format is required.
 
 For a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening a public bug report with
 exploit details.

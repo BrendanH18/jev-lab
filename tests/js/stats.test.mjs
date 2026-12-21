@@ -9,7 +9,7 @@
 //     function (the Maclaurin series of erf with pi from Machin's formula, at z / sqrt(2) taken exactly).
 //   - median: exact Fraction arithmetic on the exact values of the doubles.
 // A row is [name, arguments, expected, tolerance]: the tolerance is the largest relative error allowed, 0 means exact,
-// and null stands for a result of null. The tolerances follow the accuracy promised in math.js's header, including
+// and null stands for a result of null. The tolerances follow the accuracy promised in stats.js's header, including
 // its weaker regions (complements of tiny probabilities, subnormal results, huge shapes).
 import assert from "node:assert/strict";
 import { test } from "node:test";
