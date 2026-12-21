@@ -243,7 +243,7 @@ name (default `text`); a JSON object line, and every object or array in a JSON a
 own state. Every row gets the same question set in its own call, eight at a time. Empty rows are
 removed and only the first 200 are processed. A missing-key or budget error stops new work where
 possible, though admitted calls may complete. Per-row errors stay in the results, which you can sort
-and export as CSV.
+and export as CSV. On a narrow screen **Run** and its spend preview stay at the foot of the window.
 
 #### Retry a partial run
 

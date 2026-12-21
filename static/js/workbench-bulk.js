@@ -534,9 +534,10 @@ export function renderBulk() {
           b.dataset.questions
             ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
             : null,
+          // Run and its spend preview become a bar at the foot of a narrow window, as Build's Run does.
           h(
             "div",
-            { class: "cluster" },
+            { class: "cluster bulk-run" },
             runBtn,
             estimateLine(h, api, "bulk", () =>
               Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,

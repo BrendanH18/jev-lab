@@ -49,15 +49,21 @@
   .img-row .ref:hover { text-decoration: underline; }
   .box-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: var(--space-4); }
   @media (max-width: 900px) {
-    /* One column puts Run far below the questions, so it stays at the foot of the window instead. */
-    .build-run {
+    /* One column puts Run far below the questions in Build and the rows in Bulk, so it stays at the foot of the
+       window instead. Bulk's spend preview stays beside it. */
+    :is(.build-run, .bulk-run) {
       position: fixed; inset: auto 0 0; z-index: 30; display: flex; justify-content: flex-end;
       padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg);
     }
-    .build-run .btn { min-width: 160px; }
+    :is(.build-run, .bulk-run) .btn { min-width: 160px; }
+    .bulk-run > :not(.btn) { order: -1; flex: 1 1 0; min-width: 0; }
     :root:has(.build-run) { scroll-padding: 56px 0 64px; }
     :root:has(.build-run) .page { padding-bottom: 80px; }
     :root:has(.build-run) .toast-host { bottom: 68px; }
+    /* The spend preview can take three lines beside Run on a phone. */
+    :root:has(.bulk-run) { scroll-padding: 56px 0 96px; }
+    :root:has(.bulk-run) .page { padding-bottom: 112px; }
+    :root:has(.bulk-run) .toast-host { bottom: 100px; }
   }
 
   /* ---------- Examples, Tests and Datasets ---------- */
