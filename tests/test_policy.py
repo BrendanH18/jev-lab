@@ -114,6 +114,12 @@ class EvaluateTests(unittest.TestCase):
         with self.assertRaises(policy.CalibrationError):
             policy.evaluate(ROWS, {"dept": 0.5}, "vibes")
 
+    def test_a_threshold_too_large_for_a_float_is_refused_by_name(self):
+        # JSON allows an integer of any length, and 10**400 overflows a float.
+        for t in (10**400, -(10**400)):
+            with self.subTest(t=t), self.assertRaisesRegex(policy.CalibrationError, "^Threshold for 'dept' must be"):
+                policy.evaluate(ROWS, {"dept": t, "refund": 0.5})
+
 
 class TuneTests(unittest.TestCase):
     def test_raises_the_gate_that_drops_wrong_rows_and_keeps_the_rest(self):
