@@ -1375,6 +1375,31 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual((meeting["day"], meeting["time"]), ("friday", "15:00"))
                 self.assertEqual(len(fresh["world"]["activity"]), 2)
 
+    def test_dispatch_refuses_a_malformed_override_without_changing_the_world(self):
+        self.use(FakeClient(lambda _state, _questions: {"tool": "reschedule_meeting"}))
+        world = call(self.app, "/api/dispatch/world")
+        move = {"tool": "reschedule_meeting", "args": {"meeting": "team_sync", "time": "afternoon"}}
+        for override, error in (
+            ("reschedule", "override must be"),
+            ([move], "override must be"),
+            ({"tool": 5}, "override must be"),
+            ({"tool": "refund_order", "args": ["order"]}, "override must be"),
+            # A day that is not text used to reach the world, then fail every later command that lists the meetings.
+            ({"tool": "reschedule_meeting", "args": dict(move["args"], day=5)}, "override must be"),
+            ({"tool": "refund_order", "args": {"order": "A-0000", "reason": "damaged"}}, "A-0000"),
+        ):
+            with self.subTest(override=override):
+                shown = call(self.app, "/api/dispatch", {"text": "Move the team sync.", "editor": "tab"})
+                replan = {"editor": "tab", "generation": shown["generation"], "preview": shown["preview"]}
+                status, _, response = self.request(
+                    "POST", "/api/dispatch/replan", json.dumps(dict(replan, override=override)), self.post_headers()
+                )
+                self.assertEqual(status, 400, response)
+                self.assertIn(error, json.loads(response)["error"])
+        self.assertEqual(call(self.app, "/api/dispatch/world"), world)
+        later = call(self.app, "/api/dispatch", {"text": "Move the team sync."})
+        self.assertEqual(later["plan"]["tool"], "reschedule_meeting")
+
     def test_dispatch_rechecks_a_meeting_slot_inside_world_execution(self):
         answers = {
             "tool": "reschedule_meeting",
