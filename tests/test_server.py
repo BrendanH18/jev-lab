@@ -1199,6 +1199,16 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual((status, response["error"]), (400, error))
         self.assertEqual(client.calls, [])
 
+    def test_non_text_commands_are_rejected_without_model_calls(self):
+        client = FakeClient()
+        self.use(client)
+        for path in ("/api/hello", "/api/dispatch"):
+            for text in (True, 5, ["Refund A-1041"], {"text": "Refund A-1041"}):
+                with self.subTest(path=path, text=text):
+                    status, _, response = self.request("POST", path, json.dumps({"text": text}), self.post_headers())
+                    self.assertEqual((status, json.loads(response)["error"]), (400, "text must be a string"))
+        self.assertEqual(client.calls, [])
+
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
         def reset_world(state, questions):
             call(self.app, "/api/dispatch/reset", {})
