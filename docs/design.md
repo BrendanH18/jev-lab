@@ -44,8 +44,11 @@ Shield's risk. Pill shapes are only for badges, switches and meters.
   filter or export appears once there is something to filter or export.
 - `grid split` makes two equal columns. `grid workspace` puts a form, its result and its policy side by side. Both
   stack on narrow screens.
-- Everything works at 390px wide without sideways scrolling, except wide tables and generated code inside their own
-  scroll area.
+- Everything works at 390px wide without sideways scrolling, except wide tables inside their own scroll area.
+  Generated code wraps its long lines on a phone, and its Copy button and downloads keep the text exactly as written.
+  `tests/browser/layout.spec.mjs` checks every page, Workbench panel and dialog at that width.
+- When one column puts a view's run button far down the page, the button stays at the foot of the window on narrow
+  screens, as Build's and Bulk's **Run** do. A spend preview goes with its button.
 
 ## Utilities
 
