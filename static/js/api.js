@@ -16,7 +16,10 @@ export async function api(path, body) {
           headers: { "Content-Type": "application/json", "X-Jev-Token": TOKEN },
           body: JSON.stringify(body),
         };
-  const res = await fetch(path, opts);
+  // The browser's own words for a refused connection ("Failed to fetch", "Load failed") don't say what to do.
+  const res = await fetch(path, opts).catch(() => {
+    throw new Error("Could not reach Jev Lab. Check that it is running and try again.");
+  });
   let parsed = true;
   const data = await res.json().catch(() => {
     parsed = false;

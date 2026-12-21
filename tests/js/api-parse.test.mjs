@@ -88,3 +88,12 @@ test("a missing key opens the settings instead of a toast", async () => {
   assert.equal(error.textContent, "Connect a key to make live calls.");
   assert.deepEqual(shownErrors(), []);
 });
+
+test("a server that can't be reached is named, not the browser's network error", async () => {
+  console.error = () => {};
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await api("/api/claims/check", {}).then(() => assert.fail("expected a failure"), handleError);
+  assert.deepEqual(shownErrors(), ["Could not reach Jev Lab. Check that it is running and try again."]);
+});
