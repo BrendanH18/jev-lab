@@ -246,6 +246,17 @@ class TuneTests(unittest.TestCase):
                             tries = [steps[q] if q != held else [found[q]] for q in range(3)]
                             self.assertLessEqual(max(map(automated, itertools.product(*tries))), best)
 
+    def test_the_greedy_path_worked_by_hand(self):
+        # Each move takes the largest share of wrong rows per row dropped, then the most wrong rows, the lowest step
+        # and the first question. W leaves at move 1 with q1 at 95: if it still counted for q1, move 3 would take
+        # q1 to 96 (1 wrong in 4) instead of 61, which drops only T.
+        levels = [[10, 95], [90, 40], [90, 95], [90, 95], [90, 60]]  # W, P, Q, S, T
+        right = [False, False, True, True, True]
+        self.assertEqual(
+            policy._greedy(levels, right, 2),
+            [([0, 0], 5, 3), ([11, 0], 4, 3), ([11, 41], 3, 3), ([11, 61], 2, 2), ([91, 61], 0, 0)],
+        )
+
     def test_the_count_of_right_rows_a_target_needs_agrees_with_meets(self):
         for bound in policy.calibrate.BOUNDS:
             for target in (0.0, 0.5, *TARGETS, 1.0):
