@@ -25,7 +25,7 @@ function remountPrune() {
   if (el) mount(el, ...pruneView(W.bulk.policy));
 }
 
-export async function runPrune() {
+async function runPrune() {
   const b = W.bulk;
   const p = b.policy;
   const qids = Object.keys(activeGates());

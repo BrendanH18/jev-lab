@@ -15,7 +15,7 @@ export function exampleCounts(example) {
   };
 }
 
-export function exampleSearchText(example, scope = "all") {
+function exampleSearchText(example, scope = "all") {
   const questions = example.questions || {};
   const authored = (value) => (typeof value === "string" ? value : value == null ? "" : JSON.stringify(value));
   const fields = {

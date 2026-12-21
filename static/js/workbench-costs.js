@@ -504,7 +504,7 @@ export function holdoutPanel(state, id, qids) {
 }
 
 // Reads the question, signal, and target basis when the check starts: a control can change before the panel re-renders.
-export async function runHoldout(state, id, qids) {
+async function runHoldout(state, id, qids) {
   const seq = ++state.holdoutSeq;
   const questions = qids();
   state.holdout = { running: true };
