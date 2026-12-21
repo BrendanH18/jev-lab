@@ -5,7 +5,7 @@ import { workbenchSource } from "./workbench-source.mjs";
 const body = (name) =>
   workbenchSource.match(new RegExp(`(?:async )?function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
 const make = (name, values = {}, extras = []) =>
-  new Function(...Object.keys(values), [...extras, name].map(body).join("\n") + `; return ${name};`)(
+  new Function(...Object.keys(values), `${[...extras, name].map(body).join("\n")}; return ${name};`)(
     ...Object.values(values),
   );
 const nothing = () => {};

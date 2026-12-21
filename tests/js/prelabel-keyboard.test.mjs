@@ -61,7 +61,7 @@ test("shortcut is scoped to the labeling panel, follows focus, and never applies
     "nextPreparedLabel",
     "applyPreparedLabels",
     "more",
-    body("prelabelBody") + "; return prelabelBody;",
+    `${body("prelabelBody")}; return prelabelBody;`,
   )(
     { bulk: { prelabel: state } },
     () => "current",
@@ -109,7 +109,7 @@ test("next navigation focuses the destination label control", () => {
     "nextLabel",
     "render",
     "$",
-    body("nextPreparedLabel") + "; return nextPreparedLabel;",
+    `${body("nextPreparedLabel")}; return nextPreparedLabel;`,
   )(
     { bulk: { prelabel: state } },
     () => "current",

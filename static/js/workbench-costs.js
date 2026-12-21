@@ -293,7 +293,7 @@ export function costVs(m, rep) {
 }
 
 export function cheapestChip(rep, apply) {
-  if (!rep || !rep.labeled || !rep.best) return null;
+  if (!rep?.labeled || !rep.best) return null;
   const best = rep.best;
   if (!best.gates) {
     return h(
@@ -324,7 +324,7 @@ export function updateCalCost() {
   if (!$("#cal-cost")) return;
   const { problem } = costsPayload();
   if (problem) return mount("#cal-cost", h("p", { class: "faint text-sm" }, "Costs: ", problem));
-  if (!rep || !rep.labeled || !rep.sweep) return mount("#cal-cost");
+  if (!rep?.labeled || !rep.sweep) return mount("#cal-cost");
   const t = c.threshold;
   const p = rep.sweep[Math.round(t * 100)];
   mount(

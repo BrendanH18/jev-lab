@@ -270,20 +270,18 @@ export function editorCriterionCount(row) {
 
 export function editorQuestionOutline(rows) {
   // JSON strings keep tabs/newlines in an id from becoming extra outline columns.
-  return (
-    [
-      "position\tid\ttype\tcriteria\tinstruction_characters",
-      ...rows.map((row, index) =>
-        [
-          index + 1,
-          JSON.stringify(String(row.id || "")),
-          row.type,
-          editorCriterionCount(row),
-          Array.from(String(row.instructions || "")).length,
-        ].join("\t"),
-      ),
-    ].join("\n") + "\n"
-  );
+  return `${[
+    "position\tid\ttype\tcriteria\tinstruction_characters",
+    ...rows.map((row, index) =>
+      [
+        index + 1,
+        JSON.stringify(String(row.id || "")),
+        row.type,
+        editorCriterionCount(row),
+        Array.from(String(row.instructions || "")).length,
+      ].join("\t"),
+    ),
+  ].join("\n")}\n`;
 }
 
 // Move the visible subset as a stable block; hidden rows are never dropped or reordered.

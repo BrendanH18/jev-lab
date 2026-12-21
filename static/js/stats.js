@@ -253,7 +253,7 @@ export function binomialCdf(k, n, p) {
   if (k < 0) return 0;
   if (k >= n) return 1;
   const core = betaCore(1 - p, p, n - k, k + 1);
-  return core && core[0];
+  return core ? core[0] : null;
 }
 
 // The hypergeometric P[X = k]: k successes in `draws` draws without replacement from `population` items of which

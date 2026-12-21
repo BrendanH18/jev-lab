@@ -29,7 +29,7 @@ export function bulkRetryPlan(result, request, current, selection = undefined) {
   }
   if (!pending.length) return refuse("");
   if (!indices.length) return refuse("Select at least one unanswered row to retry.");
-  if (!request || !request.model) return refuse("Run the full batch again to record its request and model.");
+  if (!request?.model) return refuse("Run the full batch again to record its request and model.");
   if (current.error || bulkRetryContext(request) !== bulkRetryContext(current)) {
     return refuse(
       "Rows, questions, or model configuration changed. Restore the original request or run the full batch again.",

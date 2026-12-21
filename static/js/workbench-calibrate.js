@@ -120,7 +120,7 @@ export function renderCalibrate() {
     h("div", { class: "spacer" }),
     h("div", { class: "cal-controls" }, qSel, sigSel, boundSelect(c, recalibrate)),
   );
-  if (!rep || !rep.labeled) {
+  if (!rep?.labeled) {
     return h(
       "div",
       { class: "panel", id: "calibrate" },
@@ -340,7 +340,7 @@ export function updateCal() {
   const b = W.bulk;
   const c = b.cal;
   const rep = c.report;
-  if (!rep || !rep.labeled || !$("#cal-stats")) return;
+  if (!rep?.labeled || !$("#cal-stats")) return;
   const t = c.threshold;
   const p = rep.sweep[Math.round(t * 100)];
   const slider = $("#cal-slider");
@@ -536,7 +536,7 @@ export function renderAnswerSets() {
       ),
     );
   const rep = s.report;
-  if (!rep || !rep.labeled)
+  if (!rep?.labeled)
     return panel(h("p", { class: "muted" }, `No labels for “${qid}” yet. Label rows in the table below to fit a set.`));
   const target = pct(rep.coverage_target);
   if (rep.cut === null) {

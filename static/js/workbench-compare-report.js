@@ -170,7 +170,7 @@ function summaryTable(res, rep) {
     ),
   ];
   const sv = rep?.variants;
-  if (sv && sv.some((v) => v.labeled)) {
+  if (sv?.some((v) => v.labeled)) {
     rows.push(
       summaryRow(
         `accuracy · ${W.compare.qid}`,
@@ -269,7 +269,7 @@ export function renderCompareReport(compareRetryControls) {
   const qSel = questionSelect(c, qids, labeled, "Question to compare", rescoreCompare);
   const sigSel = signalSelect(c, "Signal to gate on", rescoreCompare);
   const rep = c.report;
-  const hasLabels = rep && rep.variants.some((v) => v.labeled);
+  const hasLabels = rep?.variants.some((v) => v.labeled);
   const use = (i) => h("button", { class: "btn sm", onclick: () => cmpUseInBuild(i) }, `Use ${VARIANTS[i]} in Build`);
   const notes = [
     res.retry_error ? h("p", { class: "text-critical" }, res.retry_error) : null,

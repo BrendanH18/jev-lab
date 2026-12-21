@@ -29,9 +29,7 @@ export function automatedDelta(outcome, baseline) {
 // True when turning a gated question's threshold off automates at least as many rows at the target as the full
 // gate does: its threshold holds back nothing, so it is a candidate to stop gating.
 export function holdsBackNothing(entry, baseline) {
-  return Boolean(
-    entry && entry.off && entry.off.gates && baseline && baseline.gates && entry.off.automated >= baseline.automated,
-  );
+  return Boolean(entry?.off?.gates && baseline?.gates && entry.off.automated >= baseline.automated);
 }
 
 // The share of the question text that a list of { share } entries makes up together, at most 1.
