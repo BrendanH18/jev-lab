@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- A refused API key shows its error. When TypeSafe refused the key, Claims, Dispatch, Autopilot, Find, Play, Counter
+  and Reviews stopped their spinner and said nothing. A stopped server shows "Could not reach Jev Lab. Check that it is
+  running and try again." instead of the browser's "Failed to fetch".
+- Escape gives keyboard focus back after a dialog: to the **Demos** button when the command palette or keyboard
+  shortcuts opened from the Demos menu, and to a demo's button when pressing it with no key connected opened the key
+  dialog. Before, focus went to the top of the page.
+- Find draws the document line its top result points at in normal text. It was grey, like a secondary line.
+- On phones, Bulk keeps **Run** and its spend preview at the foot of the window, as Build does, so Run is in reach
+  without scrolling past the rows. Generated code wraps below 720 px instead of scrolling sideways, and Copy and
+  Download still give it exactly. Dispatch's function call wraps between arguments. A button that quotes a long dataset
+  name, such as **Add N labeled rows**, stays inside its panel.
+- Bulk's **Choose retry rows** holds still while its spend line refreshes. It jumped by up to 44 px for a moment after
+  each row was unticked.
+- In Build, a Score level's **Duplicate** copies the level as typed. It copied the text from before your typing. A
+  question's or option's **More** no longer closes by itself when the page redraws right after you open it.
+- Review's **Add N labeled rows** refuses a decision whose row is still marked as a held-out test row, as drift labeling
+  does. It saved the row as a held-out row with no split history, after which **Download ZIP** failed for that dataset.
+- Malformed requests get a 400 that names the field, before any model call. They got a server error, sometimes after
+  the paid call:
+  - a Shield or Autopilot message that isn't an object, or whose sender, subject or body isn't text (`null` included);
+  - a Hello or Dispatch command that isn't text;
+  - a malformed Dispatch clarification, which could also store a number as a meeting's day and break every later
+    Dispatch command until a reset;
+  - saved-test fields of the wrong type;
+  - JSON integers too large for a float (over 308 digits) in Shield weights and policy, Policy gates, Prune targets,
+    review and mistake prices, check and slice targets, answer-set cuts and Dispatch arguments.
+
+  Claims and Compare treat such a number as missing. Shield's rescore checks weights and policy as a Shield check does:
+  a `NaN` weight gave a `NaN` risk.
+- A test sends wrong-typed values to every POST route and fails on any server error, or on a model call followed by an
+  error. The layout test checks every page, Workbench panel and main dialog at 390 px for sideways scrolling and for
+  controls spilling out of their panel.
+- About 290,000 random and extreme cases compared the Workbench calculations with the code before the redesign and
+  with brute-force searches. They found no wrong answers. Tune's greedy path and the three-question cost search now
+  have tests worked out by hand and with exact sums.
+
 - Every page has a new, plainer design: neutral light and dark themes, one main button per view, no text under 12px and
   one set of sizes and spacing, described in `docs/design.md`.
 - In the Workbench, the main task comes first. Bulk has its questions, estimate and **Run** beside the rows, with
