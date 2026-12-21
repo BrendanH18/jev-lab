@@ -35,8 +35,15 @@ def scenarios(_app: App, _body: dict) -> dict:
     }
 
 
+def _text(body: dict) -> str:
+    text = body.get("text") or ""
+    if not isinstance(text, str):
+        raise BadRequest("text must be a string")
+    return text.strip()
+
+
 def ask_hello(app: App, body: dict) -> dict:
-    text = (body.get("text") or "").strip()
+    text = _text(body)
     if not text:
         raise BadRequest("text is required")
     return hello.ask(app.client, text[:4000])
@@ -73,7 +80,7 @@ def shield_batch(app: App, body: dict) -> dict:
 
 
 def dispatch_command(app: App, body: dict) -> dict:
-    text = (body.get("text") or "").strip()[:1000]
+    text = _text(body)[:1000]
     if not text:
         raise BadRequest("text is required")
     return app.approvals.command(

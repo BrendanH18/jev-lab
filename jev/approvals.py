@@ -91,10 +91,14 @@ class Approvals:
 
     def replan(self, generation: Any, editor: Any, preview_id: Any, override: Any) -> dict:
         """Re-plan from answers Jev already gave, e.g. after the user picks a clarification. No Jev call."""
+        override = _override(override)
         with self._lock:
             _, preview = self._current(generation, editor, preview_id)
             cands = dispatch.candidates(preview.text)
-            plan = dispatch.plan(preview.answers, cands, self.world, "command", preview.text, override=override)
+            try:
+                plan = dispatch.plan(preview.answers, cands, self.world, "command", preview.text, override=override)
+            except KeyError as err:  # an order, meeting, vendor or customer this world does not have
+                raise ApprovalError("The override names %s, which this world does not have." % err) from err
             preview.id, preview.plan = security.new_token(), plan
             return {"plan": plan, "preview": preview.id}
 
@@ -170,6 +174,21 @@ class Approvals:
 def _editor(value: Any) -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= 100:
         raise ApprovalError("Invalid Dispatch editor.")
+    return value
+
+
+def _override(value: Any) -> Optional[dict]:
+    """The clarification the page picked: a tool, argument values by name, or both. Each value is one of the options
+    the page was shown, so it is text; anything else would reach the world as an argument."""
+    if value is None:
+        return None
+    args = value.get("args", {}) if isinstance(value, dict) else None
+    if (
+        not isinstance(args, dict)
+        or not isinstance(value.get("tool") or "", str)
+        or not all(isinstance(arg, str) for arg in args.values())
+    ):
+        raise ApprovalError("override must be an object with a tool name and text args.")
     return value
 
 
