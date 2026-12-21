@@ -1165,6 +1165,40 @@ class HttpTests(unittest.TestCase):
                     self.assertEqual((status, json.loads(response)["error"]), (400, "policy must be an object"))
         self.assertEqual(client.calls, [])
 
+    def test_malformed_messages_fail_before_model_calls(self):
+        client = FakeClient()
+        self.use(client)
+        good = {"id": "a", "from_name": "A", "from_email": "a@example.com", "subject": "One", "body": "Hello"}
+        cases = (
+            ("Hello", None, "message must be an object"),
+            (dict(good, id="b", from_email=5), "b", "message.from_email must be text"),
+            (dict(good, id="b", from_email=None), "b", "message.from_email must be text"),
+            (dict(good, id="b", subject=["One"]), "b", "message.subject must be text"),
+        )
+        for message, message_id, error in cases:
+            with self.subTest(message=message):
+                # A 400 before the call, where the paid call used to end in a 500.
+                for path in ("/api/shield", "/api/autopilot/process"):
+                    body = json.dumps({"message": message})
+                    status, _, response = self.request("POST", path, body, self.post_headers())
+                    self.assertEqual((status, json.loads(response)["error"]), (400, error))
+                self.assertEqual(client.calls, [])
+                # One such message in a batch used to lose every result after all the calls were paid for.
+                batch = call(self.app, "/api/shield/batch", {"messages": [good, message]})
+                self.assertEqual(batch["results"][1], {"id": message_id, "error": error, "status": 400})
+                self.assertEqual((batch["completed"], len(client.calls)), (1, 1))
+                client.calls.clear()
+        for attachments, error in (
+            ("torn-bag", "message.attachments must be a list of objects."),
+            (["torn-bag"], "message.attachments must be a list of objects."),
+            ([{"sample": ["torn-bag"]}], "message.attachments[0].sample must be text."),
+        ):
+            with self.subTest(attachments=attachments):
+                message = dict(good, id="c", attachments=attachments)
+                status, response = self.autopilot_request("process", {"message": message})
+                self.assertEqual((status, response["error"]), (400, error))
+        self.assertEqual(client.calls, [])
+
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
         def reset_world(state, questions):
             call(self.app, "/api/dispatch/reset", {})

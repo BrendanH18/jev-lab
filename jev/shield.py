@@ -301,6 +301,17 @@ class IncompleteAnswers(JevError):
         self.meta = meta
 
 
+def check_message(message: Any) -> dict:
+    """The message as sent: an object whose sender, subject and body are text when present. Checked before any call,
+    because facts() reads the sender's address only once the answers are back."""
+    if not isinstance(message, dict):
+        raise ShieldError("message must be an object")
+    for name in ("from_name", "from_email", "subject", "body"):
+        if name in message and not isinstance(message[name], str):
+            raise ShieldError("message.%s must be text" % name)
+    return message
+
+
 def _numbers(name: str, value: Any) -> Optional[dict]:
     """Weights or a policy as sent: absent, or an object of finite numbers. Checked before any call."""
     if value is None:
@@ -313,8 +324,9 @@ def _numbers(name: str, value: Any) -> Optional[dict]:
     return value
 
 
-def check(client: JevClient, message: dict, vendors: Dict[str, dict], weights: Any = None, policy: Any = None) -> dict:
+def check(client: JevClient, message: Any, vendors: Dict[str, dict], weights: Any = None, policy: Any = None) -> dict:
     """Screen one message: one call, then the verdict in code."""
+    message = check_message(message)
     if not (message.get("body") or message.get("subject")):
         raise ShieldError("message.body is required")
     policy = _numbers("policy", policy)
@@ -343,20 +355,20 @@ def check_batch(
     started = time.perf_counter()
     stop = threading.Event()
 
-    def one(message: dict) -> dict:
+    def one(message: Any) -> dict:
         try:
-            return dict(check(client, message, vendors, weights, policy), id=message.get("id"))
+            return dict(check(client, message, vendors, weights, policy), id=_id(message))
         except IncompleteAnswers as err:
-            return {"id": message.get("id"), "error": str(err), "status": err.status, "meta": err.meta}
+            return {"id": _id(message), "error": str(err), "status": err.status, "meta": err.meta}
         except JevError as err:
             if err.status in (401, 402):
                 stop.set()
-            return {"id": message.get("id"), "error": str(err), "status": err.status}
+            return {"id": _id(message), "error": str(err), "status": err.status}
         except ShieldError as err:
-            return {"id": message.get("id"), "error": str(err), "status": 400}
+            return {"id": _id(message), "error": str(err), "status": 400}
 
-    def skipped(message: dict) -> dict:
-        return {"id": message.get("id"), "skipped": True}
+    def skipped(message: Any) -> dict:
+        return {"id": _id(message), "skipped": True}
 
     results = map_until_stopped(one, messages, BATCH_CONCURRENCY, stop, skipped)
     billed = [r["meta"] for r in results if "meta" in r]
@@ -368,3 +380,7 @@ def check_batch(
         "total_cost_usd": sum(meta["cost_usd"] for meta in billed),
         "total_input_tokens": sum(meta["input_tokens"] for meta in billed),
     }
+
+
+def _id(message: Any) -> Any:
+    return message.get("id") if isinstance(message, dict) else None
