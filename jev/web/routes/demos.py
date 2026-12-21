@@ -64,7 +64,7 @@ def shield_rescore(_app: App, body: dict) -> dict:
         raise BadRequest("answers and fact must be objects")
     weights = shield.check_numbers("weights", body.get("weights"))
     policy = shield.check_numbers("policy", body.get("policy"))
-    with bad_request(KeyError, TypeError, ValueError, prefix="Invalid Shield answers: "):
+    with bad_request(KeyError, TypeError, ValueError, OverflowError, prefix="Invalid Shield answers: "):
         return timed(lambda: {"verdict": shield.verdict(answers, fact, weights, policy)})
 
 
@@ -169,7 +169,7 @@ def claims_decide(_app: App, body: dict) -> dict:
     if not isinstance(answers, dict) or not isinstance(facts, dict):
         raise BadRequest("answers and facts must be objects")
     policy = optional_object(body, "policy")
-    with bad_request(KeyError, TypeError, ValueError, prefix="Invalid claim answers: "):
+    with bad_request(KeyError, TypeError, ValueError, OverflowError, prefix="Invalid claim answers: "):
         return timed(lambda: claims.redecide(answers, facts, policy))
 
 

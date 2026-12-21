@@ -1176,6 +1176,27 @@ class HttpTests(unittest.TestCase):
                     self.assertEqual((status, json.loads(response)["error"]), (400, "policy must be an object"))
         self.assertEqual(client.calls, [])
 
+    def test_rescoring_answers_with_numbers_too_large_for_a_float_is_a_bad_request(self):
+        # Rescoring reads answers the page kept from an earlier call. A JSON integer too large for a float in one was a
+        # 500.
+        vendors = self.app.world.state["vendors"]
+        message = {"subject": "One", "body": "Hello", "from_email": "a@harbor.example"}
+        judged = fake_answers(shield.questions(vendors))
+        fact = shield.facts(message, judged, vendors)
+        claim_answers = fake_answers(claims.questions(with_box=False))
+        facts = claims.order_facts(self.app.world, "A-1041")
+        huge = 10**400
+        pressure = dict(judged, pressure=dict(judged["pressure"], score=huge))
+        sure = {qid: dict(answer, confidence=huge) for qid, answer in claim_answers.items()}
+        for path, body in (
+            ("/api/shield/rescore", {"answers": pressure, "fact": fact}),
+            ("/api/shield/rescore", {"answers": judged, "fact": dict(fact, claimed_identity_prob=huge)}),
+            ("/api/claims/decide", {"answers": sure, "facts": facts}),
+        ):
+            with self.subTest(path=path):
+                status, _, response = self.request("POST", path, json.dumps(body), self.post_headers())
+                self.assertIn(status, (200, 400), response)
+
     def test_claims_policy_numbers_too_large_for_a_float_use_the_default(self):
         # As in Counter and Reviews, a value that is no usable number keeps the default. It used to be a 500, after the
         # paid call for a check.
@@ -1283,7 +1304,7 @@ class HttpTests(unittest.TestCase):
                 with suppress(Exception):
                     route(app, Reads())
                 for name in dict.fromkeys(Reads.names):
-                    for value in (None, True, 5, "x", [1], {"a": 1}):
+                    for value in (None, True, False, 0, 5, "", "x", [], [1], {}, {"a": 1}):
                         sent.clear()
                         try:
                             route(app, {name: value})
@@ -1291,6 +1312,24 @@ class HttpTests(unittest.TestCase):
                             with self.subTest(path=path, name=name, value=value):
                                 self.assertNotEqual(error_response(err).status, 500, repr(err))
                                 self.assertEqual(len(sent), 0, "a call before %r" % err)
+
+    def test_a_falsy_unsaved_item_is_refused_instead_of_running_every_saved_test(self):
+        client = FakeClient()
+        self.use(client)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with patch.object(workbench, "WORKBENCH_DIR", Path(folder.name)):
+            questions = {"q": {"type": "noul", "instructions": "Is it?"}}
+            workbench.save_item({"name": "one", "state": "one", "questions": questions})
+            for item in (False, 0, "", [], {}):
+                with self.subTest(item=item):
+                    status, _, response = self.request(
+                        "POST", "/api/workbench/items/run", json.dumps({"item": item}), self.post_headers()
+                    )
+                    self.assertEqual(status, 400, response)
+            with self.assertRaisesRegex(BadRequest, "saved tests or an unsaved request"):
+                call(self.app, "/api/workbench/items/run", {"item": False, "expected_revisions": {}})
+        self.assertEqual(client.calls, [])
 
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
         def reset_world(state, questions):
