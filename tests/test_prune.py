@@ -135,6 +135,9 @@ class PruneTests(unittest.TestCase):
             prune.prune(rows(), ["dept"], target=0.8)
         with self.assertRaises(CalibrationError):
             prune.prune(rows(), ["dept"], target=True)
+        for target in (10**400, -(10**400)):  # too large for a float
+            with self.assertRaisesRegex(CalibrationError, "^target must be one of 0.9, 0.95, 0.99$"):
+                prune.prune(rows(), ["dept"], target=target)
         with self.assertRaises(CalibrationError):
             prune.prune(rows(), ["dept"], bound="upper")
         with self.assertRaises(CalibrationError):
