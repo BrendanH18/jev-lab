@@ -410,7 +410,7 @@ function bulkRetryControls() {
   ];
 }
 
-export function renderBulk() {
+function renderBulk() {
   if (!bulkRetryListening) {
     bulkRetryModel = currentStatus()?.model;
     window.addEventListener("jev:status", onBulkRetryStatus);

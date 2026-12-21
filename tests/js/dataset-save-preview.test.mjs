@@ -49,7 +49,7 @@ function harness({ approve = true, onPreview, onSave } = {}) {
     "handleError",
     "render",
     "confirmReviewDiscard",
-    body("datasetChangeMessage") + "\n" + body("saveDataset") + "; return saveDataset;",
+    `${body("datasetChangeMessage")}\n${body("saveDataset")}; return saveDataset;`,
   )(
     W,
     () => null,

@@ -707,7 +707,7 @@ export function updatePolicy() {
   const tunes = p.tunes;
   // Targets that tune to the same thresholds share one chip. Unreached targets keep their own, since each needs different rows.
   const groups = [];
-  for (const t of tunes && tunes.labeled ? tunes.targets : []) {
+  for (const t of tunes?.labeled ? tunes.targets : []) {
     const key = t.gates === null ? `none-${t.target}` : JSON.stringify(t.gates);
     const same = groups.find((g) => g.key === key);
     if (same) same.targets.push(t.target);

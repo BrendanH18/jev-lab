@@ -30,7 +30,7 @@ function harness(api, settle = () => true) {
     "W",
     "bulkQuestions",
     "canon",
-    "return " + source.match(/const healthContext = (.*);/)[1],
+    `return ${source.match(/const healthContext = (.*);/)[1]}`,
   )(W, () => questions, JSON.stringify);
   const h = (tag, attrs, ...children) => ({ tag, attrs, children });
   const check = new Function(

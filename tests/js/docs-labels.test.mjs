@@ -74,6 +74,7 @@ function jsLiterals(code) {
       if (code[i] === "\\") text += code[i++] + code[i++];
       else if (code[i] === "$" && code[i + 1] === "{") {
         i += 2;
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder that stands for each ${…}
         text += "${}";
         scan(true);
       } else text += code[i++];
@@ -190,7 +191,9 @@ const spans = boldSpans(guide);
 const source = uiSource();
 
 test("only string and template literals count as script text", () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: script source for the scanner, templates and all
   const code = 'x.accuracy; f("Run"); /* "a" */ t = `Add ${n ? `${n} of` : m} row${s}`; /"/.test(y) // "b"\n';
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the scanner's placeholders for each ${…}
   assert.equal(jsLiterals(code), ["Run", "${} of", "Add ${} row${}"].join("\n"));
 });
 

@@ -362,7 +362,7 @@ export function catalogCsv(items) {
     item.guidelines || 0,
     item.saved_at || "",
   ]);
-  return [fields, ...rows].map((row) => row.map(cell).join(",")).join("\r\n") + "\r\n";
+  return `${[fields, ...rows].map((row) => row.map(cell).join(",")).join("\r\n")}\r\n`;
 }
 
 // The server's file name for a dataset name (jev/workbench.py slugify), to warn before replacing one.
@@ -397,23 +397,21 @@ export function matchesDeletedDataset(item, query = "") {
 
 // Catalog downloads deliberately exclude notes, input data, label values and check configuration.
 export function catalogJson(items) {
-  return (
-    JSON.stringify(
-      items.map((item) => ({
-        id: item.id,
-        name: item.name || item.id,
-        rows: item.rows || 0,
-        labeled_rows: item.labeled || 0,
-        questions: item.questions || 0,
-        held_out_rows: item.test?.rows || 0,
-        saved_check: !!item.check,
-        guideline_questions: item.guidelines || 0,
-        saved_at: item.saved_at || "",
-      })),
-      null,
-      2,
-    ) + "\n"
-  );
+  return `${JSON.stringify(
+    items.map((item) => ({
+      id: item.id,
+      name: item.name || item.id,
+      rows: item.rows || 0,
+      labeled_rows: item.labeled || 0,
+      questions: item.questions || 0,
+      held_out_rows: item.test?.rows || 0,
+      saved_check: !!item.check,
+      guideline_questions: item.guidelines || 0,
+      saved_at: item.saved_at || "",
+    })),
+    null,
+    2,
+  )}\n`;
 }
 
 export function catalogPreset(name) {

@@ -65,7 +65,7 @@ export function confirmMessage(est) {
   );
 }
 
-export function errorMessage(e) {
+function errorMessage(e) {
   return (
     `The spend preview failed (${e?.message || e}), so this run's cost and the budget left are unknown. ` +
     "Start it anyway? Cancel to retry the preview."

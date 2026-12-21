@@ -9,7 +9,7 @@
 //     function (the Maclaurin series of erf with pi from Machin's formula, at z / sqrt(2) taken exactly).
 //   - median: exact Fraction arithmetic on the exact values of the doubles.
 // A row is [name, arguments, expected, tolerance]: the tolerance is the largest relative error allowed, 0 means exact,
-// and null stands for a result of null. The tolerances follow the accuracy promised in math.js's header, including
+// and null stands for a result of null. The tolerances follow the accuracy promised in stats.js's header, including
 // its weaker regions (complements of tiny probabilities, subnormal results, huge shapes).
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -17,7 +17,7 @@ import { test } from "node:test";
 import * as math from "../../static/js/stats.js";
 
 // BEGIN REFERENCE TABLE
-const REFERENCE = JSON.parse(String.raw`
+const REFERENCE = JSON.parse(`
 {"values": [
 ["normalQuantile", [0.5], 0, 0],
 ["normalQuantile", [1e-300], -37.0470962993612, 1e-14],
@@ -167,6 +167,7 @@ function binomialSumExact(n, p, from, to) {
 
 test("the module exports exactly the documented names, all functions", () => {
   assert.deepEqual(Object.keys(math).sort(), [...EXPORTS].sort());
+  // biome-ignore lint/performance/noDynamicNamespaceImportAccess: the tests reach every export by name
   for (const name of EXPORTS) assert.equal(typeof math[name], "function", name);
 });
 
@@ -176,6 +177,7 @@ test("every row of the reference table", () => {
   const seen = new Set();
   for (const [name, args, expected, tolerance] of REFERENCE.values) {
     seen.add(name);
+    // biome-ignore lint/performance/noDynamicNamespaceImportAccess: the tests reach every export by name
     near(math[name](...args), expected, tolerance, `${name}(${args.map((a) => JSON.stringify(a)).join(", ")})`);
   }
   assert.deepEqual([...seen].sort(), [...EXPORTS].sort(), "the table covers every export");
@@ -202,11 +204,13 @@ test("a non-number in any position gives null, never NaN and never a throw", () 
     new Number(1),
   ];
   for (const [name, args] of Object.entries(VALID)) {
+    // biome-ignore lint/performance/noDynamicNamespaceImportAccess: the tests reach every export by name
     assert.notEqual(math[name](...args), null, `${name}(${args}) is valid`);
     for (let position = 0; position < args.length; position++) {
       for (const value of bad) {
         const call = args.slice();
         call[position] = value;
+        // biome-ignore lint/performance/noDynamicNamespaceImportAccess: the tests reach every export by name
         assert.equal(math[name](...call), null, `${name} with ${String(value)} at position ${position}`);
       }
     }
@@ -259,6 +263,7 @@ test("over a grid of edge values every result is null or finite, and every proba
     const grid = args.length <= 2 ? values : few;
     const visit = (call) => {
       if (call.length === args.length) {
+        // biome-ignore lint/performance/noDynamicNamespaceImportAccess: the tests reach every export by name
         const result = math[name](...call);
         const ok =
           result === null || typeof result === "boolean" || (typeof result === "number" && Number.isFinite(result));

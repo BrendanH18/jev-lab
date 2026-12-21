@@ -57,9 +57,9 @@ function harness(api) {
     "nextPreparedLabel",
     "$",
     "more",
-    ["agreeQuestions", "labelText", "labelValue", "prepareLabels", "applyPreparedLabels", "prelabelBody"]
+    `${["agreeQuestions", "labelText", "labelValue", "prepareLabels", "applyPreparedLabels", "prelabelBody"]
       .map(body)
-      .join("\n") + "; return { prepareLabels, applyPreparedLabels, prelabelBody };",
+      .join("\n")}; return { prepareLabels, applyPreparedLabels, prelabelBody };`,
   )(
     W,
     api,

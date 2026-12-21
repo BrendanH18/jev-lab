@@ -148,7 +148,7 @@ function runHarness(overrides = {}) {
     messages = [],
     errors = [];
   let previewDone, runDone;
-  const confirmSavedSpend = async (api, kind, request) => {
+  const confirmSavedSpend = async (_api, kind, request) => {
     calls.push(["preview", kind, request]);
     return new Promise((resolve) => {
       previewDone = resolve;
