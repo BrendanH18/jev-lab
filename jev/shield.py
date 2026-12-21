@@ -319,9 +319,17 @@ def _numbers(name: str, value: Any) -> Optional[dict]:
     if not isinstance(value, dict):
         raise ShieldError("%s must be an object" % name)
     for key, number in value.items():
-        if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+        if not _finite(number):
             raise ShieldError("%s.%s must be a number" % (name, key))
     return value
+
+
+def _finite(number: Any) -> bool:
+    """A number verdict() can use: not a bool, NaN or infinity, nor a JSON integer too large for a float."""
+    try:
+        return not isinstance(number, bool) and isinstance(number, (int, float)) and math.isfinite(number)
+    except OverflowError:
+        return False
 
 
 def check(client: JevClient, message: Any, vendors: Dict[str, dict], weights: Any = None, policy: Any = None) -> dict:

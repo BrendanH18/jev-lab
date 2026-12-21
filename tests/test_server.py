@@ -1143,6 +1143,7 @@ class HttpTests(unittest.TestCase):
             ({"weights": {"pressure": True}}, "weights.pressure must be a number"),
             ({"policy": {"review_at": None}}, "policy.review_at must be a number"),
             ({"policy": {"quarantine_at": float("nan")}}, "policy.quarantine_at must be a number"),
+            ({"weights": {"pressure": 10**400}}, "weights.pressure must be a number"),  # too large for a float
         )
         claim = {"order": "A-1041", "image": {"sample": "torn-bag"}, "note": "The bag arrived torn"}
         answers = fake_answers(claims.questions(with_box=False))
@@ -1165,6 +1166,22 @@ class HttpTests(unittest.TestCase):
                     )
                     self.assertEqual((status, json.loads(response)["error"]), (400, "policy must be an object"))
         self.assertEqual(client.calls, [])
+
+    def test_claims_policy_numbers_too_large_for_a_float_use_the_default(self):
+        # As in Counter and Reviews, a value that is no usable number keeps the default. It used to be a 500, after the
+        # paid call for a check.
+        claim = {"order": "A-1041", "image": {"sample": "torn-bag"}, "note": "The bag arrived torn"}
+        answers = fake_answers(claims.questions(with_box=False))
+        decided = {"answers": answers, "facts": claims.order_facts(self.app.world, "A-1041")}
+        policy = {"auto_limit_usd": 10**400}
+        self.use(FakeClient())
+        for path, body in (("/api/claims/check", claim), ("/api/claims/decide", decided)):
+            with self.subTest(path=path):
+                body = json.dumps(dict(body, policy=policy))
+                status, _, response = self.request("POST", path, body, self.post_headers())
+                self.assertEqual(status, 200, response)
+                limit = json.loads(response)["policy"]["auto_limit_usd"]
+                self.assertEqual(limit, claims.DEFAULT_POLICY["auto_limit_usd"])
 
     def test_malformed_messages_fail_before_model_calls(self):
         client = FakeClient()
