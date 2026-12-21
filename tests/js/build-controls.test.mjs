@@ -155,6 +155,16 @@ test("Score duplicate control keeps explicit ordinal ordering", () => {
   assert.equal(harness.edits(), 1);
 });
 
+test("Score duplicate copies the level as typed, which redraws nothing", () => {
+  const row = question("rating", "score"),
+    card = cardHarness(row).nodes();
+  const level = card.find((node) => node.tag === "input" && node.attrs.placeholder === "level 0");
+  level.value = "Lowest";
+  level.events.input();
+  card.find((node) => node.attrs?.["aria-label"] === "Duplicate level 0").attrs.onclick();
+  assert.deepEqual(row.score, ["Lowest", "Lowest", "High"]);
+});
+
 test("instruction and criteria copies contain only the chosen request content and never edit", () => {
   const row = question(),
     harness = cardHarness(row);

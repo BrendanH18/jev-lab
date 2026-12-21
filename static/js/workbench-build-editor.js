@@ -461,7 +461,7 @@ export function renderQuestionCard(row, i) {
                 "Duplicate",
                 edit(() => {
                   if (choice) row.choice = duplicateChoiceOption(row.choice, j);
-                  else row.score.splice(j + 1, 0, entry);
+                  else row.score.splice(j + 1, 0, row.score[j]);
                   marks.splice(j + 1, 0, { key: newKey(), open: false });
                 }),
                 {
