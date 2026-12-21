@@ -69,6 +69,9 @@ def list_items(_app: App, _body: dict) -> dict:
 
 
 def save_item(_app: App, body: dict) -> dict:
+    for name in ("id", "name", "notes"):
+        if body.get(name) is not None and not isinstance(body[name], str):
+            raise BadRequest("%s must be a string" % name)
     item = wb.save_item(body, expected_revision=expected_revision(body))
     return {"item": dict(item, revision=wb.items_revision([item]))}
 
@@ -88,6 +91,10 @@ def _selected_items(body: dict) -> list:
         if body.get("item"):
             raise BadRequest("Choose saved tests or an unsaved request.")
         return wb.load_selected_items(ids, body["expected_revisions"])
+    if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+        raise BadRequest("ids must be a list of saved test ids")
+    if body.get("item") and not isinstance(body["item"], dict):
+        raise BadRequest("item must be an object")
     items = wb.list_items()
     if ids:
         items = [it for it in items if it["id"] in set(ids)]

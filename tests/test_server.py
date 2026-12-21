@@ -9,14 +9,14 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 from unittest.mock import patch
 
 from helpers import FakeClient, call, fake_answers, make_app
 from jev import checks, claims, envfile, find, images, shield, workbench
 from jev.approvals import ApprovalError
-from jev.client import JevClient, JevError
+from jev.client import JevClient, JevError, SpendGuard
 from jev.config import Settings
 from jev.play import Games
 from jev.scenarios import COMMANDS, INBOX
@@ -24,6 +24,7 @@ from jev.shield import ShieldError
 from jev.web.app import STATIC, App, BadRequest
 from jev.web.http import Handler, Server
 from jev.web.pages import CSP, PAGES, read_assets, render_page
+from jev.web.response import error_response
 from jev.web.routes import ROUTES
 
 SHIPPING_PICKS = {
@@ -1208,6 +1209,62 @@ class HttpTests(unittest.TestCase):
                     status, _, response = self.request("POST", path, json.dumps({"text": text}), self.post_headers())
                     self.assertEqual((status, json.loads(response)["error"]), (400, "text must be a string"))
         self.assertEqual(client.calls, [])
+
+    def test_wrong_typed_fields_get_an_answer_and_an_error_spends_nothing(self):
+        """Each field a POST route reads, alone and of the wrong type: never a 500, and never a 400 after a call."""
+        sent = []
+
+        def post(_client, payload):
+            sent.append(payload)
+            answers = fake_answers(payload["questions"])
+            return {"model": "jev-1.14.0", "answers": answers, "usage": {"input_tokens": 1}}
+
+        class Reads(dict):
+            """An empty body that records the fields a route asks it for."""
+
+            names: list = []
+
+            def get(self, name, default=None):
+                self.names.append(name)
+                return super().get(name, default)
+
+            def __getitem__(self, name):
+                self.names.append(name)
+                return super().__getitem__(name)
+
+            def __contains__(self, name):
+                self.names.append(name)
+                return super().__contains__(name)
+
+        models = {"models": [{"name": "jev-latest"}]}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with (
+            patch.object(workbench, "WORKBENCH_DIR", Path(folder.name)),
+            patch.object(JevClient, "_post_system_one", post),
+            patch.object(JevClient, "models", lambda _client: models),
+            patch("traceback.print_exception"),
+        ):
+            # One saved test, so that a selection of saved tests is read.
+            questions = {"q": {"type": "noul", "instructions": "Is it?"}}
+            workbench.save_item({"name": "one", "state": "one", "questions": questions})
+            for (method, path), route in ROUTES.items():
+                if method != "POST":
+                    continue
+                app = self.use(environ={"TYPESAFE_API_KEY": "sk-test"})
+                app.client.guard = SpendGuard(budget_usd=100, rpm=0)
+                Reads.names = []
+                with suppress(Exception):
+                    route(app, Reads())
+                for name in dict.fromkeys(Reads.names):
+                    for value in (None, True, 5, "x", [1], {"a": 1}):
+                        sent.clear()
+                        try:
+                            route(app, {name: value})
+                        except Exception as err:  # noqa: BLE001
+                            with self.subTest(path=path, name=name, value=value):
+                                self.assertNotEqual(error_response(err).status, 500, repr(err))
+                                self.assertEqual(len(sent), 0, "a call before %r" % err)
 
     def test_dispatch_reset_during_model_read_invalidates_the_plan(self):
         def reset_world(state, questions):
