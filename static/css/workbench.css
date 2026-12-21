@@ -123,6 +123,8 @@
   #bulk-retry:empty { display: none; }
   #bulk-retry > .more { flex-basis: 100%; }
   #bulk-retry select { width: auto; }
+  /* A redrawn spend line is blank until its preview arrives: it holds the last preview's space, unseen, meanwhile. */
+  #bulk-retry-spend:empty::before { content: attr(data-held); visibility: hidden; }
   #bulk-retry-list { max-height: 260px; overflow: auto; }
   .retry-row { display: flex; align-items: start; gap: var(--space-2); font-size: var(--text-xs); }
   .bulk-tests { padding: var(--space-3) var(--space-4) 0; }
