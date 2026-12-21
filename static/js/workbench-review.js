@@ -270,7 +270,8 @@ export function queueView(x, q) {
   const rep = q.report;
   const c = rep.counts;
   const gates = rep.gates;
-  const ready = rep.items.filter((i) => queueReady(i, gates));
+  // A held-out test row can be labeled here, but Review never adds it: the server refuses it, and with it the batch.
+  const ready = rep.items.filter((i) => queueReady(i, gates) && i.row?._test !== true);
   const visible = queueVisible(rep.items, gates, q.kindFilter, q.statusFilter, q.sliceField, q.sliceValue);
   const filter = (name, label, options) =>
     h(
@@ -339,6 +340,13 @@ export function queueView(x, q) {
           item.provenance ? "gate matches check" : "unverified · no provenance",
         ),
         done ? h("span", { class: "badge good" }, icon("check"), "ready") : null,
+        item.row?._test === true
+          ? h(
+              "span",
+              { class: "badge warning", title: "Rows held out for testing join a dataset only through its test split" },
+              "held out · not added",
+            )
+          : null,
       ),
       h("div", { class: "row-text" }, rowText(item.row)),
       W.bulk.pictures[item.row?._image]
@@ -863,7 +871,7 @@ async function addQueued(id) {
   if (q.busy) return;
   const rep = q.report;
   // Only as many ready rows as the dataset has room for, in queue order; the rest stay in the queue with their labels.
-  const ready = rep.items.filter((i) => queueReady(i, rep.gates)).slice(0, rep.room);
+  const ready = rep.items.filter((i) => queueReady(i, rep.gates) && i.row?._test !== true).slice(0, rep.room);
   if (!ready.length)
     return toast("The dataset is full: it holds 200 rows. Save these rows as a new dataset instead.", "error");
   const remains = rep.items.some((item) => !ready.includes(item) && Object.keys(q.edits?.[item.line] || {}).length);

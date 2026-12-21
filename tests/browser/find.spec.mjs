@@ -121,27 +121,31 @@ test("Enter queues one explicitly requested search for the edited inputs", async
   expect(searches).toHaveLength(2);
 });
 
-test("connecting a key retries after the old key fails", async ({ page }) => {
-  let release;
-  const pending = new Promise((resolve) => {
-    release = resolve;
+for (const [status, json] of [
+  [401, { error: "Old key failed" }],
+  [403, { error: "Old key not allowed this model", jev_status: 403 }],
+])
+  test(`connecting a key retries after the old key fails with ${status}`, async ({ page }) => {
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    let searches = 0;
+    await page.route("**/api/find", async (route) => {
+      searches++;
+      if (searches === 1) {
+        await pending;
+        await route.fulfill({ status, json });
+      } else await route.continue();
+    });
+    await page.goto(`${app.base}/find`);
+    await expect(page.locator("#search")).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("jev:key")));
+    release();
+    await expect(page.locator("#results .q").first()).toBeVisible();
+    await expect(page.locator(".toast.error")).toHaveCount(0);
+    expect(searches).toBe(2);
   });
-  let searches = 0;
-  await page.route("**/api/find", async (route) => {
-    searches++;
-    if (searches === 1) {
-      await pending;
-      await route.fulfill({ status: 401, json: { error: "Old key failed" } });
-    } else await route.continue();
-  });
-  await page.goto(`${app.base}/find`);
-  await expect(page.locator("#search")).toBeDisabled();
-  await page.evaluate(() => window.dispatchEvent(new Event("jev:key")));
-  release();
-  await expect(page.locator("#results .q").first()).toBeVisible();
-  await expect(page.locator(".toast.error")).toHaveCount(0);
-  expect(searches).toBe(2);
-});
 
 test("connecting a key leaves unsubmitted Find questions and document edits private", async ({ page }) => {
   const searches = [];

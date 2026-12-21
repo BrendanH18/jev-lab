@@ -24,10 +24,9 @@ const row = (line, kind, value) => ({
 
 test("the gate's answer reads as yes, no, text or JSON, never [object Object]", () => {
   const shownAnswer = new Function(`${body("shownAnswer")}; return shownAnswer;`)();
-  assert.deepEqual(
-    [true, false, "billing", 3, null, { x0: 1, y0: 2, x1: 3, y1: 4 }].map(shownAnswer),
-    ["yes", "no", "billing", "3", "no answer", '{"x0":1,"y0":2,"x1":3,"y1":4}'],
-  );
+  const answers = [true, false, "billing", 3, null, { x0: 1, y0: 2, x1: 3, y1: 4 }];
+  const shown = ["yes", "no", "billing", "3", "no answer", '{"x0":1,"y0":2,"x1":3,"y1":4}'];
+  assert.deepEqual(answers.map(shownAnswer), shown);
 });
 
 test("kind and status filters preserve the queue and treat false and zero as ready labels", () => {

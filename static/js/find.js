@@ -201,7 +201,8 @@ async function search() {
     renderDoc();
   } catch (e) {
     if (revision !== S.revision) return;
-    if (e.status === 401) {
+    // The key was refused: missing or wrong (401), or not allowed this model (TypeSafe's 403).
+    if (e.status === 401 || e.data?.jev_status === 403) {
       // A key can connect either before or after the failed search returns. Before, the search runs again with it,
       // so the old key's failure is not worth reporting.
       if (submittedKey !== keyRevision) {

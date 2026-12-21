@@ -209,3 +209,49 @@ test("saving Review labels keeps provenance for the server's second check", asyn
   assert.deepEqual(payload.items[0].provenance, provenance);
   assert.deepEqual(report.items, []);
 });
+
+test("Review adds the ready rows a gate routed and leaves a held-out test row in the queue", async () => {
+  // The server refuses a held-out row, and with it every row sent alongside it.
+  const item = (text, extra = {}) => ({
+    row: { text, ...extra },
+    kind: "review",
+    answers: { topic: "billing" },
+    labels: { topic: "delivery" },
+  });
+  const held = item("A held-out ticket", { _test: true });
+  const fresh = item("A new ticket");
+  const report = { items: [held, fresh], gates: { topic: 0.9 }, room: 20 };
+  const W = { bulk: { checkRuns: { coffee: { queue: { report } } }, dataset: { id: null } } };
+  let payload;
+  const api = async (path, data) => {
+    if (path.endsWith("/add")) {
+      payload = data;
+      return { added: 1, already: 0, audit: null };
+    }
+    return { datasets: [] };
+  };
+  const add = new Function(
+    "W",
+    "api",
+    "render",
+    "toast",
+    "handleError",
+    "queueReady",
+    `async ${body("addQueued")}; return addQueued;`,
+  )(
+    W,
+    api,
+    () => {},
+    () => {},
+    (e) => {
+      throw e;
+    },
+    () => true,
+  );
+  await add("coffee");
+  assert.deepEqual(
+    payload.items.map((i) => i.row.text),
+    ["A new ticket"],
+  );
+  assert.deepEqual(report.items, [held]);
+});
