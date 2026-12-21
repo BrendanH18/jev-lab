@@ -218,7 +218,9 @@
     .wb-grid, .cmp-grid { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 720px) {
-    .btn { max-width: 100%; white-space: normal; }
+    .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    /* Generated code wraps instead of scrolling sideways. Copy and Download use the code itself, never this layout. */
+    .code pre, pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
     /* The name or number keeps its buttons beside it, with the description on the line below. */
     .crit .cr:not(.noul) { grid-template-columns: minmax(0, 1fr) auto auto; }
     .crit .cr:not(.noul) > :nth-child(2) { grid-column: 1 / -1; order: 1; }

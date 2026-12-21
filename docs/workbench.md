@@ -1463,7 +1463,8 @@ The code reads `TYPESAFE_API_KEY` in its own environment and never contains your
 calls the provider directly, without Jev Lab's spending guards or business policies, so review it
 before running it. Pictures load from files named in the snippet (a sample such as `torn-bag.png` from
 `static/img/samples/`, or the picture's reference), so save them beside it first; the SDK snippets pass
-them as `assets`, and curl sends one multipart file part per picture.
+them as `assets`, and curl sends one multipart file part per picture. On a phone, long lines wrap on
+screen; **Copy** still copies the code exactly as written.
 
 ### Keep requests and inputs safe while iterating
 
