@@ -1,7 +1,10 @@
 import json
 import sys
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -25,6 +28,22 @@ def settings(**env):
 
 
 class SpendGuardTests(unittest.TestCase):
+    def test_rate_limit_expires_each_call_separately_without_extending_on_refusal(self):
+        guard = SpendGuard(budget_usd=2, rpm=2)
+        with patch.object(client_mod, "time") as clock:
+            for start in (10, 20):
+                clock.monotonic.return_value = start
+                guard.check()
+            for boundary in (70, 80):
+                with self.subTest(boundary=boundary):
+                    clock.monotonic.return_value = boundary - 0.01
+                    with self.assertRaises(JevError) as error:
+                        guard.check(0.25)
+                    self.assertEqual(error.exception.status, 429)
+                    self.assertEqual(guard.snapshot()["reserved_usd"], 0)
+                    clock.monotonic.return_value = boundary
+                    guard.check()  # exactly 60 seconds after the oldest admission
+
     def test_budget_and_rate_limit(self):
         guard = SpendGuard(budget_usd=0.00003, rpm=2)
         guard.check()
@@ -66,6 +85,49 @@ class SettingsTests(unittest.TestCase):
 
 
 class JevClientTests(unittest.TestCase):
+    def test_overlapping_calls_share_the_budget_and_only_successes_are_billed(self):
+        # Keep one request in flight. A second would fit on its own, but not alongside the first.
+        guard = SpendGuard(budget_usd=0.000004, rpm=10)
+        client = JevClient(settings(), guard)
+        entered, release = threading.Event(), threading.Event()
+        sent = []
+
+        def post(payload):
+            sent.append(payload["state"])
+            if payload["state"] == "first":
+                entered.set()
+                self.assertTrue(release.wait(5))
+                raise JevError("model unavailable", status=503)
+            return dict(RESPONSE)
+
+        client._post_system_one = post
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(client.system_one, "first", QUESTIONS)
+            try:
+                self.assertTrue(entered.wait(5))
+                held = guard.snapshot()
+                self.assertGreater(held["reserved_usd"], 0)
+                with self.assertRaises(JevError) as blocked:
+                    client.system_one("second", QUESTIONS)
+                self.assertEqual(blocked.exception.status, 402)
+                self.assertEqual(guard.snapshot(), held)
+            finally:
+                release.set()
+            with self.assertRaises(JevError) as failed:
+                first.result(timeout=5)
+            self.assertEqual(failed.exception.status, 503)
+
+        self.assertEqual(guard.snapshot()["reserved_usd"], 0)
+        client.system_one("retry", QUESTIONS)
+        # The actual usage exceeded the estimate. The next admission must see that charge.
+        with self.assertRaises(JevError) as exhausted:
+            client.system_one("last", QUESTIONS)
+        self.assertEqual(exhausted.exception.status, 402)
+        self.assertEqual(sent, ["first", "retry"])
+        snapshot = guard.snapshot()
+        self.assertEqual((snapshot["live_calls"], snapshot["input_tokens"], snapshot["reserved_usd"]), (1, 500, 0))
+        self.assertAlmostEqual(snapshot["spent_usd"], 0.000021)
+
     def test_no_key_is_a_clear_401(self):
         c = JevClient(Settings(environ={}, env_file=Path("/nonexistent/.env")))
         with self.assertRaises(JevError) as ctx:

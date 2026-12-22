@@ -67,9 +67,16 @@ dependency. `tests/browser/serve.py` starts the app on loopback with a temporary
 and every model call goes to a stub on loopback, so they need no key and make no paid call:
 
 ```sh
-uv sync --locked && npm ci && npx playwright install --with-deps chromium   # once
-npx playwright test
+sfw uv sync --locked && sfw npm ci && sfw npx playwright install --with-deps --only-shell chromium   # once
+node_modules/.bin/playwright test
 ```
+
+CI runs the browser suite in four parallel jobs. Playwright assigns whole files to jobs so tests that
+share a server stay together. Each job runs up to three files at once. To reproduce **Browser tests (2/4)**,
+run `node_modules/.bin/playwright test --workers=3 --shard=2/4`. Omit `--shard` to run all files.
+The standard Ubuntu runner already has the system libraries for headless Chromium. A fresh Linux
+machine needs the `--with-deps` install above. CI and Boat wrap package installs with
+[Socket Firewall](https://docs.socket.dev/docs/socket-firewall-free).
 
 ### Checks on Boat
 

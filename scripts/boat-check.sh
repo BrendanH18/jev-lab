@@ -420,19 +420,22 @@ if [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" !=
     rm -rf "$tmp"
 fi
 cd "$run"
-uv sync --locked --quiet
+if ! command -v sfw >/dev/null; then
+    npm install -g sfw
+fi
+sfw uv sync --locked --quiet
 # .installed is written only after npm ci succeeds, so a failed install is never reused.
 if [ ! -f "$deps/node/.installed" ] || ! cmp -s package.json "$deps/node/package.json" ||
     ! cmp -s package-lock.json "$deps/node/package-lock.json"; then
     rm -rf "$deps/node" && mkdir -p "$deps/node"
     cp package.json package-lock.json "$deps/node/"
-    (cd "$deps/node" && npm ci --no-audit --no-fund --loglevel=error)
+    (cd "$deps/node" && sfw npm ci --no-audit --no-fund --loglevel=error)
     touch "$deps/node/.installed"
 fi
 # Biome reads .gitignore through git, and the sample-picture check diffs against the index.
 git -c init.defaultBranch=main init -q && git add -A
 ln -sfn "$deps/node/node_modules" node_modules
-echo "boat-check: $(uv run --locked python --version), Node $(node --version), $(nproc) vCPUs" >&2
+echo "boat-check: $(uv run --no-sync python --version), Node $(node --version), $(nproc) vCPUs" >&2
 EOF
 }
 
@@ -446,13 +449,13 @@ check() {
     printf '\n::: %s\n' "$label" >&2
     if ! (eval "$*"); then failed+=("$label"); fi
 }
-check "Ruff" 'uv run --locked ruff check && uv run --locked ruff format --check'
+check "Ruff" 'uv run --no-sync ruff check && uv run --no-sync ruff format --check'
 check "Biome" 'npm run --silent lint -- --colors=off --diagnostic-level=error'
-check "JavaScript syntax" 'for file in $(find static/js -name "*.js" | sort); do node --input-type=module --check <"$file" || exit 1; done'
-check "JavaScript tests" 'uv run --locked node --test --test-reporter=dot tests/js/*.test.mjs'
-check "Python tests (locked SDK)" 'uv run --locked python -m unittest discover tests'
+check "JavaScript syntax" 'find static/js -name "*.js" -print0 | xargs -0 -P 4 -n 1 node --experimental-default-type=module --check'
+check "JavaScript tests" 'uv run --no-sync node --test --test-reporter=dot tests/js/*.test.mjs'
+check "Python tests (locked SDK)" 'uv run --no-sync python -m unittest discover tests'
 # Chromium once per locked Playwright version (a new npm ci clears the marker).
-check "Browser tests" '{ [ -f "$deps/node/.chromium" ] || { npx --no-install playwright install --with-deps chromium >/dev/null && touch "$deps/node/.chromium"; }; } && npx --no-install playwright test --reporter=line'
+check "Browser tests" '{ [ -f "$deps/node/.chromium" ] || { sfw npx --no-install playwright install --with-deps --only-shell chromium >/dev/null && touch "$deps/node/.chromium"; }; } && node_modules/.bin/playwright test --reporter=line'
 check "Sample pictures" 'python3 scripts/draw_samples.py && git add --intent-to-add static/img/samples && git diff --exit-code --stat static/img/samples'
 if [ ${#failed[@]} -gt 0 ]; then
     printf 'boat-check: FAILED: %s\n' "${failed[@]}" >&2

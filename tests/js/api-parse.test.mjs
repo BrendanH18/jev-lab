@@ -9,12 +9,55 @@ import { loadChrome } from "./chrome-dom.mjs";
 
 const {
   browser: b,
-  api: { api, handleError, setStatus },
+  api: { api, currentStatus, handleError, refreshStatus, setStatus },
 } = await loadChrome();
 
 const respond = (res) => {
   globalThis.fetch = async () => res;
 };
+
+test("reads and writes send the page's session token only in the header", async (t) => {
+  const origin = new URL(b.location.href).origin;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (path, opts) => {
+    requests.push(new Request(new URL(path, origin), opts));
+    return Response.json(b.status);
+  });
+  setStatus({ configured: false });
+  const body = { text: "Harbor Coffee" };
+  await api("/api/models");
+  await api("/api/workbench/run", body);
+  b.runTimers(); // the write schedules a status refresh
+  await b.until(() => currentStatus().model === b.status.model);
+  const token = b.find('meta[name="jev-csrf"]').content;
+  assert.ok(token);
+  assert.deepEqual(
+    requests.map((r) => `${r.method} ${r.url}`),
+    [`GET ${origin}/api/models`, `POST ${origin}/api/workbench/run`, `GET ${origin}/api/status`],
+  );
+  for (const request of requests) assert.equal(request.headers.get("X-Jev-Token"), token);
+  assert.equal(requests[1].headers.get("Content-Type"), "application/json");
+  assert.deepEqual(await requests[1].json(), body);
+});
+
+test("a late status response cannot restore a superseded model or notify other panels of it", async (t) => {
+  const response = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", () => response.promise);
+  const published = [];
+  const record = (event) => published.push(event.detail);
+  b.window.addEventListener("jev:status", record);
+  t.after(() => b.window.removeEventListener("jev:status", record));
+
+  setStatus(b.status);
+  const pending = refreshStatus();
+  const newer = { ...b.status, model: "jev-1.14.2" };
+  setStatus(newer);
+  response.resolve(Response.json({ ...b.status, model: "jev-1.14.1" }));
+  assert.deepEqual(await pending, newer);
+  assert.deepEqual(currentStatus(), newer);
+  assert.match(b.find("#key-pill").textContent, /jev-1\.14\.2/);
+  assert.deepEqual(published, []);
+});
 
 test("api returns the parsed body for a valid JSON success", async () => {
   respond({ ok: true, status: 200, json: async () => ({ rows: [1, 2] }) });
