@@ -82,9 +82,10 @@ Python 3.10–3.14.
   are prohibited. The locked-SDK suite runs on Python 3.10–3.14. The browser matrix runs four
   Playwright shards with three workers each. Keep files together because specs share servers and stubs.
   Both matrices run every entry even when one fails.
-- The required **All tests passed** job depends on every other job in `test.yml` and runs lint,
-  format, Node 22 syntax and tests, and sample-picture checks. Add any new test job to its
-  `needs`. Put checks that take seconds in that job as steps to save runner starts.
+- Run lint, formatting, Node 22 syntax and tests, and sample-picture checks together on one
+  standard runner alongside the two matrices (owner, 2026-12-22). Add short checks as steps in
+  that job. The required **All tests passed** job only verifies results. Keep `if: always()` and
+  add every other job in `test.yml` to its `needs` so a failure, skip or cancellation cannot pass.
 - Keep the `uv.lock` audit and CodeQL workflows. Both run on PRs and weekly. CodeQL also runs on
   `main` and covers Actions, JavaScript and Python. Leave GitHub's CodeQL default setup off.
   Never put a model key in GitHub secrets or call the live model from CI.

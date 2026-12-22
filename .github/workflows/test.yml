@@ -72,14 +72,9 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # The check the main ruleset requires. A job that a failed job `needs` is skipped, and a skipped
-  # required check counts as passing, so this runs always() and passes only if every job it needs
-  # passed. The checks that take seconds (lint, JavaScript, sample pictures) run here as steps rather
-  # than on runners of their own.
-  tests-passed:
-    name: All tests passed
-    needs: [test, browser]
-    if: always()
+  # Start the short checks alongside both matrices and share one runner between them.
+  checks:
+    name: Lint, JavaScript and sample pictures
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -137,7 +132,16 @@ jobs:
         run: |
           git add --intent-to-add static/img/samples
           git diff --exit-code --stat static/img/samples
-      # A cancelled run skips the checks left above, so it must not end green.
+
+  # The main ruleset requires this job. A skipped required check can count as passing, so always
+  # run it and require success from every dependency, including both complete matrices.
+  tests-passed:
+    name: All tests passed
+    needs: [test, browser, checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
       - name: Fail when the run was cancelled
         if: cancelled()
         run: exit 1

@@ -78,6 +78,10 @@ The standard Ubuntu runner already has the system libraries for headless Chromiu
 machine needs the `--with-deps` install above. CI and Boat wrap package installs with
 [Socket Firewall](https://docs.socket.dev/docs/socket-firewall-free).
 
+The Python matrix, browser shards and a single job for lint, JavaScript tests and sample pictures
+run in parallel. **All tests passed** requires all three to succeed. If it fails, look at the
+individual job logs for the failing command.
+
 ### Checks on Boat
 
 The maintainer's agents run these checks on [Boat](https://docs.boat.dev) sandboxes rather than on their
