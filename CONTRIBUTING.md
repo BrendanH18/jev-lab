@@ -6,13 +6,15 @@ implementation can be discussed. Please follow the [Code of Conduct](CODE_OF_CON
 
 ## Set up a development checkout
 
-Fork the repository, clone your fork, and create a branch for your change:
+These examples use [Socket Firewall](https://docs.socket.dev/docs/socket-firewall-free) (`sfw`)
+for package installs, as CI and Boat do. Fork the repository, clone your fork, and create a branch for
+your change:
 
 ```sh
 git clone https://github.com/YOUR-USERNAME/jev-lab.git
 cd jev-lab
 git switch -c describe-your-change
-uv sync --locked
+sfw uv sync --locked
 uv run --locked server.py
 ```
 
@@ -45,7 +47,7 @@ Run the same lint and format checks CI runs. Ruff (Python) is a uv dev dependenc
 (JavaScript) an npm dev dependency; neither is imported by the app:
 
 ```sh
-npm ci                                                              # once: install Biome
+sfw npm ci                                                           # once: install Biome
 uv run --locked ruff check && uv run --locked ruff format --check
 npm run lint
 ```
@@ -75,8 +77,7 @@ CI runs the browser suite in four parallel jobs. Playwright assigns whole files 
 share a server stay together. Each job runs up to three files at once. To reproduce **Browser tests (2/4)**,
 run `node_modules/.bin/playwright test --workers=3 --shard=2/4`. Omit `--shard` to run all files.
 The standard Ubuntu runner already has the system libraries for headless Chromium. A fresh Linux
-machine needs the `--with-deps` install above. CI and Boat wrap package installs with
-[Socket Firewall](https://docs.socket.dev/docs/socket-firewall-free).
+machine needs the `--with-deps` install above.
 
 The Python matrix, browser shards and a single job for lint, JavaScript tests and sample pictures
 run in parallel. **All tests passed** requires all three to succeed. If it fails, look at the
@@ -135,7 +136,7 @@ do not require a key.
 
 Keep the application small: Python standard library, vanilla JavaScript, and the official TypeSafe
 SDK. Explain why an added dependency is needed. Update `pyproject.toml` and regenerate `uv.lock`
-with `uv lock`, then verify with `uv sync --locked` and the offline suite. Commit both files when
+with `sfw uv lock`, then verify with `sfw uv sync --locked` and the offline suite. Commit both files when
 the dependency specification changes. CI checks the lockfile on Python 3.10–3.14 and audits `uv.lock` for known
 vulnerabilities (`uv audit --frozen --preview-features audit-command`).
 

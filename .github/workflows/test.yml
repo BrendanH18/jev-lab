@@ -29,8 +29,17 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true
+      # The npm wrapper looks up the latest release on every fresh runner. Pin the Linux
+      # binary instead so no job depends on an unauthenticated GitHub API request.
       - name: Install Socket Firewall
-        run: &firewall npm install -g sfw@2.0.6
+        run: &firewall |
+          url=https://github.com/SocketDev/sfw-free/releases/download/v1.16.1/sfw-free-linux-x86_64
+          sha256=302353af088475ef0aa85afaffe67ef42bd564c437208c92c6a753bc3c4c901d
+          dir=$(mktemp -d "$RUNNER_TEMP/sfw.XXXXXXXX")
+          curl -fsSL --retry 3 --max-time 60 "$url" -o "$dir/sfw"
+          echo "$sha256  $dir/sfw" | sha256sum --check
+          chmod +x "$dir/sfw"
+          echo "$dir" >> "$GITHUB_PATH"
       - name: Install locked dependencies
         run: sfw uv sync --locked --no-dev
       - name: Run tests (no API key needed)

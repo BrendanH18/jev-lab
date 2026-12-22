@@ -34,13 +34,14 @@ uv run --locked python -m unittest discover tests
 PYTHONPATH=tests uv run --locked python -m unittest tests.test_workbench -v
 PYTHONPATH=tests uv run --locked python -m unittest tests.test_workbench.ItemTests.test_save_list_run_delete
 uv run --locked node --test tests/js/*.test.mjs
-npx playwright test                      # headless Chromium, real app and loopback model stub
+node_modules/.bin/playwright test        # headless Chromium, real app and loopback model stub
 uv run --locked ruff check && uv run --locked ruff format --check
 npm run lint                             # Biome
 uv run --locked ruff format && npm run format
 ```
 
-The Boat script bootstraps Socket Firewall with `npm install -g sfw` if absent. For a cold sandbox,
+The Boat script bootstraps Socket Firewall with `npm install -g sfw` if absent. Prefix package
+installs and syncs with `sfw` where they run. For a cold sandbox,
 use `sfw uv sync --locked && sfw npm ci && sfw npx playwright install --with-deps --only-shell chromium`.
 Biome and Playwright are the only npm dependencies and are pinned for development. Match Biome's
 version in `biome.jsonc`'s `$schema`. Fix all lint and format findings.
@@ -82,6 +83,8 @@ Python 3.10–3.14.
   are prohibited. The locked-SDK suite runs on Python 3.10–3.14. The browser matrix runs four
   Playwright shards with three workers each. Keep files together because specs share servers and stubs.
   Both matrices run every entry even when one fails.
+- The test workflow pins the Linux x86_64 Socket Firewall release and its SHA-256 in one YAML
+  anchor. Update the URL and digest together from [Socket's releases](https://github.com/SocketDev/sfw-free/releases).
 - Run lint, formatting, Node 22 syntax and tests, and sample-picture checks together on one
   standard runner alongside the two matrices (owner, 2026-12-22). Add short checks as steps in
   that job. The required **All tests passed** job only verifies results. Keep `if: always()` and
