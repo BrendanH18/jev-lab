@@ -10,7 +10,7 @@ import socket
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from helpers import make_app
 from jev.web.http import SECURITY_HEADERS, Handler, Server
@@ -68,15 +68,25 @@ class ServerCase(unittest.TestCase):
 class ApiAccessTests(ServerCase):
     def test_every_api_route_needs_the_session_token(self):
         self.start()
-        called = []
-        with patch.dict(ROUTES, {key: lambda _app, _body: called.append(key) or {} for key in ROUTES}):
+        # Exercise the real request reader and dispatcher for every endpoint, including new ones.
+        # Replace only the handlers so even an unexpected dispatch cannot change data or spend money.
+        handlers = {key: Mock(return_value={}) for key in ROUTES}
+        with patch.dict(ROUTES, handlers):
             for method, path in ROUTES:
+                payload = {"text": "Harbor Coffee"} if method == "POST" else {}
+                data = json.dumps(payload) if payload else None
+                missing = {"Content-Type": "application/json"}
+                for headers in (missing, {**missing, "X-Jev-Token": "previous-session"}):
+                    with self.subTest(method=method, path=path, headers=headers):
+                        status, _, body = self.request(method, path, data, headers)
+                        self.assertEqual((status, json.loads(body)["reason"]), (403, "token"))
                 with self.subTest(method=method, path=path):
-                    status, _, body = self.request(method, path)
-                    self.assertEqual((status, json.loads(body)["reason"]), (403, "token"))
-            self.assertEqual(called, [])
-            self.assertEqual(self.request("GET", "/api/models", headers=self.headers())[0], 200)
-            self.assertEqual(len(called), 1)
+                    handler = handlers[method, path]
+                    handler.assert_not_called()
+                    status, headers, _ = self.request(method, path, data, self.headers())
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers["Cache-Control"], "no-store")
+                    handler.assert_called_once_with(self.app, payload)
 
     def test_another_site_cannot_list_models_with_the_users_key(self):
         self.start()

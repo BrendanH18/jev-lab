@@ -29,16 +29,31 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true
+      # The npm wrapper looks up the latest release on every fresh runner. Pin the Linux
+      # binary instead so no job depends on an unauthenticated GitHub API request.
+      - name: Install Socket Firewall
+        run: &firewall |
+          url=https://github.com/SocketDev/sfw-free/releases/download/v1.16.1/sfw-free-linux-x86_64
+          sha256=302353af088475ef0aa85afaffe67ef42bd564c437208c92c6a753bc3c4c901d
+          dir=$(mktemp -d "$RUNNER_TEMP/sfw.XXXXXXXX")
+          curl -fsSL --retry 3 --max-time 60 "$url" -o "$dir/sfw"
+          echo "$sha256  $dir/sfw" | sha256sum --check
+          chmod +x "$dir/sfw"
+          echo "$dir" >> "$GITHUB_PATH"
       - name: Install locked dependencies
-        run: uv sync --locked
+        run: sfw uv sync --locked --no-dev
       - name: Run tests (no API key needed)
-        run: uv run --locked python -m unittest discover -v tests
+        run: uv run --no-sync python -m unittest discover -v tests
 
-  # Its own job: installing Chromium takes longer than the steps of the required job below.
+  # Keep each file's shared server and stub together. Playwright assigns new specs automatically.
   browser:
-    name: Browser tests
+    name: Browser tests (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -51,23 +66,24 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      - name: Install Socket Firewall
+        run: *firewall
       - name: Install locked dependencies
-        run: uv sync --locked
+        run: sfw uv sync --locked
       - name: Install Playwright from package-lock.json
-        run: npm ci
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: sfw npm ci
+      # The standard Ubuntu runner already has Chrome's system libraries. Download only the
+      # headless shell matched to our locked Playwright, avoiding a second browser and apt upgrade.
+      - name: Install headless Chromium
+        run: sfw npx --no-install playwright install --only-shell chromium
       - name: Run browser tests (loopback server and model stub, no key)
-        run: npx playwright test --workers=2
+        run: node_modules/.bin/playwright test --workers=3 --shard="$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # The check the main ruleset requires. A job that a failed job `needs` is skipped, and a skipped
-  # required check counts as passing, so this runs always() and passes only if every job it needs
-  # passed. The checks that take seconds (lint, JavaScript, sample pictures) run here as steps rather
-  # than on runners of their own.
-  tests-passed:
-    name: All tests passed
-    needs: [test, browser]
-    if: always()
+  # Start the short checks alongside both matrices and share one runner between them.
+  checks:
+    name: Lint, JavaScript and sample pictures
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -89,31 +105,33 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Install Socket Firewall
+        id: firewall
+        if: ${{ !cancelled() && steps.checkout.conclusion == 'success' }}
+        run: *firewall
       - name: Install Biome from package-lock.json
         id: biome
-        if: ${{ !cancelled() && steps.node.conclusion == 'success' }}
-        run: npm ci
+        if: ${{ !cancelled() && steps.node.conclusion == 'success' && steps.firewall.conclusion == 'success' }}
+        run: sfw npm ci
       # Ruff installs the dev group only, so a failed SDK install cannot hide the lint.
       - name: Lint Python
-        if: ${{ !cancelled() && steps.uv.conclusion == 'success' }}
-        run: uv run --locked --only-group dev ruff check
+        if: ${{ !cancelled() && steps.uv.conclusion == 'success' && steps.firewall.conclusion == 'success' }}
+        run: sfw uv run --locked --only-group dev ruff check
       - name: Check Python formatting
-        if: ${{ !cancelled() && steps.uv.conclusion == 'success' }}
-        run: uv run --locked --only-group dev ruff format --check
+        if: ${{ !cancelled() && steps.uv.conclusion == 'success' && steps.firewall.conclusion == 'success' }}
+        run: sfw uv run --locked --only-group dev ruff format --check
       - name: Lint and check formatting of JavaScript
         if: ${{ !cancelled() && steps.biome.conclusion == 'success' }}
         run: npm run lint
       - name: Check browser modules
         if: ${{ !cancelled() && steps.node.conclusion == 'success' }}
-        run: |
-          for file in $(find static/js -name '*.js' | sort); do
-            node --input-type=module --check < "$file" || exit 1
-          done
+        shell: bash
+        run: find static/js -name '*.js' -print0 | xargs -0 -P 4 -n 1 node --experimental-default-type=module --check
       - name: Test browser modules
-        if: ${{ !cancelled() && steps.node.conclusion == 'success' && steps.uv.conclusion == 'success' }}
+        if: ${{ !cancelled() && steps.node.conclusion == 'success' && steps.uv.conclusion == 'success' && steps.firewall.conclusion == 'success' }}
         # Some tests compare JS calculations to the Python implementation; uv run installs the locked SDK
         # without the dev group, so a failed Ruff install cannot hide them.
-        run: uv run --locked --no-dev node --test tests/js/*.test.mjs
+        run: sfw uv run --locked --no-dev node --test tests/js/*.test.mjs
       - name: Redraw the sample pictures
         id: samples
         if: ${{ !cancelled() && steps.checkout.conclusion == 'success' }}
@@ -123,7 +141,16 @@ jobs:
         run: |
           git add --intent-to-add static/img/samples
           git diff --exit-code --stat static/img/samples
-      # A cancelled run skips the checks left above, so it must not end green.
+
+  # The main ruleset requires this job. A skipped required check can count as passing, so always
+  # run it and require success from every dependency, including both complete matrices.
+  tests-passed:
+    name: All tests passed
+    needs: [test, browser, checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
       - name: Fail when the run was cancelled
         if: cancelled()
         run: exit 1

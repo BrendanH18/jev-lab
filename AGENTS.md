@@ -34,13 +34,15 @@ uv run --locked python -m unittest discover tests
 PYTHONPATH=tests uv run --locked python -m unittest tests.test_workbench -v
 PYTHONPATH=tests uv run --locked python -m unittest tests.test_workbench.ItemTests.test_save_list_run_delete
 uv run --locked node --test tests/js/*.test.mjs
-npx playwright test                      # headless Chromium, real app and loopback model stub
+node_modules/.bin/playwright test        # headless Chromium, real app and loopback model stub
 uv run --locked ruff check && uv run --locked ruff format --check
 npm run lint                             # Biome
 uv run --locked ruff format && npm run format
 ```
 
-For a cold sandbox, use `uv sync --locked && npm ci && npx playwright install --with-deps chromium`.
+The Boat script bootstraps Socket Firewall with `npm install -g sfw` if absent. Prefix package
+installs and syncs with `sfw` where they run. For a cold sandbox,
+use `sfw uv sync --locked && sfw npm ci && sfw npx playwright install --with-deps --only-shell chromium`.
 Biome and Playwright are the only npm dependencies and are pinned for development. Match Biome's
 version in `biome.jsonc`'s `$schema`. Fix all lint and format findings.
 
@@ -60,8 +62,9 @@ Python 3.10–3.14.
 - JavaScript, CSS and JSON: `uv run --locked node --test tests/js/<area>.test.mjs` and
   `npm run --silent lint`. For changed browser modules, also run
   `node --input-type=module --check < static/js/<file>.js`. Files a check writes on Boat never come back.
-- Browser flows: `npx playwright test tests/browser/<flow>.spec.mjs` for the flows a change touches.
-  The warm snapshot has Chromium. A cold sandbox needs `npx playwright install --with-deps chromium`.
+- Browser flows: `node_modules/.bin/playwright test tests/browser/<flow>.spec.mjs` for the flows a change touches.
+  The warm snapshot has Chromium. To reproduce a CI shard, use the command in
+  [CONTRIBUTING.md](CONTRIBUTING.md#verify-your-change).
 - Sample pictures: after changing `scripts/draw_samples.py` or `static/img/samples`, run
   `python3 scripts/draw_samples.py && git add --intent-to-add static/img/samples && git diff --exit-code --stat static/img/samples`.
 - CI runs the full suite on every pushed commit. When a CI job fails, reproduce that job or its
@@ -77,10 +80,15 @@ Python 3.10–3.14.
 ### CI
 
 - Use standard GitHub-hosted `ubuntu-24.04` runners for this public repository. Paid larger runners
-  are prohibited. The locked-SDK suite runs on Python 3.10–3.14. The browser suite has its own job.
-- The required **All tests passed** job depends on every other job in `test.yml` and runs lint,
-  format, Node 22 syntax and tests, and sample-picture checks. Add any new test job to its
-  `needs`. Put checks that take seconds in that job as steps to save runner starts.
+  are prohibited. The locked-SDK suite runs on Python 3.10–3.14. The browser matrix runs four
+  Playwright shards with three workers each. Keep files together because specs share servers and stubs.
+  Both matrices run every entry even when one fails.
+- The test workflow pins the Linux x86_64 Socket Firewall release and its SHA-256 in one YAML
+  anchor. Update the URL and digest together from [Socket's releases](https://github.com/SocketDev/sfw-free/releases).
+- Run lint, formatting, Node 22 syntax and tests, and sample-picture checks together on one
+  standard runner alongside the two matrices (owner, 2026-12-22). Add short checks as steps in
+  that job. The required **All tests passed** job only verifies results. Keep `if: always()` and
+  add every other job in `test.yml` to its `needs` so a failure, skip or cancellation cannot pass.
 - Keep the `uv.lock` audit and CodeQL workflows. Both run on PRs and weekly. CodeQL also runs on
   `main` and covers Actions, JavaScript and Python. Leave GitHub's CodeQL default setup off.
   Never put a model key in GitHub secrets or call the live model from CI.

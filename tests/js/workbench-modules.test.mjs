@@ -4,10 +4,11 @@
 // a bundler: names stay unique, every import names a real export, no module uses another's name without importing
 // it, and every module can be the first one evaluated without touching an import at load time. No browser needed.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { JS_DIR, moduleSources, workbenchModules } from "./workbench-source.mjs";
 
@@ -226,7 +227,10 @@ test("a Workbench module imports every name it uses from another Workbench modul
   }
 });
 
-test("every Workbench module can load first without touching an import at load time", () => {
+// Start with an empty module cache for each entry. Report each order independently so a broken
+// import doesn't hide the rest, and bound the number of Node processes on the runner.
+describe("every Workbench module can load first without touching an import at load time", { concurrency: 3 }, () => {
+  const run = promisify(execFile);
   // A small stand-in for the browser globals and the served page the modules reach for while booting; fetch never answers, so
   // boot() waits forever and the process exits once the modules have evaluated.
   const stub = `
@@ -240,15 +244,15 @@ test("every Workbench module can load first without touching an import at load t
     globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
     globalThis.fetch = () => new Promise(() => {});
   `;
+  const entry = new URL("workbench.js", JS_DIR).href;
   for (const file of workbenchModules) {
-    const first = new URL(file, JS_DIR).href;
-    const entry = new URL("workbench.js", JS_DIR).href;
-    const script = `${stub}\nawait import(${JSON.stringify(first)});\nawait import(${JSON.stringify(entry)});\nconsole.log("loaded");`;
-    const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
-      cwd: fileURLToPath(JS_DIR),
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+    test(file, async () => {
+      const first = new URL(file, JS_DIR).href;
+      const script = `${stub}\nawait import(${JSON.stringify(first)});\nawait import(${JSON.stringify(entry)});\nconsole.log("loaded");`;
+      const { stdout } = await run(process.execPath, ["--input-type=module", "-e", script], {
+        cwd: fileURLToPath(JS_DIR),
+      });
+      assert.equal(stdout.trim(), "loaded");
     });
-    assert.equal(out.trim(), "loaded", `${file} loaded first`);
   }
 });
