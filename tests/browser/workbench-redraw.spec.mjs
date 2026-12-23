@@ -232,6 +232,8 @@ test("a pre-run label redraws its own row and is applied with the rest", async (
   await page.goto(`${app.base}/workbench`);
   const rowsBox = await openBulkWith(page, questions);
   await rowsBox.fill(Array.from({ length: 30 }, (_, i) => ticket(i + 1)).join("\n"));
+  // Browsers without checkVisibility still need the real heights of the cards.
+  await page.evaluate(() => delete Element.prototype.checkVisibility);
   await page.getByRole("button", { name: "Label missing rows" }).click();
   const list = page.locator("#prelabel-queue");
   const topic = (n) => page.getByRole("combobox", { name: `Label topic for row ${n}`, exact: true });

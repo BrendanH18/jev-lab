@@ -54,7 +54,7 @@ function measurer(list) {
     }
     drawn = [];
     if (!width || !list.isConnected) return;
-    if (!list.checkVisibility({ contentVisibilityAuto: true })) {
+    if (list.checkVisibility?.({ contentVisibilityAuto: true }) === false) {
       // The browser would go on using the heights it remembers from when the panel was last in view.
       list.closest(".skip-offscreen")?.addEventListener("contentvisibilityautostatechange", start, { once: true });
       return;
