@@ -583,16 +583,17 @@ class ThrottleTests(unittest.TestCase):
         with patch.object(client_mod, "PATIENCE_S", 0):
             self.assertEqual(int(after(slow, again, None)._window), 8, "it had given up")
 
-    def test_a_retry_after_header_may_be_in_seconds_or_milliseconds_or_unreadable(self):
-        date = "Wed, 21 Oct 2026 07:28:00 GMT"
+    def test_retry_after_accepts_seconds_milliseconds_and_http_dates(self):
         for headers, seconds in (
             ({"retry-after": "3"}, 3),
             ({"retry-after-ms": "250", "retry-after": "3"}, 0.25),
-            ({"retry-after": date}, 0),
+            ({"retry-after": "Thu, 01 Jan 1970 00:01:40 GMT"}, 10),
+            ({"retry-after": "Thu, 01 Jan 1970 00:01:20 GMT"}, 0),
+            ({"retry-after": "unknown"}, 0),
             ({"retry-after": "-1"}, 0),
             ({}, 0),
         ):
-            with self.subTest(headers):
+            with self.subTest(headers), patch.object(time, "time", return_value=90):
                 err = JevError("refused", status=429)
                 err.__cause__ = client_mod.TypeSafeError()
                 err.__cause__.headers = headers

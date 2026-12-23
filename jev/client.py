@@ -15,6 +15,7 @@ import threading
 import time
 from collections import deque
 from contextlib import contextmanager
+from email.utils import parsedate_to_datetime
 from importlib.metadata import PackageNotFoundError, version
 from statistics import median
 from typing import Any, Callable, Dict, Iterator, Optional, Set
@@ -385,9 +386,13 @@ def _retry_after_s(err: BaseException) -> float:
     for name, unit in (("retry-after-ms", 1000), ("retry-after", 1)):
         try:
             return max(0.0, float(headers[name]) / unit)
-        except (KeyError, ValueError):  # not sent, or a date
+        except (KeyError, ValueError):
             continue
-    return 0.0
+    # Retry-After can also be an absolute HTTP date.
+    try:
+        return max(0.0, parsedate_to_datetime(headers["retry-after"]).timestamp() - time.time())
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return 0.0
 
 
 class SpendGuard:

@@ -309,7 +309,7 @@ export function cheapestChip(rep, apply) {
   return h(
     "button",
     {
-      class: "chip",
+      class: "chip wrap-any",
       onclick: () => apply(best.gates),
       title: `${best.wrong} wrong of ${best.automated} automated; ${perK(rep.review_all.per_1000)} per 1,000 rows if every row is reviewed`,
     },

@@ -664,17 +664,21 @@ test("cards that were seen take the width of a window that got narrower", async 
 test("on a phone, a long question name leaves no control out of reach", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${app.base}/workbench`);
+  await page.goto(`${app.base}/workbench#bulk`);
   const [topic, urgent] = ["customer_asks_for_a_refund_or_replacement", "needs_a_reply_before_tomorrow_at_noon"];
   const named = { [topic]: questions.topic, [urgent]: questions.urgent };
-  const rowsBox = await openBulkWith(page, named);
-  const rows = Array.from({ length: 30 }, (_, i) => ticket(i, i < 20 && { [topic]: "billing", [urgent]: true }));
+  const rows = Array.from({ length: 30 }, (_, i) => ticket(i, i < 15 && { [topic]: "billing", [urgent]: true }));
   const unlabeled = rows.map((row) => ({ text: JSON.parse(row).text }));
   await openReviewQueue(page, "Long names", unlabeled, named);
+  // Set the Build questions after the reload in openReviewQueue. Leave both queues long enough to skip offscreen cards.
+  await page.getByRole("tab", { name: "Build", exact: true }).click();
+  const rowsBox = await openBulkWith(page, named);
   await rowsBox.fill(rows.join("\n"));
   await page.getByRole("button", { name: "Run 30 rows" }).click();
   await page.getByRole("button", { name: "Advanced", exact: true }).click();
-  await expect(page.locator("#calibrate svg").first()).toBeAttached();
+  await expect(page.locator("#bulk-table thead")).toContainText(topic);
+  await expect(page.locator("#cal-chart svg")).toBeAttached();
+  await expect(page.locator("#pol-tunes")).toContainText(topic);
   await page.getByRole("button", { name: "Label missing rows" }).click();
   await measured(page.locator("#prelabel-queue"));
   await expect(page.locator(".queue-list.long")).toHaveCount(2);
