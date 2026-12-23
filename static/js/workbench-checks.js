@@ -5,6 +5,7 @@ import { $, h, more, mount } from "./dom.js";
 import { downloadText } from "./download.js";
 import { pct, usd } from "./format.js";
 import { icon, stat } from "./icons.js";
+import { keepBox } from "./keep.js";
 import { copyText, toast } from "./toast.js";
 import { loadModels } from "./workbench-models.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
@@ -52,6 +53,8 @@ export function checkItem(x) {
   model.addEventListener("focus", loadModels);
   model.addEventListener("input", () => {
     run.model = model.value;
+    const asked = $(`#drift-model-${CSS.escape(x.id)}`); // in the form for new rows
+    if (asked) asked.textContent = model.value.trim() || c.model;
   });
   // A button that opens one of the check's panels below the row.
   const toggle = (state, label, title) =>
@@ -69,12 +72,14 @@ export function checkItem(x) {
       label,
     );
   const n = Math.min(x.rows - (x.test?.rows || 0), 200); // a check reruns the rows its gate was tuned on, not the test rows
-  return h(
+  return keepBox(
+    run,
+    "item",
     "div",
     { class: "check-item" },
     h(
       "div",
-      { class: "cluster text-sm" },
+      { class: "cluster text-sm wrap-any" },
       h("span", { class: "badge info" }, icon("check"), "Check"),
       h(
         "span",

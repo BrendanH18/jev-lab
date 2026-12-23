@@ -340,7 +340,7 @@ export function renderCompare() {
           h(
             "p",
             {},
-            "Each row is sent once per variant, so 40 rows make 80 live calls, or 120 when B asks in both orders. They run 8 at a time and count against the session budget. The report scores both variants only on rows both answered, so a stopped run or a failed call cannot tilt the comparison.",
+            "Each row is sent once per variant, so 40 rows make 80 live calls, or 120 when B asks in both orders. They run up to 90 at a time and count against the session budget. The report scores both variants only on rows both answered, so a stopped run or a failed call cannot tilt the comparison.",
           ),
           h(
             "p",

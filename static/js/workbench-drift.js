@@ -1,15 +1,16 @@
 // Drift (jev/drift.py): compare unlabeled new rows with a check's dataset, and label the new traffic it found.
 import { api, handleError } from "./api.js";
-import { h, more, mount } from "./dom.js";
+import { h, more, mount, redraw } from "./dom.js";
 import { downloadText } from "./download.js";
 import { pct, usd } from "./format.js";
 import { icon, stat } from "./icons.js";
+import { cardList, keep, keepBox } from "./keep.js";
 import { photoView } from "./photos.js";
 import { toast } from "./toast.js";
 import { confirmSavedSpend, estimateLine } from "./estimate.js";
 import { W } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
-import { render } from "./workbench.js";
+import { render, renderGuide } from "./workbench.js";
 import { loadPictureUrls, rowsPayload, rowText } from "./workbench-bulk-inputs.js";
 import { refreshLabeledRows } from "./workbench-datasets.js";
 import { agreeQuestions } from "./workbench-dataset-agreement.js";
@@ -61,7 +62,7 @@ export function driftForm(x, run) {
       "p",
       { class: "muted text-sm" },
       "Paste rows the gate will see now, such as this week's traffic. Both the dataset's rows and these are sent to ",
-      h("code", {}, run.model.trim() || x.check.model),
+      h("code", { id: `drift-model-${x.id}` }, run.model.trim() || x.check.model),
       ", one call per row, and compared through the gate.",
     ),
     area,
@@ -329,7 +330,9 @@ export function driftReport(x, run) {
   const d = run.drift;
   const rep = d.report;
   if (rep.recovered)
-    return h(
+    return keepBox(
+      rep,
+      "report",
       "div",
       { class: "check-report stack" },
       h(
@@ -359,7 +362,9 @@ export function driftReport(x, run) {
   const median = (s) => (s.median === null ? "—" : s.median.toFixed(2));
   const pline = (p, on) =>
     h("div", { class: "faint nowrap" }, p === null ? "no test" : `adjusted p ${pval(p)}`, shift(on));
-  return h(
+  return keepBox(
+    rep,
+    "report",
     "div",
     { class: "check-report stack" },
     d.saved
@@ -514,6 +519,13 @@ export function driftReport(x, run) {
   );
 }
 
+// A label changes this section and the guide's list of unsaved work, and nothing else on the page.
+function redrawDriftLabels(id) {
+  const x = W.bulk.datasets.find((saved) => saved.id === id);
+  redraw(`#drift-labels-${CSS.escape(id)}`, () => driftLabels(x, W.bulk.checkRuns[id]));
+  renderGuide();
+}
+
 // Label actual inputs selected by the comparison. These targeted rows never produce an audit score.
 function driftLabels(x, run) {
   const d = run.drift;
@@ -540,8 +552,10 @@ function driftLabels(x, run) {
         { class: "queue-labels" },
         Object.entries(rep.questions).map(([qid, question]) => {
           const select = queueSelect(item, qid, question, () => {
+            const restoring = d.sessionPreview; // the form above shows it
             d.sessionPreview = null;
-            render();
+            if (restoring) render();
+            else redrawDriftLabels(x.id);
           });
           select.disabled = busy;
           return h(
@@ -555,10 +569,16 @@ function driftLabels(x, run) {
         }),
       ),
     );
+  const kept = (item) => {
+    const picture = W.bulk.pictures[item.row._image];
+    return keep(rep, item.line, [item, JSON.stringify(item), busy, picture, W.guides?.peek(x.id)], () => card(item));
+  };
   const n = Math.min(x.rows - (x.test?.rows || 0), 200);
-  return h(
+  return keepBox(
+    rep,
+    "view",
     "div",
-    { class: "stack gap-3" },
+    { class: "stack gap-3", id: `drift-labels-${x.id}` },
     h(
       "div",
       { class: "cluster" },
@@ -600,7 +620,7 @@ function driftLabels(x, run) {
           ),
           agreeQuestions(rep.questions),
           rep.items.length
-            ? h("div", { class: "queue-list" }, rep.items.map(card))
+            ? cardList(rep, rep.items.length, {}, rep.items.map(kept))
             : h("div", { class: "empty" }, "All queued rows have been added."),
           rep.items.length
             ? h(

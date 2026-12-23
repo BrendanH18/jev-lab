@@ -71,14 +71,15 @@ def _folds(folds: Any) -> int:
     return folds
 
 
-def _measure(right: List[bool], auto: List[int], n: int) -> dict:
-    good = sum(right[i] for i in auto)
-    low, high = calibrate.wilson(good, len(auto))
+def _measure(right: int, rows: int, n: int) -> dict:
+    """What automating `rows` out of n labeled ones delivers. right: the rows answered right; both held as bits."""
+    auto, good = rows.bit_count(), (rows & right).bit_count()
+    low, high = calibrate.wilson(good, auto)
     return {
-        "automated": len(auto),
+        "automated": auto,
         "correct": good,
-        "coverage": len(auto) / n if n else 0.0,
-        "accuracy": good / len(auto) if auto else None,
+        "coverage": auto / n if n else 0.0,
+        "accuracy": good / auto if auto else None,
         "low": low,
         "high": high,
     }
@@ -101,9 +102,22 @@ def evaluate(
     calibrate.check_bound(bound)
     folds = _folds(folds)
     prices = cost.parse(costs) if costs is not None else None
-    if isinstance(rows, list):
-        rows = [dict(row, key=_key(row)) if isinstance(row, dict) else row for row in rows]
     qids, data, levels, right = policy.prepared(rows, qids, signal, rules)
+    return validate(qids, data, levels, right, signal, bound, folds, prices, targets)
+
+
+def validate(
+    qids: List[str],
+    data: dict,
+    levels: List[List[int]],
+    right: List[bool],
+    signal: str,
+    bound: str,
+    folds: int = FOLDS,
+    prices: Optional[dict] = None,
+    targets: Tuple[float, ...] = TARGETS,
+) -> dict:
+    """evaluate() on rows already read: the first four as policy.prepared() gives them, prices as cost.parse()."""
     scored = data["scored"]
     everyone = scored + data["held"]  # rows a rule holds fill out their folds, always reviewed
     n = len(everyone)
@@ -122,31 +136,29 @@ def evaluate(
         return base
     fold_all = assign(keys, [item["index"] for item in everyone], folds)
     fold_of = fold_all[: len(scored)]
-    members = [[i for i in range(len(scored)) if fold_of[i] == f] for f in range(folds)]
     sizes = [fold_all.count(f) for f in range(folds)]
     # Thresholds tuned on every row, then on each fold's complement: one search per fold covers every target.
-    whole = policy.search(levels, right, bound, targets)
-    per_fold = []
-    for f in range(folds):
-        train = [i for i in range(len(scored)) if fold_of[i] != f]
-        per_fold.append(policy.search([levels[i] for i in train], [right[i] for i in train], bound, targets))
+    grid, hits = policy.gridded(levels), policy.bits(right)
+    held_out = [policy.bits(f == fold for fold in fold_of) for f in range(folds)]
+    whole = policy.tuned(grid, hits, bound, targets)
+    per_fold = [policy.tuned(grid.part(~rows), hits, bound, targets) for rows in held_out]
 
     def gates(steps: Optional[List[int]]) -> Optional[dict]:
         return None if steps is None else {q: steps[j] / STEPS for j, q in enumerate(qids)}
 
     for t, target in enumerate(targets):
         seen = whole[t]
-        unseen: List[int] = []
+        unseen = 0
         parts = []
         for f in range(folds):
             steps = per_fold[f][t]
-            auto = [] if steps is None else [i for i in members[f] if all(v >= s for v, s in zip(levels[i], steps))]
-            unseen.extend(auto)
-            parts.append(dict(_measure(right, auto, sizes[f]), rows=sizes[f], gates=gates(steps)))
+            auto = 0 if steps is None else held_out[f] & grid.admits(steps)
+            unseen |= auto
+            parts.append(dict(_measure(hits, auto, sizes[f]), rows=sizes[f], gates=gates(steps)))
         reached = [p["gates"] for p in parts if p["gates"] is not None]
         spread = {q: [min(g[q] for g in reached), max(g[q] for g in reached)] for q in qids} if reached else None
-        tuned = _measure(right, policy.admitted(levels, seen), n) if seen is not None else None
-        held = _measure(right, unseen, n)
+        tuned = _measure(hits, grid.admits(seen), n) if seen is not None else None
+        held = _measure(hits, unseen, n)
         gap: Optional[float] = None
         if tuned and tuned["accuracy"] is not None and held["accuracy"] is not None:
             gap = tuned["accuracy"] - held["accuracy"]
@@ -166,7 +178,7 @@ def evaluate(
     if prices is not None:
         priced = cost.row_costs(scored, qids, prices)
         base["cost"] = dict(
-            cost.holdout(levels, right, priced, prices["review"], qids, members, sizes),
+            cost.holdout(grid, right, priced, prices["review"], qids, held_out, sizes),
             review_cost=prices["review"],
             error=prices["error"],
         )

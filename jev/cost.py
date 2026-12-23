@@ -19,7 +19,6 @@ thresholds. When every threshold costs more than reviewing every row, the result
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from itertools import accumulate
 from typing import Any, Iterable, List, Optional, Tuple
 
@@ -91,76 +90,120 @@ def row_costs(scored: List[dict], qids: List[str], prices: dict) -> List[float]:
     return out
 
 
-def search(levels: List[List[int]], value: List[float]) -> Optional[List[int]]:
-    """Grid steps that maximize the summed `value` of the rows they admit, or None when no rows are worth
-    automating. value[i] is the review cost a row saves minus what automating it costs; levels as policy.search."""
-    if not levels:
-        return None
-    n, k = len(levels), len(levels[0])
-    grid = policy.Grid(levels)
-    # Prices as whole numbers of 1 / unit, so that sums are exact whatever order they are added in. Floats divide
-    # by powers of two, so the largest divisor is a multiple of the others.
+def _whole(value: List[float]) -> Tuple[List[int], int]:
+    """Prices as whole numbers of 1 / unit, so that sums are exact whatever order they are added in. Floats divide
+    by powers of two, so the largest divisor is a multiple of the others."""
     ratios = [v.as_integer_ratio() for v in value]
-    unit = max(d for _, d in ratios)
-    worth = [v * (unit // d) for v, d in ratios]
-    # The index of each row's level among each question's steps worth trying: step j admits the row when j <= place.
-    place = [[bisect_right(cuts, lv) - 1 for lv in column] for cuts, column in zip(grid.cuts, grid.columns)]
+    unit = max((d for _, d in ratios), default=1)
+    return [v * (unit // d) for v, d in ratios], unit
+
+
+def cheapest(grid: policy.Grid, worth: List[int], unit: int) -> Optional[List[int]]:
+    """Grid steps that maximize the summed worth of the rows they admit, or None when no rows are worth automating.
+    worth[i] / unit is the review cost that row i saves minus what automating it costs."""
+    if not grid.every:
+        return None
+    columns = grid.columns
+    paying = policy.bits(w >= 0 for w in worth)
 
     def price(total: int) -> float:
         return round(total / unit, _ROUND)
 
-    def members(rows: int) -> List[int]:
-        return [i for i in range(n) if rows >> i & 1]
-
-    def key(steps: List[int]) -> Tuple[float, int, int]:
-        auto = members(grid.admits(steps))
-        return (price(sum(worth[i] for i in auto)), len(auto), -sum(steps))
-
-    def improve(groups: Iterable[Tuple[int, List[int]]], r: int, rest: int) -> Optional[tuple]:
-        """The best (key, step, r's step) that beats `best`, or None. Each group is another question's step and the
-        rows it admits that the groups before it do not; `rest` is the sum of the steps held."""
-        found = None
-        steps = grid.cuts[r][::-1]  # highest first, so that running totals give what each step admits
+    def improve(groups: Iterable[Tuple[int, int]], r: int, rest: int) -> Optional[tuple]:
+        """The best (key, exact total, step, r's step) that beats `best`, or None. Each group is another question's
+        step and the rows it admits that the groups before it do not; `rest` is the sum of the steps held."""
+        found, bar = None, best
+        steps, place = columns[r].cuts[::-1], columns[r].place  # highest first: running totals give what each admits
         last = len(steps) - 1
         val, cnt = [0] * len(steps), [0] * len(steps)
-        most = 0  # the rows that pay to automate, summed alone: no step's total is higher
+        most = 0  # no step's total is higher: the highest there was, plus the rows added since that pay to automate
         for step, rows in groups:
-            for i in rows:
-                val[last - place[r][i]] += worth[i]
-                cnt[last - place[r][i]] += 1
+            for i in policy.members(rows):
+                val[last - place[i]] += worth[i]
+                cnt[last - place[i]] += 1
                 most += max(0, worth[i])
-            if price(most) < best[0]:
+            if price(most) < bar[0]:
                 continue
             sums = list(accumulate(val))
-            top = price(max(sums))
-            if top < (found[0] if found else best)[0]:
+            most = max(sums)
+            top = price(most)
+            if top < bar[0]:
                 continue
             # Of the steps worth the most, the lowest automates the most rows and is the lowest threshold.
             b = next(b for b in range(last, -1, -1) if price(sums[b]) == top)
             here = (top, sum(cnt[: b + 1]), -(rest + step + steps[b]))
-            if here > (found[0] if found else best):
-                found = (here, step, steps[b])
+            if here > bar:
+                bar = here
+                found = (here, sums[b], step, steps[b])
         return found
 
-    right = [v >= 0 for v in value]
-    current = max((steps for steps, _, _ in policy._greedy(levels, right, k)), key=key)
-    best = key(current)
+    # Start from the best state on the greedy path.
+    path = policy.greedy(grid, paying)
+    rows, total = grid.every, sum(worth[i] for i in policy.members(grid.every))
+    states = []
+    for steps, auto, _ in path:
+        kept = grid.admits(steps)
+        total -= sum(worth[i] for i in policy.members(rows ^ kept))
+        rows = kept
+        states.append(((price(total), auto, -sum(steps)), total))
+    best, total = first = max(states, key=lambda state: state[0])
+    current = path[states.index(first)][0][:]
+
+    # Few pairs of thresholds can beat the best, and counting rows rules most of them out without adding up what the
+    # rows are worth. No row is worth over `gain`, and one that costs anything costs at least `loss`, so n rows of
+    # which g pay are worth at most g * gain - (n - g) * loss. For g rows that pay, that caps the n that could match a
+    # total, and policy.lowest() finds whether any cut keeps under such caps.
+    gain, loss = max(0, *worth), min((-w for w in worth if w < 0), default=0)
+    hits = (grid.every & paying).bit_count()
+
+    def caps(least: int) -> List[int]:
+        """For each count of rows that pay, the most rows that with them could be worth `least` in all; 0 if none."""
+        spare = [good * gain - least for good in range(hits + 1)]
+        return [0 if s < 0 else good + s // loss if loss else grid.size for good, s in enumerate(spare)]
+
+    def promising(held: int, one: policy.Column, two: policy.Column, pair: int) -> bool:
+        """Whether cuts on two questions might beat `best` on the rows held: by the total, or at the same price by
+        automating more rows, or as many with the two steps adding up to less than `pair`."""
+        if any(policy.fitting(held, one.admits, two.admits, paying, better, 1)):
+            return True
+        return any(
+            (count, pair - one.cuts[j]) > (best[1], two.cuts[at])
+            for j, count, at in policy.fitting(held, one.admits, two.admits, paying, equal, best[1])
+        )
+
+    still = policy.Column([STEPS] * grid.size)  # a question with one cut, which admits every row
+    changes = 1
+    tried = {}  # `changes` when a pair was last re-chosen: until another pair moves, it is at its best
+    counted = 0  # `changes` when the caps were
     improved = True
     while improved:
         improved = False
-        for q in range(k):
-            for r in range(q, k):
-                held = members(grid.admits(current, (q, r)))
+        for q, one in enumerate(columns):
+            before, after = grid.every, grid.after(current)
+            for column, step in zip(columns[:q], current):
+                before &= column.at[step]
+            for r in range(q, len(columns)):
+                if r > q + 1:
+                    before &= columns[r - 1].at[current[r - 1]]
+                held = before & after[r + 1]
+                if tried.get((q, r)) == changes:
+                    continue
+                if counted != changes:
+                    # A total this close to the best might round to the same price.
+                    close = unit // 10 ** (_ROUND - 1) + abs(total) // 10**14 + 1
+                    better, equal, counted = caps(total + 1), caps(total - close), changes
                 if q == r:  # one question: every step, the others held
-                    groups = [(0, held)]
+                    other, groups, pair = still, [(0, held)], current[q]
                 else:  # two questions: lower q's threshold one step at a time, and take r's best for each
-                    groups = [(step, []) for step in grid.cuts[q]]
-                    for i in held:
-                        groups[place[q][i]][1].append(i)
-                found = improve(reversed(groups), r, sum(current) - current[q] - (current[r] if r != q else 0))
-                if found:
-                    best, current[q], current[r] = found
-                    improved = True
+                    groups = zip(reversed(one.cuts), (held & seat for seat in reversed(one.seats)))
+                    other, pair = one, current[q] + current[r]
+                if total < 0 or promising(held, other, columns[r], pair):
+                    found = improve(groups, r, sum(current) - pair)
+                    if found:
+                        best, total, current[q], current[r] = found
+                        improved = True
+                        changes += 1
+                tried[q, r] = changes
     # Reviewing every row saves nothing and costs nothing extra; it wins only when every gate loses money.
     if best[1] == 0 or best[0] < 0:
         return None
@@ -244,8 +287,10 @@ def evaluate(
     every = list(range(len(levels)))
     out.update(review_all=measure([], right, priced, review, n), automate_all=measure(every, right, priced, review, n))
     if tune:
-        steps = search(levels, [review - c for c in priced])
-        best = measure(policy.admitted(levels, steps) if steps is not None else [], right, priced, review, n)
+        grid = policy.gridded(levels)
+        steps = cheapest(grid, *_whole([review - c for c in priced]))
+        auto = [] if steps is None else list(policy.members(grid.admits(steps)))
+        best = measure(auto, right, priced, review, n)
         out["best"] = dict(best, gates=_gates(qids, steps))
     if gates is not None:
         auto = [i for i, item in enumerate(data["scored"]) if policy._clears(item, gates)]
@@ -268,29 +313,27 @@ def evaluate(
 
 
 def holdout(
-    levels: List[List[int]],
+    grid: policy.Grid,
     right: List[bool],
     priced: List[float],
     review: float,
     qids: List[str],
-    members: List[List[int]],
-    sizes: Optional[List[int]] = None,
+    folds: List[int],
+    sizes: List[int],
 ) -> dict:
     """Cross-validate the cheapest thresholds: for each fold, search on the other folds and route the fold with the
-    result. members[f] lists fold f's row indices into levels; sizes[f], when given, also counts its rows a rule
-    holds, which are always reviewed."""
-    sizes = sizes or [len(m) for m in members]
+    result. folds[f] holds fold f's rows as bits; sizes[f] also counts its rows a rule holds, which are always
+    reviewed."""
     n = sum(sizes)
-    value = [review - c for c in priced]
-    whole = search(levels, value)
-    tuned = measure(policy.admitted(levels, whole) if whole is not None else [], right, priced, review, n)
+    worth, unit = _whole([review - c for c in priced])
+    whole = cheapest(grid, worth, unit)
+    auto = [] if whole is None else list(policy.members(grid.admits(whole)))
+    tuned = measure(auto, right, priced, review, n)
     unseen: List[int] = []
     parts = []
-    for f, held in enumerate(members):
-        size = sizes[f]
-        train = [i for g, rows in enumerate(members) if g != f for i in rows]
-        steps = search([levels[i] for i in train], [value[i] for i in train])
-        auto = [] if steps is None else [i for i in held if all(v >= s for v, s in zip(levels[i], steps))]
+    for held, size in zip(folds, sizes):
+        steps = cheapest(grid.part(~held), worth, unit)
+        auto = [] if steps is None else list(policy.members(held & grid.admits(steps)))
         unseen.extend(auto)
         part = measure(list(range(len(auto))), [right[i] for i in auto], [priced[i] for i in auto], review, size)
         parts.append(dict(part, rows=size, gates=_gates(qids, steps)))

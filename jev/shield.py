@@ -12,10 +12,10 @@ import time
 from typing import Any, Dict, List, Optional
 
 from .client import JevClient, JevError, choice, chosen, noul, ranked, score
-from .workbench import map_until_stopped
+from .workbench import BULK_CONCURRENCY, map_until_stopped
 from .world import BUSINESS
 
-BATCH_CONCURRENCY = 16
+BATCH_FIRST = 16  # an inbox is short: this many messages go out at once, before any answer sets the pace
 
 # Weight = how much a certain "yes" on that signal alone contributes to risk (0..1).
 DEFAULT_WEIGHTS = {
@@ -378,7 +378,7 @@ def check_batch(
     def skipped(message: Any) -> dict:
         return {"id": _id(message), "skipped": True}
 
-    results = map_until_stopped(one, messages, BATCH_CONCURRENCY, stop, skipped)
+    results = map_until_stopped(one, messages, BULK_CONCURRENCY, stop, skipped, BATCH_FIRST)
     billed = [r["meta"] for r in results if "meta" in r]
     return {
         "results": results,

@@ -3,10 +3,12 @@
 import io
 import json
 import math
+import random
 import shutil
 import statistics
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -154,6 +156,15 @@ class EstimateTests(unittest.TestCase):
         self.assertLess(high - low, 0.4)
         self.assertEqual((low, high), drift.interval(ref, new), "seeded")
         self.assertEqual(drift.interval([], new), (None, None))
+
+    def test_resampled_rows_are_the_ones_choice_picks(self):
+        for n in (1, 2, 3, 16, 200, 255, 256, 300):
+            options = [i * 7 % min(n, 256) for i in range(n)]
+            one, two = random.Random(n), random.Random(n)
+            picks = drift._resampler(one, options)
+            for _ in range(5):
+                self.assertEqual(list(picks()), [two.choice(options) for _ in options], n)
+            self.assertEqual(one.random(), two.random(), "the generator is left where choice() leaves it")
 
     def test_groups_with_the_same_counts_draw_apart(self):
         # Two groups that are each 9 of 10 right are two uncertain accuracies, not one: averaging them over
@@ -371,13 +382,33 @@ class RunTests(Temp):
         class Broke(FakeClient):
             def system_one(self, *a, **kw):
                 self.calls.append(a)
+                time.sleep(0.02)
                 raise JevError("Budget reached", 402)
 
         broke = Broke()
         rep = drift.run(broke, "tickets", "a\nb")
         self.assertEqual(rep["status"], "error")
         self.assertIn("stopped early: Budget reached", rep["reasons"][0])
-        self.assertLessEqual(len(broke.calls), 12, "the new rows were never sent")
+        self.assertLessEqual(len(broke.calls), 8, "none after the first refusal, so none of the new rows")
+
+    def test_a_budget_stop_answers_the_dataset_before_the_new_rows(self):
+        class Budget(FakeClient):
+            def system_one(self, *a, **kw):
+                if len(self.calls) == limit:
+                    raise JevError("Budget reached", 402)
+                return super().system_one(*a, **kw)
+
+        for limit, what, missing, answered, gate in (
+            (5, "dataset rows", "7 of 12", (5, 0), "error"),
+            (13, "new rows", "2 of 3", (12, 1), "pass"),
+        ):
+            with self.subTest(limit=limit), patch.object(workbench, "BULK_CONCURRENCY", 1):
+                rep = drift.run(Budget(self.client().picker), "tickets", "new 0\nnew 1\nnew 2")
+                self.assertEqual((rep["status"], rep["calls"], rep["input_tokens"]), ("error", limit, limit * 1000))
+                self.assertEqual((rep["reference"]["answered"], rep["new"]["answered"]), answered)
+                self.assertEqual(rep["reasons"][0], "The run of the %s stopped early: Budget reached" % what)
+                self.assertIn("%s %s got no answer" % (missing, what), rep["reasons"][1])
+                self.assertEqual(rep["check_status"], gate)
 
     def test_rejects(self):
         with self.assertRaisesRegex(WorkbenchError, "Paste the new rows"):

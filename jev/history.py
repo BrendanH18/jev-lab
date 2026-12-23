@@ -114,7 +114,7 @@ def _entry(dataset_id: str, path: Path, current: Optional[bytes], *, report_read
         out["current"] = data == current
         dataset = workbench._decode_dataset(data, dataset_id)
         rows = dataset["rows"]
-        summary = workbench.dataset_summary(dataset)
+        summary = workbench.dataset_summary(dataset, revised=False)
         questions = dataset.get("questions")
         out.update(
             name=dataset.get("name"),

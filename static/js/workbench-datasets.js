@@ -3,6 +3,7 @@ import { api, handleError } from "./api.js";
 import { $, h, more } from "./dom.js";
 import { downloadText } from "./download.js";
 import { icon } from "./icons.js";
+import { keepBox } from "./keep.js";
 import { copyText, toast } from "./toast.js";
 import {
   catalogDefaults,
@@ -326,7 +327,10 @@ export function renderDatasets() {
     d.withQuestions = withQ.checked;
   });
   const catalogOrder = sortedCatalog(b.datasets, filters.sort);
-  return h(
+  // The boxes around a check's Review queue stay in the page, so a redraw does not lay out its 200 rows again.
+  return keepBox(
+    b,
+    "datasets",
     "div",
     { class: "panel datasets", id: "datasets" },
     h(
@@ -345,7 +349,9 @@ export function renderDatasets() {
         "Unsaved rows or labels",
       ),
     ),
-    h(
+    keepBox(
+      b,
+      "datasets body",
       "div",
       { class: "panel-body stack gap-3" },
       h(
@@ -380,7 +386,10 @@ export function renderDatasets() {
           )
         : null,
       b.datasets.length
-        ? [datasetSearchControls(filters), h("div", { id: "dataset-search-results" }, catalogOrder.map(datasetItem))]
+        ? [
+            datasetSearchControls(filters),
+            keepBox(b, "dataset list", "div", { id: "dataset-search-results" }, catalogOrder.map(datasetItem)),
+          ]
         : null,
       more(
         "datasets",
@@ -396,9 +405,11 @@ function datasetItem(x) {
   const b = W.bulk;
   const loaded = x.id === b.dataset.id;
   const copyable = canCopyDataset(x);
-  return h(
+  const item = keepBox(
+    b,
+    `dataset ${x.id}`,
     "div",
-    { class: "item dataset-search-item", "data-dataset-id": x.id, hidden: !matchesCatalog(x, b.datasetSearch) },
+    { class: "item dataset-search-item", "data-dataset-id": x.id },
     h(
       "div",
       { class: "dataset-head" },
@@ -465,6 +476,8 @@ function datasetItem(x) {
     W.guides?.panel(x),
     loaded ? datasetHistory.panel(x.id) : null,
   );
+  item.hidden = !matchesCatalog(x, b.datasetSearch);
+  return item;
 }
 
 // Filtering keeps every queue mounted, so hidden human edits remain intact.

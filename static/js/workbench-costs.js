@@ -513,7 +513,7 @@ async function runHoldout(state, id, qids) {
     const { costs } = costsPayload();
     const rules = state === W.bulk.policy ? policyRules() : ""; // Calibrate's single question ignores Policy's rules
     const report = await api("/api/workbench/holdout", {
-      rows: policyRows(questions),
+      rows: policyRows(questions, { inputs: true }),
       questions,
       signal: state.signal,
       bound: state.bound,

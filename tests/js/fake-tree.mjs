@@ -10,6 +10,11 @@ export const h = (tag, attrs = {}, ...children) => ({
   },
 });
 
+// keep.js's keep(), keepBox() and cardList() without the keeping: these trees are read once.
+export const keep = (_owner, _key, _inputs, draw) => draw();
+export const keepBox = (_owner, _key, tag, attrs, ...children) => h(tag, attrs, ...children);
+export const cardList = (_owner, _total, attrs, ...cards) => h("div", { ...attrs, class: "queue-list" }, ...cards);
+
 // A node and everything under it, text included only as its parent's children.
 export const descendants = (node) => [
   node,

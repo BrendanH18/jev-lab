@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { labelShortcut, nextLabel, labelProgress, visibleLabels } from "../../static/js/prelabel.js";
+import { cardList, keepBox } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const items = [
@@ -50,6 +51,8 @@ test("shortcut is scoped to the labeling panel, follows focus, and never applies
   state.status = "ready";
   const calls = [];
   const renderPanel = new Function(
+    "keepBox",
+    "cardList",
     "W",
     "prelabelContext",
     "labelProgress",
@@ -63,6 +66,8 @@ test("shortcut is scoped to the labeling panel, follows focus, and never applies
     "more",
     `${body("prelabelBody")}; return prelabelBody;`,
   )(
+    keepBox,
+    cardList,
     { bulk: { prelabel: state } },
     () => "current",
     labelProgress,
@@ -107,8 +112,9 @@ test("next navigation focuses the destination label control", () => {
     "W",
     "prelabelContext",
     "nextLabel",
-    "render",
+    "redrawPrelabel",
     "$",
+    "centerCard",
     `${body("nextPreparedLabel")}; return nextPreparedLabel;`,
   )(
     { bulk: { prelabel: state } },
@@ -116,6 +122,7 @@ test("next navigation focuses the destination label control", () => {
     nextLabel,
     () => calls.push("render"),
     () => target,
+    (card) => card.scrollIntoView(),
   );
   navigate(-1);
   assert.equal(state.nextIndex, 7);

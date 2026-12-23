@@ -23,7 +23,7 @@ are ever saved, never answers.
 from __future__ import annotations
 
 import statistics
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from . import calibrate, checks, holdout, policy, workbench
 from .calibrate import STEPS, CalibrationError
@@ -35,36 +35,10 @@ SIDES = ("current", "candidate")
 CHANGED_SHOWN = 20
 
 
-def _policy_rows(results: List[dict], gates: Dict[str, float]) -> List[dict]:
-    """checks.evaluate's rows for policy: every answered row, with its labels for the gated questions."""
-    return [
-        {
-            "index": r["index"],
-            "answers": r["answers"],
-            "key": checks._row_text(r.get("row")),
-            "row": r.get("row"),
-            "labels": {q: v for q, v in (r.get("expect") or {}).items() if q in gates},
-        }
-        for r in results
-        if isinstance(r.get("answers"), dict)
-    ]
-
-
-def _scored(results: List[dict], check: dict) -> Dict[Any, dict]:
-    """Each labeled row's policy result under the check's gate, by row index; {} when the answers cannot be read."""
-    try:
-        rep = policy.evaluate(
-            _policy_rows(results, check["gates"]), check["gates"], check["signal"], check.get("rules")
-        )
-    except CalibrationError:
-        return {}
-    return {r["index"]: r for r in rep["rows"]}
-
-
-def paired(current: List[dict], candidate: List[dict], check: dict) -> dict:
+def paired(current: Optional[dict], candidate: Optional[dict]) -> dict:
     """Compare the two runs row by row over the labeled rows both answered: whether every gated answer is right
-    on each side, and whether each side's gate automates the row."""
-    a, b = _scored(current, check), _scored(candidate, check)
+    on each side, and whether each side's gate automates the row. Each side is Policy's report on it, or None."""
+    a, b = ({r["index"]: r for r in rep["rows"]} if rep else {} for rep in (current, candidate))
     both = [i for i in a if i in b]
     counts = {"both_right": 0, "current_only": 0, "candidate_only": 0, "both_wrong": 0}
     for i in both:
@@ -81,9 +55,27 @@ def paired(current: List[dict], candidate: List[dict], check: dict) -> dict:
     return out
 
 
-def changed(current: List[dict], candidate: List[dict], check: dict) -> dict:
+def _shown(reading: Union[dict, CalibrationError], signal: str) -> Callable[[dict, str], str]:
+    """calibrate.read()'s answer to a question on one of a run's rows, out of what checks.read() gave where it can."""
+    known = isinstance(reading, dict)
+    types = reading["types"] if known else {}
+    rows = {item["index"]: item["shown"] for item in reading["routed"]} if known else {}
+
+    def shown(result: dict, qid: str) -> str:
+        answer = result["answers"][qid]
+        if result["index"] in rows and answer.get("type") == types[qid]:
+            return rows[result["index"]][qid][0]
+        return calibrate.read(answer, signal)[0]
+
+    return shown
+
+
+def changed(
+    current: List[dict], candidate: List[dict], check: dict, readings: Sequence[Union[dict, CalibrationError]]
+) -> dict:
     """For each gated question, on how many rows both runs answered the two versions gave a different answer.
-    Labels are not needed, so every answered row counts."""
+    Labels are not needed, so every answered row counts. readings: what checks.read() gave for each run."""
+    before, after = (_shown(reading, check["signal"]) for reading in readings)
     by_index = {r["index"]: r for r in candidate if isinstance(r.get("answers"), dict)}
     per = {q: {"qid": q, "rows": 0, "changed": 0} for q in check["gates"]}
     rows = []
@@ -94,8 +86,7 @@ def changed(current: List[dict], candidate: List[dict], check: dict) -> dict:
         moved = {}
         for q in check["gates"]:
             try:
-                was, _ = calibrate.read(r["answers"][q], check["signal"])
-                now, _ = calibrate.read(other["answers"][q], check["signal"])
+                was, now = before(r, q), after(other, q)
             except (KeyError, TypeError, ValueError):
                 continue
             per[q]["rows"] += 1
@@ -117,22 +108,19 @@ def changed(current: List[dict], candidate: List[dict], check: dict) -> dict:
     return {"questions": list(per.values()), "rows": rows[:CHANGED_SHOWN], "rows_total": len(rows)}
 
 
-def retune(results: List[dict], check: dict) -> dict:
+def retune(check: dict, reading: Union[dict, CalibrationError]) -> dict:
     """Thresholds tuned on these answers at the check's accuracy target and bound, and what five-fold
     cross-validation says they deliver on rows they were not tuned on. gates is None when no thresholds reach the
-    target on these rows."""
-    qids = list(check["gates"])
-    rows = _policy_rows(results, check["gates"])
-    target = check["min_accuracy"]
-    try:
-        _, _, levels, right = policy.prepared(rows, qids, check["signal"], check.get("rules"))
-        steps = policy.search(levels, right, check["bound"], (target,))[0]
-        cv = holdout.evaluate(rows, qids, check["signal"], check["bound"], rules=check.get("rules"), targets=(target,))
-    except CalibrationError as err:
-        return {"gates": None, "problem": str(err), "unseen": None}
-    unseen = None
+    target on these rows. reading: what checks.read() gave for these answers."""
+    if isinstance(reading, CalibrationError):
+        return {"gates": None, "problem": str(reading), "unseen": None}
+    qids, target = list(check["gates"]), (check["min_accuracy"],)
+    data, levels, right = policy.searchable(reading)
+    cv = holdout.validate(qids, data, levels, right, check["signal"], check["bound"], targets=target)
+    gates = unseen = None
     if cv["targets"]:
         t = cv["targets"][0]
+        gates = t["tuned"] and t["tuned"]["gates"]  # the same search, on every row
         u = t["unseen"]
         unseen = {
             "folds": cv["folds"],
@@ -144,7 +132,8 @@ def retune(results: List[dict], check: dict) -> dict:
             "unreached": t["unreached"],
             "below": t["below"],
         }
-    gates = None if steps is None else {q: steps[j] / STEPS for j, q in enumerate(qids)}
+    elif steps := policy.search(levels, right, check["bound"], target)[0]:  # too few rows to hold any out
+        gates = {q: step / STEPS for q, step in zip(qids, steps)}
     return {
         "gates": gates,
         "problem": None,
@@ -177,14 +166,14 @@ def _judged(rep: dict) -> dict:
 def compare(current: dict, candidate: dict, check: dict) -> dict:
     """The report for two Bulk runs (workbench.run_bulk results) of a check's dataset: current is the version the
     check was tuned on, candidate the version it may move to."""
-    now = checks.evaluate(current["results"], check, current["stopped"])
-    kept = checks.evaluate(candidate["results"], check, candidate["stopped"])
-    tuned = retune(candidate["results"], check)
+    was, new = (checks.read(run["results"], check) for run in (current, candidate))
+    now, scored_now = checks.judge(current["results"], check, current["stopped"], was)
+    kept, scored_new = checks.judge(candidate["results"], check, candidate["stopped"], new)
+    tuned = retune(check, new)
     retuned = None
     if tuned["gates"] is not None:
-        retuned = _judged(
-            checks.evaluate(candidate["results"], dict(check, gates=tuned["gates"]), candidate["stopped"])
-        )
+        proposed = dict(check, gates=tuned["gates"])
+        retuned = _judged(checks.judge(candidate["results"], proposed, candidate["stopped"], new)[0])
     reasons: List[str] = []
     if now["status"] == "error":
         reasons += ["The run of the version the check was tuned on: %s" % r for r in now["reasons"]]
@@ -208,8 +197,8 @@ def compare(current: dict, candidate: dict, check: dict) -> dict:
         "current": _judged(now),
         "candidate": _judged(kept),
         "retuned": dict(tuned, report=retuned),
-        "paired": paired(current["results"], candidate["results"], check),
-        "changed": changed(current["results"], candidate["results"], check),
+        "paired": paired(scored_now, scored_new),
+        "changed": changed(current["results"], candidate["results"], check, (was, new)),
     }
 
 
@@ -244,19 +233,7 @@ def prepare(dataset_id: str, candidate: Any, *, preview_revision: Any = None) ->
 def run(client: JevClient, dataset_id: str, candidate: Any, *, preview_revision: Any = None) -> dict:
     """Ask the check's tuned-on version and `candidate` every row of the dataset, and say whether the check can move."""
     dataset, check, current, candidate, questions = prepare(dataset_id, candidate, preview_revision=preview_revision)
-    ran = {"current": workbench.run_tuning_rows(client, dataset, questions, current)}
-    if ran["current"]["stopped"]:  # a missing key or the budget: the candidate would stop too
-        ran["candidate"] = {
-            "results": [],
-            "rows": len(workbench.tuning_rows(dataset)),
-            "completed": 0,
-            "stopped": ran["current"]["stopped"],
-            "cost_usd": 0.0,
-            "input_tokens": 0,
-            "wall_ms": 0.0,
-        }
-    else:
-        ran["candidate"] = workbench.run_tuning_rows(client, dataset, questions, candidate)
+    ran = dict(zip(SIDES, workbench.run_tuning_rows(client, dataset, questions, current, candidate)))
     report = compare(ran["current"], ran["candidate"], check)
     sides = {"current": _side(ran["current"], current), "candidate": _side(ran["candidate"], candidate)}
     notes: List[str] = []

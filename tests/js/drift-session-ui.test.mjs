@@ -130,7 +130,11 @@ test("download strips all report fields and sends only original inputs, position
 test("a recovered report renders the labeling queue without reading model statistics", () => {
   const s = setup({ empty: true });
   s.d.report = { recovered: true, labeling: queue() };
-  const report = make("driftReport", { h: (_tag, _attrs, ...children) => children, driftLabels: () => "Human queue" });
+  const report = make("driftReport", {
+    h: (_tag, _attrs, ...children) => children,
+    keepBox: (_owner, _key, _tag, _attrs, ...children) => children,
+    driftLabels: () => "Human queue",
+  });
   assert.match(JSON.stringify(report({}, s.run)), /Recovered human labeling queue/);
 });
 

@@ -9,6 +9,7 @@ import { loadChrome, makeEvent } from "./chrome-dom.mjs";
 
 const { browser: b, dom } = await loadChrome();
 const { h, mount, focusLost } = dom;
+const { keep, keepBox } = await import("../../static/js/keep.js");
 const doc = b.document;
 
 function panel() {
@@ -143,6 +144,55 @@ test("a fallback keeps the lost control through an enclosing redraw, and a later
   mount(outer.querySelector("#retry"), h("button", { id: "retry-run" }, "Retry"));
   assert.equal(doc.activeElement, outer.querySelector("#retry-run"));
   outer.remove();
+});
+
+test("a control that stays in the page through a redraw is not focused again", () => {
+  const el = panel();
+  const input = h("input", { "aria-label": "Rows" });
+  const box = h("div", {}, input);
+  mount(el, h("p", {}, "Before"), box, h("p", {}, "Below"));
+  input.focus();
+  let asked = 0;
+  input.focus = () => asked++;
+  mount(el, h("b", {}, "New"), box, h("p", {}, "After"));
+  assert.deepEqual(
+    [...el.childNodes].map((node) => node.textContent),
+    ["New", "", "After"],
+  );
+  assert.equal(doc.activeElement, input);
+  assert.equal(asked, 0, "asking again would lay out the page and scroll it to the control");
+  assert.equal(el.hasAttribute("data-focus-fallback"), false);
+  el.remove();
+});
+
+test("place() puts the nodes in order around the ones that stay", () => {
+  const el = panel();
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => h("i", {}, name));
+  const shown = () => el.textContent;
+  dom.place(el, [a, null, [b, c]]);
+  assert.equal(shown(), "abc");
+  dom.place(el, [d, c, a]);
+  assert.equal(shown(), "dca");
+  assert.equal(b.parentNode, null);
+  dom.place(el, []);
+  assert.equal(shown(), "");
+  el.remove();
+});
+
+test("keep() reuses a node only while every input is the same, and for its own owner", () => {
+  const [report, item] = [{}, { labels: {} }];
+  let drawn = 0;
+  const card = (owner, key, ...inputs) => keep(owner, key, inputs, () => h("div", {}, `drawing ${++drawn}`));
+  const first = card(report, 1, item, "{}", false);
+  assert.equal(card(report, 1, item, "{}", false), first);
+  assert.notEqual(card(report, 2, item, "{}", false), first);
+  assert.notEqual(card({}, 1, item, "{}", false), first, "another report never shows this one's rows");
+  const labeled = card(report, 1, item, '{"topic":"billing"}', false);
+  assert.notEqual(labeled, first);
+  assert.notEqual(card(report, 1, item, "{}", false), first, "only the last drawing is kept");
+  const list = keepBox(report, "list", "div", { class: "queue-list" }, first, labeled);
+  assert.equal(keepBox(report, "list", "div", { class: "queue-list" }, labeled), list);
+  assert.deepEqual([...list.childNodes], [labeled]);
 });
 
 test("a container that is already focusable keeps its tabindex", () => {

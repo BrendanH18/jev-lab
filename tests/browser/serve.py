@@ -41,6 +41,7 @@ def main() -> int:
                 "TYPESAFE_BASE_URL": stub,
                 "TYPESAFE_DEFAULT_MODEL": "jev-1.14.0",
                 "JEV_LAB_QUIET": "1",
+                "JEV_LAB_RPM": "1000",  # a spec's tests may send more than 120 calls a minute between them
                 **budget,
             },
             env_file=folder / ".env",

@@ -551,7 +551,7 @@ test("saved checks and version comparisons ignore repeat clicks and require a fr
         model: "jev-1.13.0",
         preview_revision: expect.stringMatching(/^[0-9a-f]{64}$/),
       });
-      expect(calls.slice(before)).toEqual(upgrade ? ["jev-1.14.0", "jev-1.13.0"] : ["jev-1.13.0"]);
+      expect(calls.slice(before).sort()).toEqual(upgrade ? ["jev-1.13.0", "jev-1.14.0"] : ["jev-1.13.0"]);
     }
   } finally {
     await app.close();
@@ -592,7 +592,7 @@ test("an old comparison cannot overwrite a check moved in another tab", async ({
     const fresh = await move(page, "Move to jev-1.15.0, new thresholds");
     expect(fresh.ok()).toBe(true);
     expect((await fresh.json()).dataset.check).toMatchObject({ model: "jev-1.15.0", gates: { refund: 0 } });
-    expect(calls.slice(4)).toEqual(["jev-1.16.0", "jev-1.15.0"]);
+    expect(calls.slice(4).sort()).toEqual(["jev-1.15.0", "jev-1.16.0"]);
   } finally {
     await app.close();
   }

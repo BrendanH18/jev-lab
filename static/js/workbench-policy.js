@@ -4,6 +4,7 @@ import { api, handleError } from "./api.js";
 import { $, debounce, h, mount } from "./dom.js";
 import { pct } from "./format.js";
 import { icon, stat } from "./icons.js";
+import { nextTask } from "./keep.js";
 import { copyText, toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
@@ -318,13 +319,13 @@ export function policyRules() {
   const r = W.bulk.rules;
   return r.hold && r.applied && r.report?.rules.length ? r.applied : "";
 }
-export function policyRows(qids, results = tuningResults(W.bulk.result)) {
+// `inputs` adds what each row says, which only Holdout reads: it keeps rows with the same input in one fold.
+export function policyRows(qids, { results = tuningResults(W.bulk.result), inputs = false } = {}) {
   const b = W.bulk;
   const rules = policyRules();
   return results.map((r) => ({
     index: r.index,
-    row: r.row, // the server groups exact inputs for folds, ignoring labels and test markers
-    key: rowText(r.row),
+    ...(inputs ? { row: r.row, key: rowText(r.row) } : {}),
     // With rules, every answer: a rule may read a question no gate does.
     answers: Object.fromEntries(
       (rules ? Object.keys(r.answers) : qids).filter((q) => r.answers[q]).map((q) => [q, r.answers[q]]),
@@ -421,9 +422,14 @@ export async function repolicy() {
   await rerule(); // Policy reads the rules the report accepted, so check them first
   clearHoldout(W.bulk.policy);
   clearPrune(W.bulk.policy);
-  retunePolicy().then(updatePolicy);
-  recheapPolicy().then(updatePolicy);
-  await rescorePolicy();
+  // Each sends every row, so they take turns with the page (recalibrate() in workbench-calibrate.js).
+  for (const part of [retunePolicy, recheapPolicy]) {
+    await nextTask();
+    if (!W.bulk.result) return; // the rows were replaced while this waited
+    part().then(updatePolicy);
+  }
+  await nextTask();
+  if (W.bulk.result) await rescorePolicy();
 }
 const rescoreSoon = debounce(async () => {
   if (!W.bulk.result) return; // the rows were replaced while this waited

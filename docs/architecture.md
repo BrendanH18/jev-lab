@@ -69,10 +69,28 @@ imports, so keep static imports in the form `import { a } from "./name.js";`.
 | Module | Holds |
 | --- | --- |
 | `dom.js` | `h()`, selectors, `mount()`, which keeps focus across redraws, and `more()`, a disclosure that stays open |
+| `keep.js` | Parts of a long page kept from one redraw to the next. Bulk loads it (below) |
 | `api.js` | Requests with the session token, the connection status and its pill |
 | `chrome.js` | The top bar, commands and keyboard shortcuts. Every page calls `initChrome()` |
 | `dialogs.js` | Loading on first use, Escape, the Tab wrap and focus return |
 | `format.js` `icons.js` `answers.js` `photos.js` `toast.js` `theme.js` `download.js` | One kind of output each |
+
+The Workbench draws again whatever a change touches, and a full workspace holds 15,000 or more elements. Five things
+keep that quick:
+
+- `keep()` returns the node it drew last time while every input is the same. A row of a labeling queue lists its item,
+  labels, picture and guidelines, so one label draws one row.
+- `keepBox()`, and `place()` in `dom.js`, change the children of an element that never leaves the page, so it keeps its
+  layout, focus and scroll position. `place()` removes the control with focus before it changes anything else: that
+  removal makes the browser lay out the page, and doing so halfway would move the scroll position.
+- `skipOffscreen()` in `workbench.js` puts `content-visibility: auto` on a panel once the height of what it shows is
+  known. The browser then skips layout and paint while the panel is far from the window. A panel that holds more or
+  fewer elements than before takes its new height at once, and each changed one is measured once the page is still. Find
+  in page and screen readers still reach it. A skipped panel cuts off what is wider than it is, so what it holds has to
+  wrap or shrink.
+- `cardList()` holds the cards of a labeling queue. With more than 12, the browser skips the ones out of view, and each
+  is drawn once, 10 a frame, to give it its real height. The scroll bar and the end of the list are then right.
+- `nextTask()` lets the page draw between requests that each send every row.
 
 `settings.js`, `palette.js` (with keyboard help), `inspector.js` and `photo-prepare.js` load the first time someone
 uses them, through `load()` in `dialogs.js`. They import only what every page has already loaded, so each opens with
@@ -162,13 +180,54 @@ code compares them with the tone Jev reads from the words.
   carry `_expect` labels for Calibrate. Sample pictures live in `static/img/samples/` and are drawn
   by [`scripts/draw_samples.py`](../scripts/draw_samples.py). Screenshots live in `docs/screenshots/` as lossless WebP files.
 
-The HTTP server uses one thread per connection, up to 64. Shield batch and Workbench evaluation use bounded thread pools;
-Workbench bulk concurrency is eight. A 401 or 402 stops either batch from starting further calls,
-and a single Shield failure stays on that message instead of failing the whole batch. Dispatch
-will only run a call that this process has already planned, and it re-checks block rules against
-the current world first. The client synchronizes spend accounting (including in-flight budget
-holds) and SDK creation, and worlds use locks for mutations. This is still a single-user demo,
-with no database, durable job queue, or multi-process coordination.
+The HTTP server uses one thread per connection, up to 64. Shield batch and Workbench runs each send
+their calls as one batch (`Batch` in `jev/client.py`), and Upgrade and Drift send both their sides
+as one. A 401 or 402 stops a batch from starting further calls, and any other failure stays on its
+own message or row. Saved tests never stop early.
+
+A batch sets its own pace. It starts with 8 calls in flight (16 for Shield), and each answer that
+takes about as long as the first ones did lets two more in, up to 90 over all batches. That leaves
+some of the 100 connections of the SDK's pool for single calls. Four things keep a batch from
+going faster than TypeSafe or the connection can take:
+
+- When answers take longer than the first ones did, calls are waiting behind each other. The batch
+  narrows until they no longer do. While more than 8 calls are in flight, each new one gets a longer
+  timeout, up to four times 30 seconds. That goes for single calls and smaller runs beside the
+  batch too, since they wait behind it.
+- At the first timeout, lost connection or error such as 500, 502 or 504, the batch goes back to its
+  first width and widens slowly from then on. The SDK sends a call that got such an error or lost its
+  connection again up to 3 times, as it does a single call, or up to 6 times if it was sent while the
+  batch was wider than its first width. These may have been billed, so refusals in between don't
+  start the count again. A call that timed out has used up its time and is not sent again.
+- Text answers say little about how fast pictures upload. Past the first calls, a batch has at most
+  twice as much data in flight as its answered calls had on average, times its width.
+- A run that `JEV_LAB_RPM` cuts short stays at its first width. At that pace it may be slow enough
+  for the limit to let all of it through. Runs at the same time count together.
+
+The calls of a batch may also wait where a single call fails at once. A batch of 8 calls or fewer
+only does the first of these:
+
+- When only the budget held by calls still in flight keeps a call out, it waits, in order, for them
+  to settle.
+- When TypeSafe refuses calls as too busy (429, 503 or 529), the batch narrows once for all calls
+  refused together, waits as long as `retry-after` says, and sends them again. While nothing is
+  answered, one call at a time tries. After 75 seconds without an answer, or 5 minutes in all, each
+  call left is sent once more, as a single one is. A call whose `retry-after` is above 75 seconds
+  fails at once.
+
+A wide batch can still lose answers that 8 calls at a time would have got. When TypeSafe stops
+answering without an error, every call in flight times out, which can be 90 instead of 8. When it
+drops to less than about one answer a second in the middle of a run, some calls may time out. The
+retry in Bulk and Compare asks for those rows again. When one of the two versions in Upgrade refuses
+every call, the batch goes on trying for up to 5 minutes, which also holds up the other version. A
+single call beside a wide batch waits longer than it would beside 8 calls when TypeSafe slows down.
+
+Ctrl-C ends the server at once, without waiting for calls in flight.
+
+Dispatch will only run a call that this process has already planned, and it re-checks block rules
+against the current world first. The client synchronizes spend accounting (including in-flight
+budget holds) and SDK creation, and worlds use locks for mutations. This is still a single-user
+demo, with no database, durable job queue, or multi-process coordination.
 
 ## Offline tools
 

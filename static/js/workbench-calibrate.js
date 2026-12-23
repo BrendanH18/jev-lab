@@ -1,13 +1,14 @@
 // Calibrate: one question's accuracy against its labels at a threshold, probability maps (jev/recalibrate.py)
 // and answer sets (jev/answersets.py), plus the chart and label helpers the other Bulk panels share.
 import { api, handleError } from "./api.js";
-import { $, $$, h, more, mount } from "./dom.js";
+import { $, h, more, mount } from "./dom.js";
 import { num, pct } from "./format.js";
 import { icon, stat, statusBadge } from "./icons.js";
+import { nextTask } from "./keep.js";
 import { copyText, toast } from "./toast.js";
 import { W } from "./workbench-state.js";
 import { render } from "./workbench.js";
-import { tuningResults, bulkQuestionsForResult } from "./workbench-bulk.js";
+import { tuningResults, bulkQuestionsForResult, updateBulkRoutes } from "./workbench-bulk.js";
 import { rowText, setFitContext, syncAttachedSets } from "./workbench-bulk-inputs.js";
 import { boundSelect, interval, questionSelect, SIGNALS, signalSelect, withCI } from "./workbench-evaluation-ui.js";
 import { rereview, reviewSoon } from "./workbench-labeling.js";
@@ -78,8 +79,15 @@ export function chooseCalQuestion() {
   return qids.find((q) => labeled.has(q)) || qids[0] || null;
 }
 // Labels or Calibrate's question or signal changed: rescore it, and re-review labels, which follow both.
+// Each part sends every row, so they take turns: the page shows the change, and a key press waits for one at most.
 export async function recalibrate() {
-  await Promise.all([calibrateQuestion(), rereview(), costCalibrate(), answerSets()]);
+  const parts = [calibrateQuestion()];
+  for (const part of [rereview, costCalibrate, answerSets]) {
+    await nextTask();
+    if (!W.bulk.result) return; // the rows were replaced while this waited
+    parts.push(part());
+  }
+  await Promise.all(parts);
 }
 let calSeq = 0;
 async function calibrateQuestion() {
@@ -367,24 +375,7 @@ export function updateCal() {
   sliceSoon.cal();
   $("#cal-code").textContent = calCode(rep, c.qid, c.signal, t);
   if (b.review.report && b.review.asked !== t) reviewSoon(); // Label next ranks rows by their distance to t
-  for (const tr of $$("#bulk-table tbody tr")) {
-    const signal = rep.signals[tr.dataset.index];
-    const cell = $("td.route", tr);
-    if (!cell) continue;
-    if (signal === undefined) {
-      mount(cell);
-      tr.classList.remove("below");
-      continue;
-    }
-    const auto = signal + 1e-9 >= t;
-    tr.classList.toggle("below", !auto);
-    mount(
-      cell,
-      auto ? statusBadge("execute", "Auto") : statusBadge("review"),
-      " ",
-      h("span", { class: "faint mono text-xs" }, signal.toFixed(2)),
-    );
-  }
+  updateBulkRoutes();
 }
 
 // ---------- Answer sets ----------

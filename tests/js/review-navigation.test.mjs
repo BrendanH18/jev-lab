@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { find, h, textOf } from "./fake-tree.mjs";
+import { cardList, find, h, keep, keepBox, textOf } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const source = workbenchSource;
@@ -79,17 +79,24 @@ test("filtered view keeps blind audit answers hidden and Add counts all ready ro
     .map(body)
     .join("\n");
   const view = new Function(
+    "keep",
+    "keepBox",
+    "cardList",
     "W",
     "h",
     "icon",
     "rowText",
     "queueCsv",
     "render",
+    "redrawQueue",
     "nextQueueRow",
     "addQueued",
     "reviewCopiesDisclosure",
     `${functions}; return queueView;`,
   )(
+    keep,
+    keepBox,
+    cardList,
     { bulk: { pictures: {} } },
     h,
     () => "",
@@ -98,6 +105,7 @@ test("filtered view keeps blind audit answers hidden and Add counts all ready ro
       csvItems = queue.report.items;
       return null;
     },
+    () => {},
     () => {},
     () => {},
     () => {},
@@ -131,9 +139,15 @@ test("jump changes only presentation, then scrolls and focuses the next incomple
   const next = new Function(
     "W",
     "document",
-    "render",
+    "redrawQueue",
+    "centerCard",
     `${["queueReady", "queueNextIncomplete", "nextQueueRow"].map(body).join("\n")}; return nextQueueRow;`,
-  )({ bulk: { checkRuns: { tickets: { queue: q } } } }, document, () => calls.push("render"));
+  )(
+    { bulk: { checkRuns: { tickets: { queue: q } } } },
+    document,
+    () => calls.push("render"),
+    (card) => card.scrollIntoView(),
+  );
   next("tickets");
   assert.equal(q.statusFilter, "incomplete");
   assert.equal(q.nextLine, 2);

@@ -1923,7 +1923,7 @@ class HttpTests(unittest.TestCase):
                 )
             self.assertEqual(status, 200, body)
             rep = json.loads(body)
-            self.assertEqual(fake.models, [self.app.client.model] * 2 + ["jev-1.15.0"] * 2)
+            self.assertEqual(sorted(fake.models), ["jev-1.15.0"] * 2 + [self.app.client.model] * 2)
             self.assertEqual((rep["calls"], rep["current"]["status"], rep["candidate"]["status"]), (4, "pass", "pass"))
             bad, _, err = self.request(
                 "POST",

@@ -132,9 +132,9 @@ class BulkRetryTests(unittest.TestCase):
             reserves = []
             held = client.guard.check
 
-            def reserve(value):
+            def reserve(value, stop=None):
                 reserves.append(value)
-                held(value)
+                held(value, stop)
 
             def post(payload):
                 return {

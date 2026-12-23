@@ -11,6 +11,7 @@ itself is in jev/web.
 
 from __future__ import annotations
 
+import os
 import sys
 
 from jev.config import Settings
@@ -35,7 +36,10 @@ def main() -> int:
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\n  bye")
+        try:
+            print("\n  bye", flush=True)
+        finally:  # also when the output goes to a program that Ctrl-C has ended already
+            os._exit(0)  # a normal exit would first wait for the calls in flight, up to two minutes
     return 0
 
 

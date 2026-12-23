@@ -37,17 +37,17 @@ def _target(target: Any) -> float:
 
 
 def _outcome(
-    levels: List[List[int]],
-    right: List[bool],
+    grid: policy.Grid,
+    right: int,
     labeled: int,
     qids: List[str],
     target: float,
     bound: str,
     fixed: Optional[Dict[str, float]] = None,
 ) -> dict:
-    """The thresholds on `qids` (columns of `levels`) that automate the most rows at the target, as Policy's Tune
+    """The thresholds on `qids` (the grid's columns) that automate the most rows at the target, as Policy's Tune
     finds them, with `fixed` thresholds added. `labeled` counts the rows a rule holds too."""
-    steps = policy.search(levels, right, bound, (target,))[0] if levels else None
+    steps = policy.tuned(grid, right, bound, (target,))[0]
     if steps is None:
         return {
             "gates": None,
@@ -58,17 +58,17 @@ def _outcome(
             "low": None,
             "high": None,
         }
-    auto = policy.admitted(levels, steps)
-    good = sum(right[i] for i in auto)
-    low, high = calibrate.wilson(good, len(auto))
+    rows = grid.admits(steps)
+    auto, good = rows.bit_count(), (rows & right).bit_count()
+    low, high = calibrate.wilson(good, auto)
     gates = {q: steps[j] / STEPS for j, q in enumerate(qids)}
     gates.update(fixed or {})
     return {
         "gates": gates,
         "labeled": labeled,
-        "automated": len(auto),
-        "coverage": len(auto) / labeled if labeled else 0.0,
-        "accuracy": good / len(auto) if auto else None,
+        "automated": auto,
+        "coverage": auto / labeled if labeled else 0.0,
+        "accuracy": good / auto if auto else None,
         "low": low,
         "high": high,
     }
@@ -93,8 +93,7 @@ def prune(
     calibrate.check_bound(bound)
     target = _target(target)
     rows = policy._rows(rows)
-    qids, data, levels, right = policy.prepared(rows, qids, signal, rules)
-    labeled = len(levels) + len(data["held"])
+    qids, data, _, _ = policy.prepared(rows, qids, signal, rules)
     types = data["types"]
     reads: Dict[str, List[str]] = {}
     parsed = rulebook.parse(rules)  # prepared() has already checked the rules against the answers
@@ -108,23 +107,44 @@ def prune(
     def share(q: str) -> Optional[float]:
         return chars[q] / total if chars and q in chars else None
 
-    # Every question on every row is read once, then each variant scores the rows graded for all its questions.
-    graded = [(policy.grades(row, types, signal), bool(rulebook.holding(parsed, row["answers"]))) for row in rows]
+    # Every variant is a search over one grid of the rows graded for all its questions. Rows the baseline scored are
+    # read already; the others may be graded for a gate without the question they lack.
+    baseline = {item["at"]: item for item in data["scored"]}
+    graded = [
+        {q: (policy._level(baseline[at]["signals"][q]), baseline[at]["right"][q]) for q in qids}
+        if at in baseline
+        else policy.grades(row, types, signal)
+        for at, row in enumerate(rows)
+    ]
+    grid = policy.gridded([[row[q][0] if q in row else None for q in qids] for row in graded])
+    columns = dict(zip(qids, grid.columns))
+    right = {q: policy.bits(q in row and row[q][1] for row in graded) for q in qids}
+    held = policy.bits(parsed and rulebook.holding(parsed, row["answers"]) for row in rows)
 
-    def retuned(others: List[str]) -> dict:
-        scored = [([row[o] for o in others], held) for row, held in graded if all(o in row for o in others)]
-        free = [answers for answers, held in scored if not held]
-        levels = [[level for level, _ in answers] for answers in free]
-        right = [all(ok for _, ok in answers) for answers in free]
-        return _outcome(levels, right, len(scored), others, target, bound)
+    def outcome(
+        gate: List[str], scored: List[str], rows_scored: int, labeled: int, fixed: Optional[Dict[str, float]] = None
+    ) -> dict:
+        """The gate on some of the questions, over rows whose answers to all of `scored` must be right."""
+        hits = grid.every
+        for q in scored:
+            hits &= right[q]
+        part = policy.Grid([columns[q] for q in gate], rows_scored, grid.size)
+        return _outcome(part, hits, labeled, gate, target, bound, fixed)
 
+    free = policy.bits(at in baseline for at in range(len(rows)))
+    labeled = len(baseline) + len(data["held"])
     gated = []
-    for j, q in enumerate(qids):
+    for q in qids:
         others = [o for o in qids if o != q]
-        off = _outcome([lv[:j] + lv[j + 1 :] for lv in levels], right, labeled, others, target, bound, {q: 0.0})
+        off = outcome(others, qids, free, labeled, {q: 0.0})
         if off["gates"]:
             off["gates"] = {o: off["gates"][o] for o in qids}  # in the gate's order, with this one at 0
-        dropped = retuned(others) if others else None
+        dropped = None
+        if others:
+            complete = grid.every
+            for o in others:
+                complete &= columns[o].at[0]
+            dropped = outcome(others, others, complete & ~held, complete.bit_count())
         gated.append(
             {"qid": q, "type": types[q], "share": share(q), "rules": reads.get(q, []), "off": off, "dropped": dropped}
         )
@@ -136,7 +156,7 @@ def prune(
         "bound": bound,
         "target": target,
         "labeled": labeled,
-        "baseline": _outcome(levels, right, labeled, qids, target, bound),
+        "baseline": outcome(qids, qids, free, labeled),
         "gated": gated,
         "unused": unused,
         "chars": total if asked else None,

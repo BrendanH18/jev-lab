@@ -94,6 +94,38 @@ class PreflightSecretsTests(unittest.TestCase):
 
         assert_pair_cases(self, {code: on_row(check) for code, check in preflight_secrets.CHECKS.items()}, CASES)
 
+    def test_every_kind_of_key_is_found(self):
+        # Joined here, so that no scanner takes these for real keys.
+        keys = ["-----BEGIN %sPRIVATE KEY-----" % kind for kind in ("", "RSA ", "EC X ")] + [
+            head + "aB3" * 14
+            for head in ("sk-", "sk-live-", "sk-proj-", "sk-ant-", "sk_live_", "pk_live_", "rk_live_", "ghp_", "gho_")
+            + ("ghu_", "ghs_", "ghr_", "github_pat_", "xoxb-", "xoxp-", "Bearer ", "Bearer\n")
+        ]
+        keys += ["AKIA" + "A3" * 8, "AIza" + "aB3x_" * 7, ".".join(["eyJ" + "a" * 8, "eyJ" + "b" * 8, "c" * 8])]
+        for key in keys:
+            for text, found in (("Use %s now" % key, 1), (key, 1), ("x" + key, key[0] == "-"), (key[:12], 0)):
+                with self.subTest(text=text):
+                    row = preflight_secrets.Row({"text": text}, {}, {}, set())
+                    self.assertEqual(len(preflight_secrets.credentials_in_row(row)), found)
+
+    def test_a_number_inside_a_longer_one_is_neither_a_card_nor_an_id(self):
+        card, person = "4111111111111111", "123-45-6789"
+        for text, cards, people in (
+            (card, 1, 0),
+            ("a%sb" % card, 1, 0),
+            ("7" * 9 + card, 0, 0),
+            (card + "7" * 9, 0, 0),
+            (person, 0, 1),
+            ("a%sb" % person, 0, 1),
+            ("4" + person, 0, 0),
+            ("-" + person, 0, 0),
+            (person + "-1", 0, 0),
+        ):
+            with self.subTest(text=text):
+                row = preflight_secrets.Row({"text": text}, {}, {}, set())
+                self.assertEqual(len(preflight_secrets.card_numbers(row)), cards)
+                self.assertEqual(len(preflight_secrets.national_id_numbers(row)), people)
+
     def test_every_question_pointing_at_the_same_text_gets_its_note(self):
         questions = {
             "late": {"type": "noul", "instructions": "Is `text` about a late order?"},

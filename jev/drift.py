@@ -26,9 +26,10 @@ from __future__ import annotations
 
 import random
 import statistics
+from collections import Counter
 from itertools import combinations
 from math import comb, erfc, exp, lgamma, pi, sqrt
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import calibrate, checks, decisions, driftsession, policy, rules as rulebook, workbench
 from .client import JevClient, is_versioned
@@ -128,21 +129,16 @@ def mann_whitney(x: Sequence[float], y: Sequence[float]) -> Optional[float]:
     n1, n2 = len(x), len(y)
     if not n1 or not n2:
         return None
-    pooled = sorted([(round(v, 9), 0) for v in x] + [(round(v, 9), 1) for v in y])
+    xs, ys = (Counter(round(v, 9) for v in side) for side in (x, y))
     n = n1 + n2
     ranks: List[float] = []
     rank_x = ties = 0.0
-    i = 0
-    while i < n:
-        j = i
-        while j + 1 < n and pooled[j + 1][0] == pooled[i][0]:
-            j += 1
-        size = j - i + 1
-        rank = (i + j) / 2 + 1
+    for value in sorted(xs.keys() | ys.keys()):
+        size = xs[value] + ys[value]
+        rank = len(ranks) + (size + 1) / 2  # tied values share the mean of the ranks they span
         ranks += [rank] * size
-        rank_x += rank * sum(1 for k in range(i, j + 1) if pooled[k][1] == 0)
+        rank_x += rank * xs[value]
         ties += size**3 - size
-        i = j + 1
     small = min(n1, n2)
     if comb(n, small) <= EXACT_ARRANGEMENTS:
         # Every way to pick which ranks belong to the smaller side; |rank sum - its mean| is the statistic.
@@ -216,7 +212,7 @@ def _route(
     routed = [r for r in rows if all(q in r["read"] for q in gates)]
 
     def kept(r: dict) -> bool:
-        shown = {q: v[0] for q, v in r["read"].items()}
+        shown = {q: v[0] for q, v in r["read"].items()} if rules else {}
         return all(rulebook.broken(rule, shown) is False for rule in rules or [])
 
     auto = [r for r in routed if all(r["read"][q][1] + policy.EPS >= t for q, t in gates.items()) and kept(r)]
@@ -268,6 +264,29 @@ def estimate(ref: List[Tuple[tuple, int, bool]], new: List[Tuple[tuple, int]]) -
     return sum(right / n for _lv, _g, right, n in groups) / len(groups), [lv for lv, _g, _r, _n in groups]
 
 
+def _resampler(rng: random.Random, options: List[int]) -> Callable[[], Sequence[int]]:
+    """A function that gives [rng.choice(options) for _ in options], with the same picks, faster.
+
+    choice() takes the top bits of the generator's next 32-bit word, as many as the length has, and draws again when
+    they are not below the length. Up to 255 options those bits are in the word's top byte, so one getrandbits() can
+    draw a word for each pick still missing, and a table turns their top bytes into picks and drops the rest."""
+    n = len(options)
+    if n > 255 or max(options) > 255:
+        return lambda: [rng.choice(options) for _ in options]
+    drop = 8 - n.bit_length()
+    table = bytes(options[byte >> drop] if byte >> drop < n else 0 for byte in range(256))
+    again = bytes(byte for byte in range(256) if byte >> drop >= n)
+
+    def picks() -> bytes:
+        out = b""
+        while len(out) < n:
+            words = n - len(out)
+            out += rng.getrandbits(32 * words).to_bytes(4 * words, "little")[3::4].translate(table, again)
+        return out
+
+    return picks
+
+
 def interval(ref: list, new: list, reps: int = DRAWS, seed: int = 0) -> Tuple[Optional[float], Optional[float]]:
     """95% interval for the estimate. Each draw resamples the new automated rows and draws every borrowed accuracy
     from its Jeffreys posterior, Beta(right + 1/2, wrong + 1/2), so 40 of 40 right reads as about 94% to 100%,
@@ -279,10 +298,11 @@ def interval(ref: list, new: list, reps: int = DRAWS, seed: int = 0) -> Tuple[Op
     kinds = sorted(set(groups))
     place = {g: i for i, g in enumerate(kinds)}
     picks = [place[g] for g in groups]
+    resample = _resampler(rng, picks)
     values = []
     for _ in range(reps):
         drawn = [rng.betavariate(right + 0.5, n - right + 0.5) for _lv, _g, right, n in kinds]
-        values.append(sum(drawn[rng.choice(picks)] for _ in picks) / len(picks))
+        values.append(sum(map(drawn.__getitem__, resample())) / len(picks))
     values.sort()
     point = sum(right / n for _lv, _g, right, n in groups) / len(
         groups
@@ -738,21 +758,9 @@ def run(
     them through its check's gate. The dataset run is also judged as a check run is, so the report says whether
     the gate still holds on the rows it was tuned on. model: ask this model instead of the one the check names."""
     dataset, check, fresh, held_out, questions, asked, positions = _prepare(dataset_id, rows, model, preview_revision)
-    ref = workbench.run_bulk(client, workbench.tuning_rows(dataset), questions, model=asked)
-    if ref["stopped"]:  # a missing key or the budget: the new rows would stop too
-        new = {
-            "results": [],
-            "rows": len(fresh),
-            "completed": 0,
-            "stopped": None,
-            "cost_usd": 0.0,
-            "input_tokens": 0,
-            "wall_ms": 0.0,
-        }
-    else:
-        new = workbench.run_bulk(client, fresh, questions, model=asked)
-        for result in new["results"]:  # number new rows as pasted, counting the test rows left out
-            result["index"] = positions[result["index"]]
+    ref, new = workbench.run_sides(client, [(workbench.tuning_rows(dataset), asked), (fresh, asked)], questions)
+    for result in new["results"]:  # number new rows as pasted, counting the test rows left out
+        result["index"] = positions[result["index"]]
     report = compare(ref["results"], new["results"], check, questions, dataset)
     problems = _incomplete(ref, "dataset rows") + ([] if ref["stopped"] else _incomplete(new, "new rows"))
     if problems:
@@ -796,7 +804,7 @@ def run(
             "cost_usd": ref["cost_usd"] + new["cost_usd"],
             "input_tokens": ref["input_tokens"] + new["input_tokens"],
             "calls": ref["completed"] + new["completed"],
-            "wall_ms": ref["wall_ms"] + new["wall_ms"],
+            "wall_ms": ref["wall_ms"],  # both sides ran together
             "latency_ms_median": statistics.median(latencies) if latencies else None,
         }
     )

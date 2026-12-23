@@ -16,6 +16,7 @@ def check(rows: Any, questions: Any) -> dict:
     asked = workbench.validate_questions(questions)
     split = workbench._split_rows(rows)
     paths = {qid: lint._paths(question) for qid, question in asked.items()}
+    pointed = {path for found in paths.values() for path in found}
     findings = []
     notes = []
     for index, (row, _) in enumerate(split):
@@ -23,8 +24,11 @@ def check(rows: Any, questions: Any) -> dict:
         state, _ = workbench.job_state(split, index, "text", None)
         workbench.validate_state(state)
         refs = set(workbench.picture_refs(split, index))
-        for qid in asked:
-            findings.extend(dict(f, row=index + 1) for f in lint._missing_paths(qid, paths[qid], state, refs))
+        # Questions often point at the same field, so look each path up once.
+        missing = {path for path in pointed if path not in refs and not lint._resolve(state, path)}
+        for qid in asked if missing else ():
+            absent = [path for path in paths[qid] if path in missing]
+            findings.extend(dict(f, row=index + 1) for f in lint._missing_paths(qid, absent, state, refs))
         notes.extend(preflight_secrets.findings(preflight_secrets.Row(state, asked, paths, refs), index + 1))
         if workbench.has_box(asked) and not refs:
             findings.append(

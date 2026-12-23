@@ -1,5 +1,10 @@
 @layer page {
   #workbench-guide:not(:empty) { margin-bottom: var(--space-4); }
+  /* skipOffscreen() in workbench.js. The margin keeps focus rings at a panel's edge from being cut off. */
+  .skip-offscreen { content-visibility: auto; overflow-clip-margin: var(--space-2); }
+  /* A skipped panel also cuts off what is wider than it is, and a question's name has no place to break. */
+  #view { overflow-wrap: break-word; }
+  #view .panel-head:not(summary) { overflow-wrap: anywhere; }
 
   /* ---------- Build ---------- */
   .wb-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
@@ -11,6 +16,8 @@
   .state-box textarea { min-height: 150px; }
   .raw textarea { min-height: 260px; }
   .bulk textarea { min-height: 180px; }
+  /* A skipped card remembers the width it had, which must not hold a column open that got narrower. */
+  .qlist, .queue-list { grid-template-columns: minmax(0, 1fr); }
   .qlist { display: grid; gap: var(--space-4); }
   .build-question-card:not([hidden]) ~ .build-question-card { padding-top: var(--space-4); border-top: 1px solid var(--line); }
   .qcard { display: grid; gap: var(--space-2); }
@@ -86,11 +93,14 @@
 
   /* ---------- label queues in Datasets and Review ---------- */
   .queue-list { display: grid; max-height: 560px; overflow: auto; }
+  .queue-list.long > .queue-item { content-visibility: auto; contain-intrinsic-height: auto 220px; overflow-clip-margin: var(--space-2); }
+  .queue-list.long > .measuring { content-visibility: visible; }
   .queue-item { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
   .queue-list > .queue-item:first-child { border-top: 0; }
   .queue-item.done > .mono:first-child { color: var(--good-text); }
   .queue-item.done > .mono:first-child::after { content: " · ready"; }
-  .queue-item .row-text { overflow-wrap: anywhere; }
+  .queue-item, .queue-label { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+  .queue-item .badge { flex: 0 1 auto; white-space: normal; }
   .queue-labels { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
   .queue-label { display: grid; gap: var(--space-1); max-width: 380px; font-size: var(--text-xs); }
   .queue-label select { min-width: 150px; }
@@ -147,14 +157,14 @@
   :is(.bulk-table, .review-table) .label-sel { min-width: 96px; }
   .cell-choice { font-weight: 600; }
   .pill-num { display: inline-block; min-width: 42px; font-family: var(--mono); text-align: right; }
-  .heat { display: inline-block; width: 46px; height: 6px; margin-left: var(--space-2); overflow: hidden; border-radius: 999px; background: var(--track); vertical-align: middle; }
-  .heat i { display: block; height: 100%; background: var(--series); }
+  /* The bar is a background, sized in place, because a clipped child for each answer makes a large table slow to paint. */
+  .heat { display: inline-block; width: 46px; height: 6px; margin-left: var(--space-2); border-radius: 999px; background: linear-gradient(var(--series) 0 0) no-repeat var(--track); vertical-align: middle; }
   .confusion :is(td, th) { font-family: var(--mono); text-align: center; }
   .confusion tbody th { text-align: right; }
   .confusion td.diag { box-shadow: inset 0 0 0 1px var(--line-strong); font-weight: 700; }
 
   /* ---------- charts in Calibrate, Costs and Compare ---------- */
-  .cal-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .cal-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; max-width: 100%; }
   :is(.cal-controls, .cost-mistake) select { width: auto; max-width: 100%; }
   .cal-gate { display: grid; grid-template-columns: auto minmax(160px, 1fr); align-items: center; gap: var(--space-4); font-size: var(--text-sm); }
   .cal-chart-wrap { position: relative; }
