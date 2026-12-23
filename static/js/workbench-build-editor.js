@@ -224,6 +224,12 @@ export function renderRaw() {
   );
 }
 
+// A question card's name and what decides its height, for skipOffscreen().
+export function questionShape(row) {
+  const { collapsed, focusKeys } = buildEditState();
+  return `question ${focusKeys.get(row)} ${collapsed.has(row)} ${row.type} ${row[row.type]?.length}`;
+}
+
 export function renderQuestionCard(row, i) {
   const editState = buildEditState();
   const collapsed = editState.collapsed.has(row);

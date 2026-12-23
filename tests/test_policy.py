@@ -253,9 +253,38 @@ class TuneTests(unittest.TestCase):
         levels = [[10, 95], [90, 40], [90, 95], [90, 95], [90, 60]]  # W, P, Q, S, T
         right = [False, False, True, True, True]
         self.assertEqual(
-            policy._greedy(levels, right, 2),
+            policy.greedy(policy.gridded(levels), policy.bits(right)),
             [([0, 0], 5, 3), ([11, 0], 4, 3), ([11, 41], 3, 3), ([11, 61], 2, 2), ([91, 61], 0, 0)],
         )
+
+    def test_a_search_of_some_rows_is_a_search_of_those_rows_alone(self):
+        # The folds of cross-validation and Prune's variants search parts of one grid.
+        for seed in range(12):
+            rng = random.Random(seed)
+            levels = [[rng.choice((0, 40, 70, 90, 97, STEPS)) for _ in range(3)] for _ in range(60)]
+            right = [rng.random() < 0.6 + 0.4 * min(lv) / STEPS for lv in levels]
+            kept = [rng.random() < 0.7 for _ in levels]
+            for questions in ([0, 1, 2], [2, 0]):
+                own = [[lv[q] for q in questions] for lv, keep in zip(levels, kept) if keep]
+                whole = policy.gridded(levels)
+                part = policy.Grid([whole.columns[q] for q in questions], policy.bits(kept), len(levels))
+                for bound in policy.calibrate.BOUNDS:
+                    with self.subTest(seed=seed, questions=questions, bound=bound):
+                        self.assertEqual(
+                            policy.tuned(part, policy.bits(right), bound, TARGETS),
+                            policy.search(own, [hit for hit, keep in zip(right, kept) if keep], bound),
+                        )
+
+    def test_losing_right_rows_never_allows_more_wrong_ones(self):
+        # The pair search rules out a cut by the wrong rows it would leave, whatever right rows a threshold costs.
+        for bound in policy.calibrate.BOUNDS:
+            for target in (0.5, *TARGETS, 1.0):
+                limits = policy._limits(200, target, bound)
+                if limits is None:
+                    continue  # 200 rows cannot show this target
+                most, _, fewest = limits  # with fewer right rows, no number of rows reaches the target
+                allowed = [auto - good for good, auto in enumerate(most) if good >= fewest and auto < 200]
+                self.assertEqual(allowed, sorted(allowed), (bound, target))
 
     def test_the_count_of_right_rows_a_target_needs_agrees_with_meets(self):
         for bound in policy.calibrate.BOUNDS:

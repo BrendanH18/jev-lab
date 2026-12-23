@@ -32,8 +32,15 @@ export class FakeNode {
   get nodeType() {
     return this.tag === "#text" ? 3 : 1;
   }
+  get childNodes() {
+    return this.children;
+  }
   get firstChild() {
     return this.children[0] || null;
+  }
+  get nextSibling() {
+    const siblings = this.parentNode?.children || [];
+    return siblings[siblings.indexOf(this) + 1] || null;
   }
   get className() {
     return this.attrs.class || "";
@@ -108,6 +115,12 @@ export class FakeNode {
   }
   prepend(...nodes) {
     this.children.unshift(...nodes.map((node) => this.adopt(node)));
+  }
+  before(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const adopted = nodes.map((node) => parent.adopt(node));
+    parent.children.splice(parent.children.indexOf(this), 0, ...adopted);
   }
   after(...nodes) {
     const parent = this.parentNode;

@@ -26,14 +26,17 @@ labeled rows like these would, if the gate keeps the accuracy and share automate
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from itertools import accumulate
 from math import ceil, isfinite, sqrt
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 SIGNALS = ("confidence", "top_probability")
 BOUNDS = ("estimate", "lower")  # what must reach a target accuracy: the measured accuracy, or its 95% lower bound
 Z = 1.959964  # two-sided 95% normal quantile
 TARGETS = (0.90, 0.95, 0.99)
 STEPS = 100  # threshold resolution: 0.00, 0.01, ... 1.00
+THRESHOLDS = [i / STEPS for i in range(STEPS + 1)]
 BINS = 10
 MAX_ROWS = 1000
 MAX_CLASSES = 255  # the Workbench's Choice option limit; Score allows fewer levels
@@ -148,8 +151,10 @@ def _probs(answer: dict) -> Dict[str, float]:
         raise ValueError("probabilities must be an object")
     if len(raw) > MAX_CLASSES:
         raise ValueError("more than %d options or levels" % MAX_CLASSES)
-    # Nearly every value is a float in range, which _unit would return as it is.
-    return {str(k): v if type(v) is float and 0 <= v <= 1 else _unit(v, "probability") for k, v in raw.items()}
+    for k, v in raw.items():
+        if type(v) is not float or not 0 <= v <= 1 or type(k) is not str:
+            return {str(k): _unit(v, "probability") for k, v in raw.items()}
+    return raw  # nearly every answer: _unit would return each float in range as it is
 
 
 def _choice_formula(probs: Dict[str, float]) -> float:
@@ -183,17 +188,16 @@ def _right(qtype: str, label: Any, predicted: Any) -> bool:
     return iou(label, predicted) + _EPS >= IOU_RIGHT if qtype == "box" else label == predicted
 
 
-def _label(qtype: str, raw: Any, answer: dict) -> Any:
-    """The label in the answer's own terms, or ValueError with a reason a person can act on."""
-    options: list = []
-    if qtype == "choice":
-        options = list(_probs(answer))
-    elif qtype == "score":
-        options = sorted(int(k) for k in _probs(answer))
-    return label_among(qtype, raw, options)
+def _label(qtype: str, raw: Any, answer: dict, probs: Optional[Dict[str, float]] = None) -> Any:
+    """The label in the answer's own terms, or ValueError with a reason a person can act on. probs: the answer's
+    probabilities, when _reading() has already read them."""
+    if qtype in ("choice", "score"):
+        probs = _probs(answer) if probs is None else probs
+        return label_among(qtype, raw, probs if qtype == "choice" else sorted(map(int, probs)))
+    return label_among(qtype, raw, ())
 
 
-def label_among(qtype: str, raw: Any, options: list) -> Any:
+def label_among(qtype: str, raw: Any, options: Collection) -> Any:
     """A label in its normal form, or ValueError with a reason a person can act on. options: a Choice's option keys
     or a Score's level numbers; the other types need none."""
     if qtype == "box":
@@ -224,15 +228,20 @@ def label_among(qtype: str, raw: Any, options: list) -> Any:
 
 def _read(qtype: str, answer: dict, signal: str) -> Tuple[Any, float, float]:
     """(prediction, gating signal, probability the prediction is right as the model states it)."""
+    return _reading(qtype, answer, signal)[:3]
+
+
+def _reading(qtype: str, answer: dict, signal: str) -> Tuple[Any, float, float, Dict[str, float]]:
+    """What _read() gives, and the probability of each option or level (Choice and Score)."""
     if qtype == "box":
         stated = _unit(answer.get("confidence"), "confidence")
-        return _edges(answer.get("box"), "box"), stated, stated
+        return _edges(answer.get("box"), "box"), stated, stated, {}
     if qtype == "noul":
         p = _unit(answer.get("noul"), "noul")
         predicted = p >= 0.5
         top = max(p, 1 - p)
         gate = abs(2 * p - 1) if signal == "confidence" else top
-        return predicted, gate, top
+        return predicted, gate, top, {}
     probs = _probs(answer)
     if not probs:
         raise ValueError("answer has no probabilities")
@@ -243,14 +252,14 @@ def _read(qtype: str, answer: dict, signal: str) -> Tuple[Any, float, float]:
         top = probs[predicted]
     else:
         levels = {k: int(k) for k in probs}  # level keys must be whole numbers; ValueError otherwise
-        best = min(probs, key=lambda key: (-probs[key], levels[key]))
+        best = max(sorted(probs, key=levels.__getitem__), key=probs.__getitem__)  # the lower level on a tie
         predicted, top = levels[best], probs[best]
     if signal == "confidence":
         stated = answer.get("confidence")
         gate = _choice_formula(probs) if stated is None else _unit(stated, "confidence")
     else:
         gate = top
-    return predicted, gate, top
+    return predicted, gate, top, probs
 
 
 def _show(qtype: str, value: Any) -> str:
@@ -266,7 +275,7 @@ def read(answer: dict, signal: str = "confidence") -> Tuple[str, float]:
     qtype = answer.get("type")
     if qtype not in TYPES:
         raise ValueError("Calibrate works on Choice, Noul, Score, and Box answers")
-    predicted, gate, _ = _read(qtype, answer, signal)
+    predicted, gate, _, _ = _reading(qtype, answer, signal)
     return _show(qtype, predicted), gate
 
 
@@ -279,21 +288,31 @@ def _classes(qtype: str, answer: dict) -> List[str]:
     return [str(k) for k in sorted(int(k) for k in keys)] if qtype == "score" else keys
 
 
+def cleared(signal: float) -> int:
+    """How many of the THRESHOLDS this signal clears: they rise, so it clears the first that many."""
+    return bisect_right(THRESHOLDS, signal + _EPS)
+
+
 def sweep(rows: List[dict]) -> List[dict]:
     """For each threshold, how many rows clear the gate and how many of those are right."""
+    last, last_right = [0] * (STEPS + 2), [0] * (STEPS + 2)  # rows by how many thresholds they clear
+    for r in rows:
+        count = cleared(r["signal"])
+        last[count] += 1
+        last_right[count] += r["correct"]
     points = []
-    for i in range(STEPS + 1):
-        t = i / STEPS
-        auto = [r for r in rows if r["signal"] + _EPS >= t]
-        correct = sum(1 for r in auto if r["correct"])
-        low, high = wilson(correct, len(auto))
+    automated, correct = len(rows), sum(last_right)
+    for i, t in enumerate(THRESHOLDS):
+        automated -= last[i]
+        correct -= last_right[i]
+        low, high = wilson(correct, automated)
         points.append(
             {
                 "threshold": round(t, 2),
-                "automated": len(auto),
+                "automated": automated,
                 "correct": correct,
-                "coverage": len(auto) / len(rows) if rows else 0.0,
-                "accuracy": correct / len(auto) if auto else None,
+                "coverage": automated / len(rows) if rows else 0.0,
+                "accuracy": correct / automated if automated else None,
                 "low": low,
                 "high": high,
             }
@@ -392,13 +411,17 @@ def ordinal(pairs: List[Tuple[int, int, Optional[float]]], levels: List[int]) ->
     if top > MAX_CLASSES:  # levels count from 0, so a level this high is a malformed answer; no grid that large
         levels, top = [], 0
     grid = [round(i * CUT_STEP, 2) for i in range(int(round(top / CUT_STEP)) + 1)]
+    reached = [(label, bisect_right(grid, e + _EPS)) for label, e in expected]  # how many cuts each row's score is at
     for k in sorted(levels)[1:]:
         actual = sum(1 for label, _ in expected if label >= k)
         if not 0 < actual < len(expected):
             continue  # every row on one side: any cut past the data scores perfectly, so none is worth naming
         best = None
-        for c in grid:
-            right = sum(1 for label, e in expected if (e + _EPS >= c) == (label >= k))
+        # With no cut every row counts as k or above. Each cut turns away the rows that reach only the ones before it.
+        turned = [actual] + [0] * len(grid)
+        for label, count in reached:
+            turned[count] += -1 if label >= k else 1
+        for c, right in zip(grid, accumulate(turned)):
             key = (right, -abs(c - (k - 0.5)))
             if best is None or key > best[0]:
                 best = (key, c, right)
@@ -458,8 +481,10 @@ def evaluate(rows: Any, signal: str = "confidence", bound: str = "estimate") -> 
         elif answer["type"] != qtype:
             raise CalibrationError("All answers must come from the same question")
         index = row.get("index")
+        read = None
         try:
-            signals[str(index)] = _read(qtype, answer, signal)[1]
+            read = _reading(qtype, answer, signal)
+            signals[str(index)] = read[1]
             first = first or answer
         except (KeyError, TypeError, ValueError, AttributeError):
             pass
@@ -467,8 +492,8 @@ def evaluate(rows: Any, signal: str = "confidence", bound: str = "estimate") -> 
             unlabeled += 1
             continue
         try:
-            label = _label(qtype, row["label"], answer)
-            predicted, gate, top = _read(qtype, answer, signal)
+            label = _label(qtype, row["label"], answer, read and read[3])
+            predicted, gate, top, _ = read or _reading(qtype, answer, signal)  # a bad label is reported first
         except (KeyError, TypeError, ValueError, AttributeError) as err:
             invalid.append({"index": index, "reason": str(err).strip("'\"")})
             continue

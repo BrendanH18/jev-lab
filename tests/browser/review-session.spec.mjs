@@ -161,6 +161,15 @@ test("restoring a downloaded Review session recovers drafts and the original bli
   const buffer = await readFile(await download.path());
   const session = JSON.parse(buffer.toString());
   expect(session.edits.find((item) => item.line === 1).labels).toEqual({ urgent: false, refund: false });
+
+  // A label made while a restore is previewed takes the preview away: it no longer describes the queue.
+  const again = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Restore Review session", exact: true }).click();
+  await (await again).setFiles({ name: download.suggestedFilename(), mimeType: "application/json", buffer });
+  await expect(page.getByText(/^Restore preview: /)).toBeVisible();
+  await refundLabel(auditRow(page)).selectOption("no");
+  await expect(page.getByText(/^Restore preview: /)).toHaveCount(0);
+  await expect(refundLabel(auditRow(page))).toHaveValue("no");
   await page.close();
 
   const restored = await context.newPage();

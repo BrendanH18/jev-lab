@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Runs of more than 100 calls finish 3 to 7 times sooner when TypeSafe answers quickly. With answers after 250 ms, 120
+  rows in Bulk take 1.2 s instead of 3.9 s and 200 rows 1.4 s instead of 6.5 s. 400 calls in Compare, **Try a new
+  version** or **Compare new rows** take 1.9 s instead of 12.9 s. Smaller runs gain less: 60 saved tests take 0.8 s
+  instead of 2.1 s and 40 rows 0.8 s instead of 1.3 s. Runs of more than 120 calls need a higher `JEV_LAB_RPM`, as
+  before.
+  - A run starts with 8 calls at a time (16 in Shield), as before, and widens to as many as 90 while answers take about
+    as long as the first ones did. It narrows again when they take longer or fail, so a slow service or upload rarely
+    costs answers. If TypeSafe goes silent during a run, all calls in flight can time out, up to 90 instead of 8. The
+    retry in Bulk and Compare asks for them again.
+  - A single call or a small run beside a large one can wait longer than before when TypeSafe slows down, up to two
+    minutes.
+  - When TypeSafe is too busy, a run of more than 8 calls slows down and sends the refused calls again, until nothing
+    has been answered for 75 seconds or 5 minutes have passed. Before, those rows failed within seconds.
+  - A run whose budget is held by calls still in flight waits for them to settle. Before, it stopped, though most calls
+    cost less than what is held for them.
+  - **Try a new version** asks both versions together. When a run stops early, both have answers for about the same
+    rows. Before, the new version had none.
+- Labeling and changing views in Bulk with 200 rows no longer freezes the page. The next frame after a label in Review
+  or **Label missing rows** comes in 35 to 100 ms instead of 320 to 540 ms. Filtering Review takes 20 to 45 ms instead
+  of 350 to 500 ms, and switching Basic and Advanced 30 to 55 ms instead of 260 to 520 ms. Redraws keep focus and scroll
+  position in more places.
+- On phones, long question names and wide pickers in labeling queues, Datasets and **Answer sets** wrap or shrink to fit
+  instead of making the page scroll sideways.
+- Ctrl-C ends the server at once. Before, it waited up to 30 seconds or longer for calls in flight.
+- The **Compare new rows** form names the model typed in **Model to ask** as you type it.
+- On 200 rows with 10 questions, **Check each gate** is 5 to 12 times faster, **Check on unseen rows** 3 to 6 times,
+  and Tune, Calibrate and scoring a new version 2 to 4 times. Millions of random and exhaustive comparisons with the
+  code before found the same results.
 - A refused API key shows its error. When TypeSafe refused the key, Claims, Dispatch, Autopilot, Find, Play, Counter
   and Reviews stopped their spinner and said nothing. A stopped server shows "Could not reach Jev Lab. Check that it is
   running and try again." instead of the browser's "Failed to fetch". Find runs a search again when a new key connects

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { keep } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const source = workbenchSource;
@@ -115,6 +116,9 @@ test("review shortlists retain every label and audit shortlists stay hidden unti
     .join("\n");
   const W = { bulk: { pictures: { "torn-bag": "/img/samples/torn-bag.png" } } };
   const queueView = new Function(
+    "keep",
+    "keepBox",
+    "cardList",
     "W",
     "h",
     "rowText",
@@ -124,6 +128,9 @@ test("review shortlists retain every label and audit shortlists stay hidden unti
     "more",
     `${funcs}; return queueView;`,
   )(
+    keep,
+    (_owner, _key, ...box) => h(...box),
+    (_owner, _total, attrs, ...cards) => h("div", attrs, ...cards),
     W,
     h,
     String,

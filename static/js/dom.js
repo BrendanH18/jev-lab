@@ -32,21 +32,45 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 // button disabled while a call runs gets focus back when it returns). Redraws with focus outside `el` cost nothing,
 // and a caller's own .focus() after mount still wins.
 export function mount(target, ...nodes) {
+  return redraw(target, (el) => place(el, nodes));
+}
+// mount() for a container that `change` updates itself.
+export function redraw(target, change) {
   const el = typeof target === "string" ? $(target) : target;
   const doc = el.ownerDocument;
   const active = doc?.activeElement;
   let key = null;
   let onlyIfFound = false;
+  // A fallback container stands in for the control it lost, through redraws around it and inside it.
+  const held = active && fallback?.el === active ? fallback.key : null;
   if (!restoring && active && typeof el.contains === "function") {
-    // A fallback container stands in for the control it lost, through redraws around it and inside it.
-    const held = fallback?.el === active ? fallback.key : null;
     if (active === el) key = held;
     else if (el.contains(active)) key = held || focusKey(active, el);
     else if (held && active.contains(el)) [key, onlyIfFound] = [held, true];
   }
-  el.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
-  if (key) restoreFocus(el, doc, active, key, onlyIfFound);
+  change(el);
+  if (!key) return el;
+  // A control that stayed kept its focus. Focusing it would lay out the page.
+  const stayed = active !== el && doc.activeElement === active && el.contains(active);
+  if (held || !stayed) restoreFocus(el, doc, active, key, onlyIfFound || stayed);
   return el;
+}
+// Makes `nodes` the children of `el`. One that is a child already stays in the page, with its layout, scroll position
+// and focus: the others are put around it.
+export function place(el, nodes) {
+  const next = nodes.flat(Infinity).filter(Boolean);
+  if (!next.some((node) => node.parentNode === el)) return el.replaceChildren(...next);
+  const stay = new Set(next);
+  const gone = [...el.childNodes].filter((child) => !stay.has(child));
+  // Removing the focus lays out the page, so it comes first: a layout halfway through the update would scroll the page.
+  gone.find((child) => child.contains(el.ownerDocument.activeElement))?.remove();
+  for (const child of gone) child.remove();
+  let at = el.firstChild;
+  for (const node of next) {
+    if (node === at) at = at.nextSibling;
+    else if (at) at.before(node);
+    else el.append(node);
+  }
 }
 // Whether focus fell out of the page content: on <body>, or on a container that mount() focused because the control
 // that had focus is gone. Callers that pick a better control after a redraw check this rather than <body> alone.
@@ -85,7 +109,7 @@ function restoreFocus(el, doc, active, key, onlyIfFound = false) {
   // Someone else moved focus while the content changed (a layer, a handler): leave it there.
   const now = doc.activeElement;
   if (now && now !== el && now !== doc.body && now !== active && now.isConnected !== false) return;
-  const kept = active !== el && active.isConnected !== false && el.contains(active);
+  const kept = active !== el && active !== fallback?.el && active.isConnected !== false && el.contains(active);
   const matches = kept || !key.unique ? [] : [...el.querySelectorAll(key.tag)].filter((n) => focusSig(n) === key.sig);
   const found = kept ? active : matches.length === 1 ? matches[0] : null;
   restoring = true;

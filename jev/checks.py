@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import statistics
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from . import answersets, calibrate, policy, rules as rulebook, slices, workbench
 from .calibrate import CalibrationError
@@ -202,22 +202,37 @@ def _row_text(row: Any) -> str:
     return row if isinstance(row, str) else json.dumps(row, ensure_ascii=False)
 
 
+def read(results: List[dict], check: dict) -> Union[dict, CalibrationError]:
+    """What Policy reads from the answered rows of a run for a check's gate, or why it cannot. One reading serves
+    every judgment of the run with thresholds on the same questions."""
+    rows = [
+        {
+            "index": r["index"],
+            "row": r.get("row"),
+            "answers": r["answers"],  # every answer: a rule may read a question no gate does
+            "labels": {q: v for q, v in (r.get("expect") or {}).items() if q in check["gates"]},
+        }
+        for r in results
+        if isinstance(r.get("answers"), dict)
+    ]
+    try:
+        return policy.read(rows, check["gates"], check["signal"], check.get("rules"))
+    except CalibrationError as err:
+        return err
+
+
 def evaluate(results: List[dict], check: dict, stopped: Optional[str] = None) -> dict:
     """Score one run's Bulk results (workbench.run_bulk's "results") against a validated check.
 
     status: "pass" when all overall and required slice targets hold; "fail" when one does not; "error" when the run cannot judge the
     check: some rows got no answer, or no row is labeled for every gated question."""
-    gates = check["gates"]
-    qids = list(gates)
-    rows = [
-        {
-            "index": r["index"],
-            "answers": r["answers"],  # every answer: a rule may read a question no gate does
-            "labels": {q: v for q, v in (r.get("expect") or {}).items() if q in gates},
-        }
-        for r in results
-        if isinstance(r.get("answers"), dict)
-    ]
+    return judge(results, check, stopped, read(results, check))[0]
+
+
+def judge(
+    results: List[dict], check: dict, stopped: Optional[str], reading: Union[dict, CalibrationError]
+) -> Tuple[dict, Optional[dict]]:
+    """evaluate() on what read() gave, with the Policy report it judges, or None when there is none."""
     missing = [r["index"] for r in results if not isinstance(r.get("answers"), dict)]
     errors = [{"index": r["index"], "error": r["error"]} for r in results if r.get("error")]
     reasons: List[str] = []
@@ -229,18 +244,19 @@ def evaluate(results: List[dict], check: dict, stopped: Optional[str] = None) ->
             "%d of %d rows got no answer, so the check was not measured on every row. Run it again."
             % (len(missing), len(results))
         )
-    if rows:
-        try:
-            rep = policy.evaluate(rows, gates, check["signal"], check.get("rules"))
-        except CalibrationError as err:
-            reasons.append(str(err))
+    if len(missing) < len(results):
+        if isinstance(reading, CalibrationError):
+            reasons.append(str(reading))
+        else:
+            rep = policy.report(reading, check["gates"], check["signal"])
     if rep is not None and rep["skipped"]:
         reasons.append(
             "%d of %d rows have no readable answer to a gated question, so the check was not measured "
             "on every row. Run it again." % (rep["skipped"], len(results))
         )
     if rep is not None and not rep["labeled"]:
-        reasons.append("No row is labeled for every gated question (%s), so accuracy is unknown." % ", ".join(qids))
+        gated = ", ".join(check["gates"])
+        reasons.append("No row is labeled for every gated question (%s), so accuracy is unknown." % gated)
     if rep is not None and rep["invalid"]:
         reasons.append(
             "%d rows have invalid labels. Fix them before judging the check: %s"
@@ -292,7 +308,7 @@ def evaluate(results: List[dict], check: dict, stopped: Optional[str] = None) ->
         "targets": targets,
         "errors": errors[:MISTAKES_SHOWN],
         "rows": len(results),
-        "answered": len(rows),
+        "answered": len(results) - len(missing),
         "mistakes": mistakes,
         "mistakes_total": len(wrong),
     }
@@ -355,7 +371,7 @@ def evaluate(results: List[dict], check: dict, stopped: Optional[str] = None) ->
             )
             if report["status"] == "error" or (report["status"] == "fail" and out["status"] == "pass"):
                 out["status"] = report["status"]
-    return out
+    return out, rep
 
 
 def _pct(value: Optional[float]) -> str:
@@ -388,7 +404,7 @@ def run(client: JevClient, dataset_id: str, model: Optional[str] = None, *, prev
     model: ask this model instead of the one the check names, to see whether the gate holds on it."""
     dataset, check = load(dataset_id, preview_revision=preview_revision)
     asked = asked_model(check, model)
-    bulk = workbench.run_tuning_rows(client, dataset, dataset["questions"], asked)
+    [bulk] = workbench.run_tuning_rows(client, dataset, dataset["questions"], asked)
     done = [r for r in bulk["results"] if "answers" in r]
     latencies = [r["meta"]["latency_ms"] for r in done]
     report = evaluate(bulk["results"], check, bulk["stopped"])

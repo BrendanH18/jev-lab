@@ -1,10 +1,11 @@
 // Bulk tab: the rows box and its pictures, running the questions over every row, the results table with its
 // label controls, and the order of the panels below it.
 import { api, currentStatus, handleError } from "./api.js";
-import { $, debounce, h, mount } from "./dom.js";
+import { $, debounce, h, mount, place } from "./dom.js";
 import { downloadText } from "./download.js";
 import { ms, num, pct, usd } from "./format.js";
 import { icon, statusBadge } from "./icons.js";
+import { keepBox } from "./keep.js";
 import { prepareImage } from "./photos.js";
 import { toast } from "./toast.js";
 import { bulkPreflightBody, checkBulkPreflight } from "./bulk-preflight.js";
@@ -26,12 +27,12 @@ import {
   setFitContext,
   syncAttachedSets,
 } from "./workbench-bulk-inputs.js";
-import { renderGuide, render } from "./workbench.js";
+import { renderGuide, render, skipOffscreen } from "./workbench.js";
 import { labelSelect } from "./workbench-bulk-labels.js";
 import { renderDatasets } from "./workbench-datasets.js";
 import { renderGateExport } from "./workbench-checks.js";
 import { renderImport, healthBody } from "./workbench-import.js";
-import { prelabelBody, preparedLabelsUnsaved, renderReview } from "./workbench-labeling.js";
+import { drawPrelabel, prelabelBody, preparedLabelsUnsaved, renderReview } from "./workbench-labeling.js";
 import { agreementSessionsUnsaved } from "./workbench-dataset-agreement.js";
 import { confirmReviewDiscard, reviewQueuesUnsaved } from "./workbench-review.js";
 import { driftQueuesUnsaved } from "./workbench-drift.js";
@@ -87,7 +88,9 @@ function bulkPanelDrafts() {
 
 // ---------- Bulk ----------
 function markUnsaved() {
+  const { fitted } = W.bulk.sets;
   syncAttachedSets();
+  if (fitted !== W.bulk.sets.fitted) $("#answer-sets")?.replaceWith(renderAnswerSets());
   updateBulkRetry();
   renderGuide();
   const healthPanel = $("#dataset-health");
@@ -95,8 +98,7 @@ function markUnsaved() {
   // An input check or an edit preview describes the rows it read: take it off the screen once they change.
   $("#bulk-preflight")?.replaceWith(bulkPreflightBody());
   $("#dataset-edits")?.replaceWith(datasetEditsBody());
-  const labeling = $("#prelabel-panel");
-  if (labeling) mount(labeling, prelabelBody());
+  if ($("#prelabel-panel")) drawPrelabel();
   const el = $("#ds-unsaved");
   if (el) el.hidden = !bulkUnsaved();
 }
@@ -418,31 +420,6 @@ function renderBulk() {
     bulkRetryListening = true;
   }
   const b = W.bulk;
-  const rows = h(
-    "textarea",
-    {
-      class: "input",
-      spellcheck: "false",
-      placeholder:
-        'One item per line. A text line becomes the state {"text": line}; a JSON object line is sent as it is. Or paste a JSON array of objects.',
-    },
-    b.rowsText,
-  );
-  const refreshCount = debounce(() => {
-    if (!rows.isConnected) return;
-    const count = countRows(b.rowsText);
-    $("#bulk-row-count").textContent = `Rows · ${count}`;
-    if (!b.running) {
-      runBtn.disabled = b.datasetSaveBusy || !count;
-      mount(runBtn, icon("layers"), `Run ${Math.min(count, 200)} rows`);
-    }
-  }, 150);
-  rows.addEventListener("input", () => {
-    b.rowsText = rows.value;
-    runBtn.disabled = true;
-    markUnsaved();
-    refreshCount();
-  });
   const nRows = countRows(b.rowsText);
   const current = toQuestions(W.questions);
   const src = (value, label) => {
@@ -460,114 +437,56 @@ function renderBulk() {
     icon("layers"),
     `Run ${Math.min(nRows, 200)} rows`,
   );
-  return h(
-    "div",
-    { class: "grid" },
+  bulkView ||= { root: h("div", { class: "grid" }), inputs: h("div", { class: "grid wb-grid" }), box: null };
+  place(bulkView.inputs, [
+    bulkRowsBox(nRows),
     h(
       "div",
-      { class: "grid wb-grid" },
+      { class: "panel" },
+      h("div", { class: "panel-head" }, h("h2", {}, "Questions to run on every row")),
       h(
         "div",
-        { class: "panel bulk", id: "bulk-rows" },
-        h(
-          "div",
-          { class: "panel-head" },
-          h("h2", { id: "bulk-row-count" }, `Rows · ${nRows}`),
-          h("div", { class: "spacer" }),
-          h(
-            "button",
-            {
-              class: "btn sm ghost",
-              onclick: () => {
-                b.csv.open = !b.csv.open;
-                render();
-                if (b.csv.open) $("#csv-import")?.scrollIntoView({ block: "start" });
-              },
-            },
-            "Import CSV",
-          ),
-          h(
-            "button",
-            {
-              class: "btn sm ghost",
-              onclick: () => $("#bulk-pictures").click(),
-              title: "Each picture becomes a row whose state names it as photo",
-            },
-            "Add pictures",
-          ),
-          h("input", {
-            type: "file",
-            id: "bulk-pictures",
-            accept: "image/png,image/jpeg",
-            multiple: true,
-            hidden: true,
-            onchange: (e) => addPictures(e.target),
-          }),
-          h("button", { class: "btn sm ghost", onclick: loadSampleRows }, "Load sample rows"),
-          W.handoff?.source === "Reviews"
-            ? h("button", { class: "btn sm ghost", onclick: loadReviewRows }, "Load labeled review rows")
-            : null,
+        { class: "panel-body stack gap-3" },
+        src(
+          "current",
+          questionEditorError()
+            ? "Current Build questions (invalid)"
+            : `Current Build questions (${Object.keys(current).length})`,
         ),
-        h(
-          "div",
-          { class: "panel-body" },
-          rows,
+        b.source === "current" && questionEditorError()
+          ? h("p", { class: "text-critical", role: "alert" }, questionEditorError())
+          : null,
+        src("sample", `Sample: support triage (${Object.keys(b.sampleQuestions || {}).length})`),
+        b.dataset.questions
+          ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
+          : null,
+        // Run and its spend preview become a bar at the foot of a narrow window, as Build's Run does.
+        sizeRunBar(
           h(
-            "p",
-            { class: "faint text-xs mt-2" },
-            "Put human labels in a JSON row's ",
-            h("code", {}, '"_expect"'),
-            ", keyed by question id: ",
-            h("code", {}, '{"text": "…", "_expect": {"department": "billing"}}'),
-            ". Labels never reach the model.",
-          ),
-        ),
-      ),
-      h(
-        "div",
-        { class: "panel" },
-        h("div", { class: "panel-head" }, h("h2", {}, "Questions to run on every row")),
-        h(
-          "div",
-          { class: "panel-body stack gap-3" },
-          src(
-            "current",
-            questionEditorError()
-              ? "Current Build questions (invalid)"
-              : `Current Build questions (${Object.keys(current).length})`,
-          ),
-          b.source === "current" && questionEditorError()
-            ? h("p", { class: "text-critical", role: "alert" }, questionEditorError())
-            : null,
-          src("sample", `Sample: support triage (${Object.keys(b.sampleQuestions || {}).length})`),
-          b.dataset.questions
-            ? src("dataset", `Saved with “${b.dataset.name}” (${Object.keys(b.dataset.questions).length})`)
-            : null,
-          // Run and its spend preview become a bar at the foot of a narrow window, as Build's Run does.
-          sizeRunBar(
-            h(
-              "div",
-              { class: "cluster bulk-run" },
-              runBtn,
-              estimateLine(h, api, "bulk", () =>
-                Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
-              ),
+            "div",
+            { class: "cluster bulk-run" },
+            runBtn,
+            estimateLine(h, api, "bulk", () =>
+              Object.keys(bulkQuestions()).length ? { rows: rowsPayload(), questions: bulkQuestions() } : null,
             ),
           ),
-          h(
-            "p",
-            { class: "faint text-xs" },
-            "Each row is one live request that counts against the session budget, up to 200 rows a run.",
-          ),
-          h("div", { class: "divider" }),
-          h("div", { id: "dataset-health" }, healthBody()),
-          bulkPreflightBody(),
         ),
+        h(
+          "p",
+          { class: "faint text-xs" },
+          "Each row is one live request that counts against the session budget, up to 200 rows a run.",
+        ),
+        h("div", { class: "divider" }),
+        h("div", { id: "dataset-health" }, healthBody()),
+        bulkPreflightBody(),
       ),
     ),
+  ]);
+  if (!b.result) bulkTable = null;
+  const panels = [
     b.csv.open ? renderImport() : null,
     renderDatasets(),
-    h("div", { id: "prelabel-panel" }, prelabelBody()),
+    keepBox(b, "prelabel", "div", { id: "prelabel-panel" }, prelabelBody()),
     datasetEditsBody(),
     b.gateExport ? renderGateExport() : null,
     b.result && W.advanced ? renderCosts() : null,
@@ -576,8 +495,110 @@ function renderBulk() {
     b.result && W.advanced ? renderReview() : null,
     b.result && W.advanced ? renderRules() : null,
     b.result ? renderPolicy() : null,
-    b.result ? renderBulkTable() : null,
+  ].filter(Boolean);
+  for (const panel of panels) skipOffscreen(panel);
+  // Nothing sits below the table to move when it comes into view with another height.
+  if (b.result) panels.push(skipOffscreen(renderBulkTable(), bulkTable.name));
+  // The first grid stays drawn: its Run bar is fixed to the window on a phone.
+  place(bulkView.root, [bulkView.inputs, ...panels]);
+  return bulkView.root;
+}
+
+// The view and the rows box stay in the page while Bulk redraws around them, so a change below costs no layout of
+// 200 rows of text and the box keeps its scroll position. Replaced rows get a new box.
+let bulkView = null;
+function bulkRowsBox(count) {
+  const b = W.bulk;
+  const reviews = W.handoff?.source === "Reviews";
+  const box = bulkView.box;
+  if (box?.rows.value === b.rowsText && box.reviews === reviews) {
+    box.title.textContent = `Rows · ${count}`;
+    return box.panel;
+  }
+  const rows = h(
+    "textarea",
+    {
+      class: "input",
+      spellcheck: "false",
+      placeholder:
+        'One item per line. A text line becomes the state {"text": line}; a JSON object line is sent as it is. Or paste a JSON array of objects.',
+    },
+    b.rowsText,
   );
+  const refreshCount = debounce(() => {
+    if (!rows.isConnected) return;
+    const count = countRows(b.rowsText);
+    title.textContent = `Rows · ${count}`;
+    const run = $("#bulk-run");
+    if (!b.running) {
+      run.disabled = b.datasetSaveBusy || !count;
+      mount(run, icon("layers"), `Run ${Math.min(count, 200)} rows`);
+    }
+  }, 150);
+  rows.addEventListener("input", () => {
+    b.rowsText = rows.value;
+    $("#bulk-run").disabled = true;
+    markUnsaved();
+    refreshCount();
+  });
+  const title = h("h2", { id: "bulk-row-count" }, `Rows · ${count}`);
+  const panel = h(
+    "div",
+    { class: "panel bulk", id: "bulk-rows" },
+    h(
+      "div",
+      { class: "panel-head" },
+      title,
+      h("div", { class: "spacer" }),
+      h(
+        "button",
+        {
+          class: "btn sm ghost",
+          onclick: () => {
+            b.csv.open = !b.csv.open;
+            render();
+            if (b.csv.open) $("#csv-import")?.scrollIntoView({ block: "start" });
+          },
+        },
+        "Import CSV",
+      ),
+      h(
+        "button",
+        {
+          class: "btn sm ghost",
+          onclick: () => $("#bulk-pictures").click(),
+          title: "Each picture becomes a row whose state names it as photo",
+        },
+        "Add pictures",
+      ),
+      h("input", {
+        type: "file",
+        id: "bulk-pictures",
+        accept: "image/png,image/jpeg",
+        multiple: true,
+        hidden: true,
+        onchange: (e) => addPictures(e.target),
+      }),
+      h("button", { class: "btn sm ghost", onclick: loadSampleRows }, "Load sample rows"),
+      reviews ? h("button", { class: "btn sm ghost", onclick: loadReviewRows }, "Load labeled review rows") : null,
+    ),
+    h(
+      "div",
+      { class: "panel-body" },
+      rows,
+      h(
+        "p",
+        { class: "faint text-xs mt-2" },
+        "Put human labels in a JSON row's ",
+        h("code", {}, '"_expect"'),
+        ", keyed by question id: ",
+        h("code", {}, '{"text": "…", "_expect": {"department": "billing"}}'),
+        ". Labels never reach the model.",
+      ),
+    ),
+  );
+  bulkView.box = { panel, rows, title, reviews };
+  return panel;
 }
 
 async function runBulk() {
@@ -748,10 +769,6 @@ function cellValue(answers, qid) {
   return { sort: a.noul, text: pct(a.noul), heat: a.noul };
 }
 
-function labelCell(r, qid) {
-  return h("td", {}, labelSelect(r, qid));
-}
-
 // A test row's answers stay hidden, even from sorting and the CSV.
 const bulkVisibleAnswers = (r) => (isTest(r) ? null : r.answers);
 
@@ -805,13 +822,18 @@ function downloadBulkCsv() {
   downloadText("jev-bulk.csv", lines.join("\n"), "text/csv");
 }
 
+// The results table on screen. It stays in the page while its run is the current one, and a redraw changes only the
+// cells that would read differently: laying out 200 rows takes longer than every other panel together. A new result
+// starts a new table, so no answer outlives its run.
+let bulkTable = null;
+let bulkTables = 0; // how many there have been
+
 function renderBulkTable() {
   const b = W.bulk;
   const res = b.result;
-  const tests = res.results.filter(isTest).length;
-  return h(
-    "div",
-    { class: "panel", id: "bulk-table" },
+  if (bulkTable?.result !== res) bulkTable = newBulkTable(res);
+  const { panel, note, scroll } = bulkTable;
+  place(panel, [
     h(
       "div",
       { class: "panel-head" },
@@ -837,7 +859,24 @@ function renderBulkTable() {
       ),
     ),
     h("div", { class: "panel-body cluster", id: "bulk-retry" }, bulkRetryControls()),
-    tests
+    note,
+    scroll,
+  ]);
+  drawBulkRows();
+  return panel;
+}
+
+function newBulkTable(res) {
+  const tests = res.results.filter(isTest).length;
+  const qids = Object.keys(bulkQuestionsForResult(res));
+  const head = h("tr", {});
+  const body = h("tbody", {});
+  bulkTables += 1;
+  return {
+    result: res,
+    name: `bulk-table ${bulkTables}`,
+    panel: h("div", { class: "panel", id: "bulk-table" }),
+    note: tests
       ? h(
           "p",
           { class: "faint text-xs bulk-tests" },
@@ -845,119 +884,149 @@ function renderBulkTable() {
           ` ${tests} test row${tests === 1 ? "" : "s"}: their answers stay hidden and no tuning panel reads them. Score a gate on them from Policy's Test rows.`,
         )
       : null,
-    bulkTableBody(),
+    scroll: h("div", { class: "scroll" }, h("table", { class: "table bulk-table" }, h("thead", {}, head), body)),
+    head,
+    body,
+    columns: [bulkSortHeader(0, "#"), h("th", {}, "row"), ...qids.map((q) => bulkSortHeader(q, q))],
+    rows: new Map(res.results.map((r) => [r.index, newBulkRow(r, qids)])),
+  };
+}
+
+function bulkSortHeader(key, label) {
+  const b = W.bulk;
+  const header = h("th", { scope: "col", class: "sortable" });
+  const button = h("button", { type: "button", "aria-label": `Sort by ${key === 0 ? "row number" : label}` }, label);
+  header.append(button);
+  if (b.sortKey === key) header.setAttribute("aria-sort", b.sortDir < 0 ? "descending" : "ascending");
+  button.addEventListener("click", () => {
+    b.sortDir = b.sortKey === key ? -b.sortDir : -1;
+    b.sortKey = key;
+    header.parentElement.querySelector("[aria-sort]")?.removeAttribute("aria-sort");
+    header.setAttribute("aria-sort", b.sortDir < 0 ? "descending" : "ascending");
+    orderBulkRows();
+  });
+  return header;
+}
+
+// A row and its answers, which never change within a run. drawBulkRow() adds the cells that do.
+function newBulkRow(r, qids) {
+  const answers = new Map(
+    qids.map((q) => {
+      if (isTest(r) && r.answers?.[q])
+        return [q, h("td", { class: "faint", title: "A test row's answers stay hidden" }, "hidden")];
+      const v = cellValue(r.answers, q);
+      const bar = v.heat !== undefined;
+      return [
+        q,
+        h(
+          "td",
+          {},
+          h("span", { class: bar ? "pill-num" : "cell-choice" }, v.text),
+          bar ? h("span", { class: "heat", style: { backgroundSize: `${pct(v.heat, 1)} 100%` } }) : null,
+          v.sub ? [" ", h("span", { class: "faint text-xs" }, v.sub)] : null,
+        ),
+      ];
+    }),
+  );
+  return {
+    r,
+    tr: h("tr", { "data-index": String(r.index) }),
+    number: h("td", { class: "num" }, String(r.index + 1)),
+    input: null,
+    answers,
+    labelCell: null,
+    resultCell: h("td", {}),
+    routeCell: h("td", { class: "route" }),
+    route: "",
+  };
+}
+
+// Bring the table up to date with its sort order, Calibrate's question and signal, and the labels.
+function drawBulkRows() {
+  const { head, columns, rows } = bulkTable;
+  const { qid, report } = W.bulk.cal;
+  const correct = new Map((report?.rows || []).map((r) => [r.index, r.correct]));
+  place(head, [
+    ...columns,
+    qid ? [h("th", {}, `label · ${qid}`), h("th", {}, "result"), W.advanced ? h("th", {}, "route") : null] : null,
+  ]);
+  for (const [index, row] of rows) drawBulkRow(row, qid, correct.get(index));
+  updateBulkRoutes();
+  orderBulkRows();
+}
+
+function orderBulkRows() {
+  place(
+    bulkTable.body,
+    bulkTableOrder().map((r) => bulkTable.rows.get(r.index).tr),
   );
 }
 
-// The table itself: the rows in the page's order.
-function bulkTableBody() {
+function drawBulkRow(row, qid, correct) {
+  const { r } = row;
   const b = W.bulk;
-  const res = b.result;
-  if (!res) return null;
-  const qids = Object.keys(bulkQuestionsForResult(res));
-  const calQ = b.cal.qid;
-  const scored = new Map((b.cal.report?.rows || []).map((r) => [r.index, r]));
-  const rows = bulkTableOrder();
-  const th = (key, label) => {
-    const header = h("th", { scope: "col", class: "sortable" });
-    const button = h("button", { type: "button", "aria-label": `Sort by ${key === 0 ? "row number" : label}` }, label);
-    header.append(button);
-    if (b.sortKey === key) header.setAttribute("aria-sort", b.sortDir < 0 ? "descending" : "ascending");
-    button.addEventListener("click", () => {
-      b.sortDir = b.sortKey === key ? -b.sortDir : -1;
-      b.sortKey = key;
-      header.parentElement.querySelector("[aria-sort]")?.removeAttribute("aria-sort");
-      header.setAttribute("aria-sort", b.sortDir < 0 ? "descending" : "ascending");
-      const tbody = header.closest("table").tBodies[0];
-      const byIndex = new Map(Array.from(tbody.rows, (tr) => [Number(tr.dataset.index), tr]));
-      tbody.append(...bulkTableOrder().map((row) => byIndex.get(row.index)));
-    });
-    return header;
-  };
-  return h(
-    "div",
-    { class: "scroll" },
-    h(
-      "table",
-      { class: "table bulk-table" },
-      h(
-        "thead",
-        {},
-        h(
-          "tr",
-          {},
-          th(0, "#"),
-          h("th", {}, "row"),
-          qids.map((q) => th(q, q)),
-          calQ
-            ? [h("th", {}, `label · ${calQ}`), h("th", {}, "result"), W.advanced ? h("th", {}, "route") : null]
-            : null,
-        ),
-      ),
-      h(
-        "tbody",
-        {},
-        rows.map((r) =>
-          h(
-            "tr",
-            { "data-index": String(r.index) },
-            h("td", { class: "num" }, String(r.index + 1)),
-            h(
-              "td",
-              { class: "row" },
-              b.pictures[r.row?._image]
-                ? h("img", { src: b.pictures[r.row._image], alt: r.row._image, class: "row-thumb" })
-                : null,
-              isTest(r) ? [h("span", { class: "badge" }, "test"), " "] : null,
-              rowText(r.row),
-              r.error ? h("div", { class: "text-critical text-xs" }, r.error) : null,
-            ),
-            qids.map((q) => {
-              if (isTest(r) && r.answers?.[q])
-                return h(
-                  "td",
-                  { class: `faint${q === calQ ? " cal-col" : ""}`, title: "A test row's answers stay hidden" },
-                  "hidden",
-                );
-              const v = cellValue(r.answers, q);
-              return h(
-                "td",
-                { class: q === calQ ? "cal-col" : "" },
-                v.heat !== undefined
-                  ? h(
-                      "span",
-                      {},
-                      h("span", { class: "pill-num" }, v.text),
-                      h("span", { class: "heat" }, h("i", { style: { width: pct(v.heat, 1) } })),
-                    )
-                  : h(
-                      "span",
-                      {},
-                      h("span", { class: "cell-choice" }, v.text),
-                      v.sub ? [" ", h("span", { class: "faint text-xs" }, v.sub)] : null,
-                    ),
-              );
-            }),
-            calQ
-              ? [
-                  labelCell(r, calQ),
-                  h(
-                    "td",
-                    {},
-                    scored.has(r.index)
-                      ? scored.get(r.index).correct
-                        ? statusBadge("pass", "Right")
-                        : statusBadge("fail", "Wrong")
-                      : null,
-                  ),
-                  W.advanced ? h("td", { class: "route" }) : null,
-                ]
-              : null,
-          ),
-        ),
-      ),
-    ),
-  );
+  const picture = b.pictures[r.row?._image];
+  if (!row.input || row.picture !== picture) {
+    row.picture = picture;
+    row.input = h(
+      "td",
+      { class: "row" },
+      picture ? h("img", { src: picture, alt: r.row._image, class: "row-thumb" }) : null,
+      isTest(r) ? [h("span", { class: "badge" }, "test"), " "] : null,
+      rowText(r.row),
+      r.error ? h("div", { class: "text-critical text-xs" }, r.error) : null,
+    );
+  }
+  const asked = row.qid !== qid;
+  if (asked) {
+    row.answers.get(row.qid)?.classList.remove("cal-col");
+    row.answers.get(qid)?.classList.add("cal-col");
+    row.qid = qid;
+  }
+  const answer = r.answers?.[qid];
+  const label = labelText(b.labels[r.index]?.[qid], answer?.type);
+  // A picker the user just changed shows the new label already: keep it, and with it the keyboard focus. One that
+  // offered an invalid label as an extra option is drawn again without it.
+  const picker = row.labelCell && $("select", row.labelCell);
+  const shown = picker ? picker.value : row.label;
+  const extra = picker && row.label !== label && picker.options.length > answerClasses(answer).length + 1;
+  if (asked || shown !== label || extra) row.labelCell = h("td", {}, qid ? labelSelect(r, qid) : null);
+  row.label = label;
+  if (row.correct !== correct) {
+    row.correct = correct;
+    mount(
+      row.resultCell,
+      correct === undefined ? null : correct ? statusBadge("pass", "Right") : statusBadge("fail", "Wrong"),
+    );
+  }
+  place(row.tr, [
+    row.number,
+    row.input,
+    ...row.answers.values(),
+    qid ? [row.labelCell, row.resultCell, W.advanced ? row.routeCell : null] : null,
+  ]);
+}
+
+// Where Calibrate's threshold sends each row: the route column, and fainter answers on the rows below it.
+export function updateBulkRoutes() {
+  const { report, threshold } = W.bulk.cal;
+  const signals = (W.advanced && report?.labeled && report.signals) || {};
+  for (const [index, row] of bulkTable?.rows || []) {
+    const signal = signals[index];
+    const auto = signal + 1e-9 >= threshold;
+    const route = signal === undefined ? "" : `${auto} ${signal.toFixed(2)}`;
+    if (row.route === route) continue;
+    row.route = route;
+    row.tr.classList.toggle("below", route !== "" && !auto);
+    mount(
+      row.routeCell,
+      route && [
+        auto ? statusBadge("execute", "Auto") : statusBadge("review"),
+        " ",
+        h("span", { class: "faint mono text-xs" }, signal.toFixed(2)),
+      ],
+    );
+  }
 }
 
 // A test row (jev/testsplit.py): held out of every tuning panel and Compare, and its answers stay hidden here.

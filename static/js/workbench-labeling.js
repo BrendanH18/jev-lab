@@ -1,15 +1,16 @@
 // Labels: pre-run labeling of missing labels (jev/prelabel.py) and the Review labels panel (jev/review.py).
 import { api, handleError } from "./api.js";
-import { $, debounce, h, more, mount } from "./dom.js";
+import { $, debounce, h, more, mount, place, redraw } from "./dom.js";
 import { downloadText } from "./download.js";
 import { pct } from "./format.js";
 import { icon, statusBadge } from "./icons.js";
+import { cardList, centerCard, keep, keepBox } from "./keep.js";
 import { photoView } from "./photos.js";
 import { toast } from "./toast.js";
 import { labelProgress, visibleLabels, nextLabel, labelShortcut } from "./prelabel.js";
 import { W, canon } from "./workbench-state.js";
 import { stringify } from "./workbench-build.js";
-import { render } from "./workbench.js";
+import { render, renderGuide } from "./workbench.js";
 import {
   rowsText,
   loadPictureUrls,
@@ -324,10 +325,21 @@ function nextPreparedLabel(direction = 1) {
   if (!item) return;
   state.nextIndex = item.index;
   state.status = "incomplete";
-  render();
+  redrawPrelabel();
   const target = $(`#prelabel-row-${item.index}`);
-  target?.scrollIntoView({ block: "center" });
+  if (target) centerCard(target);
   (target?.querySelector("select:not(:disabled)") || target)?.focus({ preventScroll: true });
+}
+
+// A draft label and a filter change this panel and the guide's list of unsaved work, and nothing else on the page.
+function redrawPrelabel() {
+  drawPrelabel();
+  renderGuide();
+}
+
+// Drawing takes controls off the page, so it happens while the redraw watches focus.
+export function drawPrelabel() {
+  redraw("#prelabel-panel", (el) => place(el, [prelabelBody()]));
 }
 
 export function prelabelBody() {
@@ -337,7 +349,9 @@ export function prelabelBody() {
   const filled = Object.values(drafts).reduce((n, labels) => n + Object.keys(labels).length, 0);
   const progress = labelProgress(report?.items || [], drafts);
   const visible = visibleLabels(report?.items || [], drafts, state.status || "all");
-  return h(
+  return keepBox(
+    state,
+    "panel",
     "div",
     {
       class: "panel",
@@ -345,7 +359,8 @@ export function prelabelBody() {
       tabindex: "-1",
       onkeydown: (event) => {
         const direction = labelShortcut(event);
-        if (direction === null || state.busy || !report || !progress.incomplete) return;
+        if (direction === null || state.busy || !state.report || state.context !== prelabelContext()) return;
+        if (!labelProgress(state.report.items, state.drafts).incomplete) return;
         event.preventDefault();
         const row = event.target.closest?.("[data-prelabel-index]");
         if (row) state.nextIndex = Number(row.dataset.prelabelIndex);
@@ -363,7 +378,9 @@ export function prelabelBody() {
         state.busy ? "Preparing labels…" : "Label missing rows",
       ),
     ),
-    h(
+    keepBox(
+      state,
+      "body",
       "div",
       { class: "panel-body stack gap-3" },
       h(
@@ -372,7 +389,9 @@ export function prelabelBody() {
         "Fill blank Choice, Noul, and Score labels on tuning rows before a paid run. Existing labels and held-out rows stay unchanged.",
       ),
       report
-        ? h(
+        ? keepBox(
+            report,
+            "report",
             "div",
             { class: "stack gap-3" },
             agreeQuestions(report.questions),
@@ -444,11 +463,12 @@ export function prelabelBody() {
                   "select",
                   {
                     class: "input sm",
+                    id: "prelabel-filter",
                     "aria-label": "Pre-run labeling status",
                     disabled: state.busy,
                     onchange: (e) => {
                       state.status = e.target.value;
-                      render();
+                      redrawPrelabel();
                     },
                   },
                   [
@@ -469,78 +489,14 @@ export function prelabelBody() {
               { class: "faint text-xs" },
               "Filters change only the rows shown. Ctrl/⌘+Enter goes to the next incomplete row, with Shift to the previous one.",
             ),
-            h(
-              "div",
-              { id: "prelabel-queue", class: "queue-list" },
+            cardList(
+              report,
+              report.items.length,
+              { id: "prelabel-queue" },
               report.items.length && !visible.length
                 ? h("p", { class: "muted" }, "No rows match this labeling status.")
                 : null,
-              visible.map((item) =>
-                h(
-                  "div",
-                  {
-                    class: "queue-item",
-                    id: `prelabel-row-${item.index}`,
-                    "data-prelabel-index": item.index,
-                    tabindex: "-1",
-                  },
-                  h("b", {}, `Row ${item.index + 1}`),
-                  h(
-                    "pre",
-                    { class: "code prewrap" },
-                    typeof item.row === "string" ? item.row : JSON.stringify(item.row, null, 2),
-                  ),
-                  item.row?._image && W.bulk.pictures[item.row._image]
-                    ? photoView(W.bulk.pictures[item.row._image])
-                    : null,
-                  item.missing.map((qid, position) => {
-                    const question = report.questions[qid];
-                    const choices =
-                      question.type === "noul"
-                        ? ["yes", "no"]
-                        : question.type === "score"
-                          ? question.criteria.map((_, i) => String(i))
-                          : Object.keys(question.criteria);
-                    const current = labelText(drafts[item.index]?.[qid], question.type);
-                    return h(
-                      "label",
-                      { class: "queue-label" },
-                      qid,
-                      h("p", { class: "faint" }, stringify(question.instructions)),
-                      h(
-                        "select",
-                        {
-                          class: "input sm",
-                          id: `prelabel-label-${item.index}-${position}`,
-                          "aria-label": `Label ${qid} for row ${item.index + 1}`,
-                          disabled: state.busy,
-                          onchange: (e) => {
-                            state.csvPreview = null;
-                            const labels = (state.drafts[item.index] ||= Object.create(null));
-                            const value = labelValue(e.target.value, question.type);
-                            if (value === null) delete labels[qid];
-                            else labels[qid] = value;
-                            state.nextIndex = item.index;
-                            render();
-                            ($(`#prelabel-label-${item.index}-${position}`) || $("#prelabel-controls"))?.focus({
-                              preventScroll: true,
-                            });
-                          },
-                        },
-                        h("option", { value: "", selected: !current }, "Choose a human label"),
-                        choices.map((c) =>
-                          h(
-                            "option",
-                            { value: c, selected: current === c },
-                            question.type === "score" ? `${c} · ${stringify(question.criteria[Number(c)])}` : c,
-                          ),
-                        ),
-                      ),
-                      W.guides?.hint(W.bulk.dataset.id, qid, question),
-                    );
-                  }),
-                ),
-              ),
+              visible.map((item) => prelabelCard(state, report, item)),
             ),
             h(
               "button",
@@ -557,6 +513,67 @@ export function prelabelBody() {
         : null,
     ),
   );
+}
+
+function prelabelCard(state, report, item) {
+  const id = W.bulk.dataset.id;
+  const picture = item.row?._image && W.bulk.pictures[item.row._image];
+  const drafts = state.drafts[item.index];
+  const card = () =>
+    h(
+      "div",
+      { class: "queue-item", id: `prelabel-row-${item.index}`, "data-prelabel-index": item.index, tabindex: "-1" },
+      h("b", {}, `Row ${item.index + 1}`),
+      h("pre", { class: "code prewrap" }, typeof item.row === "string" ? item.row : JSON.stringify(item.row, null, 2)),
+      picture ? photoView(picture) : null,
+      item.missing.map((qid, position) => {
+        const question = report.questions[qid];
+        const choices =
+          question.type === "noul"
+            ? ["yes", "no"]
+            : question.type === "score"
+              ? question.criteria.map((_, i) => String(i))
+              : Object.keys(question.criteria);
+        const current = labelText(drafts?.[qid], question.type);
+        return h(
+          "label",
+          { class: "queue-label" },
+          qid,
+          h("p", { class: "faint" }, stringify(question.instructions)),
+          h(
+            "select",
+            {
+              class: "input sm",
+              id: `prelabel-label-${item.index}-${position}`,
+              "aria-label": `Label ${qid} for row ${item.index + 1}`,
+              disabled: state.busy,
+              onchange: (e) => {
+                state.csvPreview = null;
+                const labels = (state.drafts[item.index] ||= Object.create(null));
+                const value = labelValue(e.target.value, question.type);
+                if (value === null) delete labels[qid];
+                else labels[qid] = value;
+                state.nextIndex = item.index;
+                redrawPrelabel();
+                ($(`#prelabel-label-${item.index}-${position}`) || $("#prelabel-controls"))?.focus({
+                  preventScroll: true,
+                });
+              },
+            },
+            h("option", { value: "", selected: !current }, "Choose a human label"),
+            choices.map((c) =>
+              h(
+                "option",
+                { value: c, selected: current === c },
+                question.type === "score" ? `${c} · ${stringify(question.criteria[Number(c)])}` : c,
+              ),
+            ),
+          ),
+          W.guides?.hint(id, qid, question),
+        );
+      }),
+    );
+  return keep(report, item.index, [state, JSON.stringify(drafts), state.busy, picture, id, W.guides?.peek(id)], card);
 }
 
 // ---------- Review labels ----------

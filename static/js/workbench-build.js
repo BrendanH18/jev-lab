@@ -19,6 +19,7 @@ import {
   buildRawText,
   carryQuestionView,
   discardBuildRaw,
+  questionShape,
   renderQuestionCard,
   renderRaw,
   resetBuildRaw,
@@ -44,7 +45,7 @@ import {
   visibleBuildQuestions,
 } from "./workbench-build-question-tools.js";
 import { testFormSnapshot, W } from "./workbench-state.js";
-import { render } from "./workbench.js";
+import { render, skipOffscreen } from "./workbench.js";
 
 export const TYPES = ["noul", "choice", "score", "box"];
 
@@ -630,8 +631,8 @@ export function renderBuild() {
                   if (checkpointsOpen) checkpointBody($("#build-checkpoints-body"));
                 },
               },
-              W.questions.map((row, i) =>
-                h(
+              W.questions.map((row, i) => {
+                const card = h(
                   "div",
                   {
                     class: "build-question-card",
@@ -640,8 +641,9 @@ export function renderBuild() {
                     onfocusout: questionFocusOut,
                   },
                   renderQuestionCard(row, i),
-                ),
-              ),
+                );
+                return buildShown.has(row) ? skipOffscreen(card, questionShape(row)) : card;
+              }),
             ),
         !W.raw
           ? h(

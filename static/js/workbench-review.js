@@ -1,15 +1,16 @@
 // Review queue (jev/decisions.py): label the rows an exported gate sent to review and its audit sample.
 import { api, handleError } from "./api.js";
 import { registerCommands } from "./chrome.js";
-import { h, more, mount } from "./dom.js";
+import { h, more, mount, redraw } from "./dom.js";
 import { downloadText } from "./download.js";
 import { pct } from "./format.js";
 import { icon, stat } from "./icons.js";
+import { cardList, centerCard, keep, keepBox } from "./keep.js";
 import { toast } from "./toast.js";
 import { reviewCopyReport, reviewCopyTargets } from "./review-copy-report.js";
 import { labelShortcut } from "./prelabel.js";
 import { W } from "./workbench-state.js";
-import { render } from "./workbench.js";
+import { render, renderGuide } from "./workbench.js";
 import { loadPictureUrls, rowText } from "./workbench-bulk-inputs.js";
 import { refreshLabeledRows } from "./workbench-datasets.js";
 import { agreeQuestions, confirmAgreementDiscard } from "./workbench-dataset-agreement.js";
@@ -96,9 +97,9 @@ function nextQueueRow(id, direction = 1) {
   if (!item) return;
   q.statusFilter = "incomplete";
   q.nextLine = item.line;
-  render();
+  redrawQueue(id);
   const card = document.getElementById(`queue-${id}-${item.line}`);
-  card?.scrollIntoView({ block: "center" });
+  if (card) centerCard(card);
   (card?.querySelector(".label-sel.open") || card)?.focus({ preventScroll: true });
 }
 
@@ -266,6 +267,16 @@ export function queueSelect(item, qid, question, onChange, disabled = false) {
   return sel;
 }
 
+// A label, a filter and a jump change this queue and the guide's list of unsaved work, and nothing else on the page.
+// Drawing only those leaves the list where it was scrolled to.
+function redrawQueue(id) {
+  const x = W.bulk.datasets.find((saved) => saved.id === id);
+  const view = document.getElementById(`queue-view-${id}`);
+  if (!x || !view) return render();
+  redraw(view, () => queueView(x, W.bulk.checkRuns[id].queue));
+  renderGuide();
+}
+
 export function queueView(x, q) {
   const rep = q.report;
   const c = rep.counts;
@@ -284,10 +295,11 @@ export function queueView(x, q) {
           class: "input sm",
           disabled: q.busy,
           "aria-label": label,
+          "data-key": `queue-${x.id}-${name}`,
           onchange: (e) => {
             q[name] = e.target.value;
             q.nextLine = null;
-            render();
+            redrawQueue(x.id);
           },
         },
         options.map(([value, text]) => h("option", { value, selected: value === (q[name] || "all") }, text)),
@@ -380,9 +392,11 @@ export function queueView(x, q) {
               question,
               () => {
                 ((q.edits ||= {})[item.line] ||= Object.create(null))[qid] = item.labels[qid];
+                const restoring = q.sessionPreview; // the form above shows it
                 q.sessionPreview = q.csvPreview = null;
                 q.nextLine = item.line;
-                render();
+                if (restoring) render();
+                else redrawQueue(x.id);
               },
               q.busy,
             ),
@@ -395,10 +409,17 @@ export function queueView(x, q) {
       ),
     );
   };
-  return h(
+  const kept = (item) => {
+    const picture = W.bulk.pictures[item.row?._image];
+    return keep(rep, item.line, [item, JSON.stringify(item), q.busy, picture, W.guides?.peek(x.id)], () => card(item));
+  };
+  return keepBox(
+    rep,
+    "view",
     "div",
     {
       class: "check-report stack",
+      id: `queue-view-${x.id}`,
       onkeydown: (event) => {
         const direction = labelShortcut(event);
         if (direction === null || q.busy) return;
@@ -431,7 +452,9 @@ export function queueView(x, q) {
       : null,
     rep.items.length ? queueCsv(x.id, q) : null,
     rep.items.length
-      ? h(
+      ? keepBox(
+          rep,
+          "body",
           "div",
           { class: "stack" },
           h(
@@ -453,7 +476,7 @@ export function queueView(x, q) {
               );
             }),
           ),
-          rep.slice_fields?.length ? queueSliceControls(q) : null,
+          rep.slice_fields?.length ? queueSliceControls(x.id, q) : null,
           h(
             "div",
             { class: "queue-filters" },
@@ -485,11 +508,13 @@ export function queueView(x, q) {
             "Filters change only the rows shown; Add uses the whole queue. Ctrl/⌘+Enter goes to the next incomplete row, with Shift to the previous one. Progress includes suggested labels on review rows.",
           ),
           reviewCopiesDisclosure(x.id, q, visible),
-          h(
+          keepBox(
+            rep,
+            "rows",
             "div",
             { id: `queue-rows-${x.id}` },
             visible.length
-              ? h("div", { class: "queue-list" }, visible.map(card))
+              ? cardList(rep, rep.items.length, {}, visible.map(kept))
               : h(
                   "div",
                   { class: "empty" },
@@ -505,7 +530,7 @@ export function queueView(x, q) {
     rep.items.length
       ? h(
           "div",
-          { class: "cluster" },
+          { class: "cluster wrap-any" },
           h(
             "button",
             { class: "btn sm", disabled: q.busy || !adding, onclick: () => addQueued(x.id) },
@@ -522,7 +547,7 @@ export function queueView(x, q) {
   );
 }
 
-function queueSliceControls(q) {
+function queueSliceControls(id, q) {
   const fields = q.report.slice_fields;
   const selected = fields.find((field) => field.name === q.sliceField);
   const shown = (value) => (value.length <= 80 ? value : `${value.slice(0, 79)}…`);
@@ -539,11 +564,12 @@ function queueSliceControls(q) {
           class: "input sm",
           disabled: q.busy,
           "aria-label": "Review slice field",
+          "data-key": `queue-${id}-sliceField`,
           onchange: (event) => {
             q.sliceField = event.target.value;
             q.sliceValue = fields.find((field) => field.name === q.sliceField)?.values[0] || "";
             q.nextLine = null;
-            render();
+            redrawQueue(id);
           },
         },
         h("option", { value: "", selected: !selected }, "All inputs"),
@@ -561,10 +587,11 @@ function queueSliceControls(q) {
               class: "input sm",
               disabled: q.busy,
               "aria-label": "Review slice value",
+              "data-key": `queue-${id}-sliceValue`,
               onchange: (event) => {
                 q.sliceValue = event.target.value;
                 q.nextLine = null;
-                render();
+                redrawQueue(id);
               },
             },
             selected.values.map((value) =>
@@ -1110,9 +1137,9 @@ function focusReviewCopy(id, line) {
   const cardId = `queue-${id}-${line}`;
   if (!queue?.open || queue.busy || !document.getElementById(cardId)) return;
   queue.nextLine = line;
-  render();
+  redrawQueue(id);
   const card = document.getElementById(cardId);
-  card?.scrollIntoView({ block: "center" });
+  if (card) centerCard(card);
   (card?.querySelector(".label-sel.open") || card?.querySelector("select:not(:disabled)") || card)?.focus({
     preventScroll: true,
   });

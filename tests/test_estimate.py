@@ -51,9 +51,9 @@ class Recorder:
         self.reserves = []
         check = self.client.guard.check
 
-        def held(reserve_usd=0.0):
+        def held(reserve_usd=0.0, stop=None):
             self.reserves.append(reserve_usd)
-            check(reserve_usd)
+            check(reserve_usd, stop)
 
         def post(payload):
             return {

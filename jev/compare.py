@@ -27,7 +27,9 @@ rewrite alone: an input check.
 from __future__ import annotations
 
 import json
+from functools import reduce
 from math import comb
+from operator import add
 from sys import float_info
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -114,18 +116,23 @@ def cascade(scored: List[Dict[str, dict]], usage: Dict[str, list], first: int) -
             "latency_ms": sum(u[1] for u in spent) / n if known else None,
         }
 
+    # Each row escalates from one threshold on, so a point differs from the one before it by the rows that do there.
+    joining: List[List[int]] = [[] for _ in range(calibrate.STEPS + 2)]
+    for j, (f, _, _, _) in enumerate(rows):
+        joining[calibrate.cleared(f["signal"])].append(j)  # the same gate as Calibrate's sweep
     points = []
-    for i in range(calibrate.STEPS + 1):
-        t = i / calibrate.STEPS
-        escalated = correct = 0
-        cost = latency = 0.0
-        for f, s, uf, us in rows:
-            keep = f["signal"] + calibrate._EPS >= t  # the same gate as Calibrate's sweep
-            escalated += not keep
-            correct += f["correct"] if keep else s["correct"]
+    escalated, correct = 0, sum(f["correct"] for f, _, _, _ in rows)
+    costs, latencies = ([uf[k] for _, _, uf, _ in rows] if known else [] for k in (0, 1))
+    cost, latency = reduce(add, costs, 0.0), reduce(add, latencies, 0.0)
+    for t, moved in zip(calibrate.THRESHOLDS, joining):
+        for j in moved:
+            f, s, uf, us = rows[j]
+            escalated += 1
+            correct += s["correct"] - f["correct"]
             if known:
-                cost += uf[0] + (0 if keep else us[0])
-                latency += uf[1] + (0 if keep else us[1])
+                costs[j], latencies[j] = uf[0] + us[0], uf[1] + us[1]
+        if moved:  # added up in row order each time, so that rounding does not depend on which rows moved
+            cost, latency = reduce(add, costs, 0.0), reduce(add, latencies, 0.0)
         points.append(
             {
                 "threshold": round(t, 2),
@@ -224,15 +231,19 @@ def evaluate(rows: Any, signal: str = "confidence", first: str = "A", bound: str
     scored = [{str(r["index"]): r for r in rep["rows"]} for rep in reports]
 
     counts = {"both_right": 0, "a_only": 0, "b_only": 0, "both_wrong": 0}
+    named = len(usage) == len(pairs)  # each pair has an index of its own
     agree = 0
     disagreements = []
     for row, answers in pairs:
         key = str(row.get("index"))
+        hits = [s.get(key) for s in scored]
         try:
-            reads = [calibrate.read(answer, signal) for answer in answers]
+            reads = [
+                (hit["predicted"], hit["signal"]) if hit and named else calibrate.read(answer, signal)
+                for hit, answer in zip(hits, answers)
+            ]
         except (KeyError, TypeError, ValueError, AttributeError):
             continue  # unreadable answers are reported by each variant's own invalid list
-        hits = [s.get(key) for s in scored]
         verdict = _verdict(*hits)
         if verdict:
             counts[verdict] += 1

@@ -209,6 +209,10 @@ class EvaluateTests(unittest.TestCase):
         self.assertLessEqual(rep["best"]["cost"], min(rep["review_all"]["cost"], rep["automate_all"]["cost"]))
 
 
+def search(levels, value):
+    return cost.cheapest(policy.gridded(levels), *cost._whole(value))
+
+
 class SearchTests(unittest.TestCase):
     def test_exact_for_one_and_two_questions(self):
         for seed in range(24):
@@ -218,7 +222,7 @@ class SearchTests(unittest.TestCase):
             prices = {"review": rng.choice([0.5, 1, 2, 5]), "error": rng.choice([1, 3, 10, 40])}
             qids, _, levels, _, priced, p = cost.prepared(rows, list("ab"[:k]), "confidence", prices)
             value = [p["review"] - c for c in priced]
-            self.assertEqual(cost.search(levels, value), brute(levels, value), (seed, prices))
+            self.assertEqual(search(levels, value), brute(levels, value), (seed, prices))
 
     def test_prices_whose_float_sums_depend_on_the_order_added_still_tie(self):
         # 0.1 three times is not 0.3 as a float, and which rows tie must not turn on the order they are summed in.
@@ -227,7 +231,7 @@ class SearchTests(unittest.TestCase):
             levels = [[rng.randrange(0, 101, 20) for _ in range(2)] for _ in range(12)]
             review = rng.choice([0.1, 0.35, 1 / 3])
             value = [review - rng.choice([0, 0, 0.3, 0.7, 1 / 3]) for _ in levels]
-            self.assertEqual(cost.search(levels, value), brute(levels, value), seed)
+            self.assertEqual(search(levels, value), brute(levels, value), seed)
 
     def test_three_questions_no_change_of_one_or_two_thresholds_does_better(self):
         # With three questions the search is local. Scored here row by row in exact arithmetic, with the same tie
@@ -242,7 +246,7 @@ class SearchTests(unittest.TestCase):
                 auto = [i for i, lv in enumerate(levels) if all(v >= s for v, s in zip(lv, tried))]
                 return (round(float(sum(Fraction(value[i]) for i in auto)), 9), len(auto), -sum(tried))
 
-            found = cost.search(levels, value)
+            found = search(levels, value)
             with self.subTest(seed=seed):
                 self.assertIsNotNone(found)
                 for held in range(3):
@@ -268,7 +272,7 @@ class HoldoutCostTests(unittest.TestCase):
         value = [1 - x for x in priced]
         for f, part in enumerate(c["parts"]):
             train = [i for i in range(len(levels)) if fold_of[i] != f]
-            steps = cost.search([levels[i] for i in train], [value[i] for i in train])
+            steps = search([levels[i] for i in train], [value[i] for i in train])
             self.assertEqual(part["gates"], None if steps is None else {q: steps[j] / 100 for j, q in enumerate(qids)})
         self.assertEqual(sum(p["rows"] for p in c["parts"]), 37)
         self.assertEqual(sum(p["automated"] for p in c["parts"]), c["unseen"]["automated"])

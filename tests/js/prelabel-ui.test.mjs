@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { labelProgress, visibleLabels } from "../../static/js/prelabel.js";
+import { keep } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const source = workbenchSource;
@@ -30,12 +31,17 @@ function harness(api) {
       labelsDirty: false,
       result: { old: true },
       pictures: {},
+      dataset: { id: null },
       prelabel: { busy: false, report: null, context: null, drafts: {} },
     },
   };
   let schema = "first";
   const context = () => JSON.stringify([W.bulk.rowsText, schema, W.bulk.labelsDirty]);
   const fn = new Function(
+    "keep",
+    "keepBox",
+    "cardList",
+    "redrawPrelabel",
     "W",
     "api",
     "prelabelContext",
@@ -57,10 +63,22 @@ function harness(api) {
     "nextPreparedLabel",
     "$",
     "more",
-    `${["agreeQuestions", "labelText", "labelValue", "prepareLabels", "applyPreparedLabels", "prelabelBody"]
+    `${[
+      "agreeQuestions",
+      "labelText",
+      "labelValue",
+      "prepareLabels",
+      "applyPreparedLabels",
+      "prelabelBody",
+      "prelabelCard",
+    ]
       .map(body)
       .join("\n")}; return { prepareLabels, applyPreparedLabels, prelabelBody };`,
   )(
+    keep,
+    (_owner, _key, ...box) => h(...box),
+    (_owner, _total, attrs, ...cards) => h("div", attrs, ...cards),
+    () => {},
     W,
     api,
     context,

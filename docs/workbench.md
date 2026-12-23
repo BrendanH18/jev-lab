@@ -240,10 +240,14 @@ their bytes. These files can be committed, so use synthetic data and review each
 
 Supply one row per line or a JSON array. A text line becomes an object using the selected field
 name (default `text`); a JSON object line, and every object or array in a JSON array, is sent as its
-own state. Every row gets the same question set in its own call, eight at a time. Empty rows are
-removed and only the first 200 are processed. A missing-key or budget error stops new work where
-possible, though admitted calls may complete. Per-row errors stay in the results, which you can sort
-and export as CSV. On a narrow screen **Run** and its spend preview stay at the foot of the window.
+own state. Every row gets the same question set in its own call. A run starts with eight calls at a
+time, goes up to 90 while answers come quickly, and slows down when TypeSafe is too busy. If
+TypeSafe stops answering during a run, all calls in flight can fail: [retry them](#retry-a-partial-run).
+A run with more rows than `JEV_LAB_RPM` (120 a minute by default) leaves the rest unanswered: raise
+it, or retry them a minute later. Empty rows are removed and only the first 200 are processed.
+A missing-key or budget error stops new work where possible, though admitted calls may complete.
+Per-row errors stay in the results, which you can sort and export as CSV. On a narrow screen **Run**
+and its spend preview stay at the foot of the window.
 
 #### Retry a partial run
 
@@ -319,7 +323,9 @@ availability, not accuracy. Editing the rows or questions hides the report.
 **Label missing rows** opens blank label controls for the Choice, Noul, and Score labels the current
 rows lack, without model calls. Existing labels are kept, and held-out rows never enter the queue. Box
 labels and JSON-array rows still need JSON editing. Choose an input field and value to work on a
-slice, filter by status, or use **Next incomplete row**; **Apply N labels to rows** applies every slice.
+slice, filter by status, or use **Next incomplete row**. **Apply N labels to rows** applies every slice.
+On [narrow screens](screenshots/workbench-labeling-narrow.webp), long question names wrap above
+the label picker.
 
 Under **Labeling drafts and CSV**, **Download tuning labeling CSV** exports the slice's eligible rows
 with blank `label:<question>` columns. Fill only those cells and keep `row_id`, `input`, and `missing`

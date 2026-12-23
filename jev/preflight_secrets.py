@@ -46,12 +46,25 @@ RUN_MIN = 20
 HUGE_FIELD_CHARS = 8_000
 SHOWN_PATHS = 3
 _LOOSE_NAME = re.compile(r"[\s-]+")
-_SECRET = re.compile(
-    r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|\bsk-(?:live-|proj-|ant-)?[A-Za-z0-9_-]{20,}|\b(?:sk|pk|rk)_live_[A-Za-z0-9]{16,}"
-    r"|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abpors]-[A-Za-z0-9-]{10,}"
-    r"|\bAIza[0-9A-Za-z_-]{35}\b|\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*"
-)
-_CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+# Each kind of key as (what it always contains, its pattern): most texts hold none of these, and looking for plain text
+# first is much faster than trying a pattern at every character.
+_SECRETS = [
+    (part, re.compile(pattern))
+    for part, pattern in (
+        ("-----BEGIN ", r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----"),
+        ("sk-", r"\bsk-(?:live-|proj-|ant-)?[A-Za-z0-9_-]{20,}"),
+        ("k_live_", r"\b(?:sk|pk|rk)_live_[A-Za-z0-9]{16,}"),
+        *(("gh%s_" % kind, r"\bgh%s_[A-Za-z0-9]{30,}" % kind) for kind in "pousr"),
+        ("github_pat_", r"\bgithub_pat_[A-Za-z0-9_]{40,}"),
+        ("AKIA", r"\bAKIA[0-9A-Z]{16}\b"),
+        ("xox", r"\bxox[abpors]-[A-Za-z0-9-]{10,}"),
+        ("AIza", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+        ("eyJ", r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
+        ("Bearer", r"\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*"),
+    )
+]
+# These two start with the digit itself, and check what comes before it second, so that the search can skip to digits.
+_CARD = re.compile(r"\d(?<!\d\d)(?:[ -]?\d){12,18}(?!\d)")
 _LINK_LOGIN = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@", re.I)
 _IBAN = re.compile(r"\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?)\b")
 _IBAN_LENGTHS = {
@@ -89,10 +102,10 @@ _IBAN_LENGTHS = {
     "SI": 19,
     "SK": 24,
 }
-_SSN = re.compile(r"(?<![\d-])(\d{3})-(\d{2})-(\d{4})(?![\d-])")
+_SSN = re.compile(r"(\d(?<![\d-]\d)\d{2})-(\d{2})-(\d{4})(?![\d-])")
 _RUN = re.compile(r"(.)\1{%d,}" % (RUN_MIN - 1), re.S)
 _WORD = re.compile(r"[^\W\d_]{2,}")
-_BIDI = {"‪", "‫", "‬", "‭", "‮", "⁦", "⁧", "⁨", "⁩", "‎", "‏", "؜"}
+_BIDI = re.compile("[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")
 
 
 # ---------- reading ----------
@@ -162,6 +175,7 @@ class Row:
         """(question id, path, text) for the text each asked question points at on this row. When no question points
         at any path, every question reads the whole state: then every text in it, with no question id."""
         out: List[Tuple[Optional[str], str, str]] = []
+        read: Dict[str, List[Tuple[str, str]]] = {}  # (path, text) by backtick path: questions often share one
         pointed = False
         for qid, question in self.questions.items():
             for path in self.paths[qid]:
@@ -170,8 +184,14 @@ class Row:
                 pointed = True
                 if question["type"] not in ASKED:
                     continue
-                for route, value in _lookup(self.state, path):
-                    out += [(qid, inner, text) for inner, text in _strings(value, route) if text not in self.refs]
+                if path not in read:
+                    read[path] = [
+                        (inner, text)
+                        for route, value in _lookup(self.state, path)
+                        for inner, text in _strings(value, route)
+                        if text not in self.refs
+                    ]
+                out += [(qid, inner, text) for inner, text in read[path]]
         return out if pointed else [(None, path, text) for path, text in self.texts]
 
 
@@ -212,7 +232,7 @@ def _verb(paths: List[str]) -> str:
 
 
 def credentials_in_row(row: Row) -> List[Finding]:
-    paths = _paths_with(row, lambda text: bool(_SECRET.search(text)))
+    paths = _paths_with(row, lambda text: any(part in text and pattern.search(text) for part, pattern in _SECRETS))
     if not paths:
         return []
     return [
@@ -260,7 +280,7 @@ def credential_fields(row: Row) -> List[Finding]:
 
 
 def login_in_link(row: Row) -> List[Finding]:
-    paths = _paths_with(row, lambda text: bool(_LINK_LOGIN.search(text)))
+    paths = _paths_with(row, lambda text: "://" in text and bool(_LINK_LOGIN.search(text)))
     if not paths:
         return []
     return [
@@ -382,7 +402,7 @@ def mixed_script_words(row: Row) -> List[Finding]:
 
 
 def direction_controls(row: Row) -> List[Finding]:
-    paths = _paths_with(row, lambda text: any(ch in _BIDI for ch in text))
+    paths = _paths_with(row, lambda text: not text.isascii() and bool(_BIDI.search(text)))
     if not paths:
         return []
     return [

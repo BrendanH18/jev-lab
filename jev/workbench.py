@@ -21,12 +21,12 @@ import time
 from collections import defaultdict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager, suppress
-from itertools import islice
+from itertools import chain, islice
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from . import calibrate, compare, images, orders, perturb
-from .client import JevClient, JevError, is_versioned, pin_note
+from .client import STEADY_CONCURRENCY, WIDEST, Batch, CallSkipped, JevClient, JevError, is_versioned, pin_note
 from .config import SAMPLES_DIR, WORKBENCH_DIR
 
 MAX_QUESTIONS = 100
@@ -35,7 +35,7 @@ MAX_SCORE_LEVELS = 25
 MAX_STATE_CHARS = 120_000
 MAX_BULK_ROWS = 200
 MAX_DATASET_CHARS = 2_000_000
-BULK_CONCURRENCY = 8
+BULK_CONCURRENCY = WIDEST  # at most: a run starts with STEADY_CONCURRENCY and sets its own pace (client.Batch)
 SLUG = re.compile(r"[^a-z0-9]+")
 IMAGE_FILE = re.compile(r"[0-9a-f]{16}\.(png|jpg)")
 QUESTION_TYPES = ("noul", "choice", "score", "box")
@@ -534,15 +534,18 @@ def row_test(row: Any) -> bool:
     return True
 
 
-def run_tuning_rows(client: JevClient, dataset: dict, questions: Dict[str, dict], model: str) -> dict:
-    """run_bulk over a saved dataset's tuning rows, with each result's "index" its row's position in the dataset, as
-    Bulk numbers the rows once the dataset is loaded, rather than its position among the tuning rows."""
+def run_tuning_rows(client: JevClient, dataset: dict, questions: Dict[str, dict], *models: str) -> List[dict]:
+    """A run_bulk report per model over a saved dataset's tuning rows, with each result's "index" its row's position in
+    the dataset, as Bulk numbers the rows once the dataset is loaded, rather than its position among the tuning rows.
+    Several models are asked together, row by row, so a run stopped early leaves them with nearly the same rows."""
     rows = dataset["rows"]
     positions = [i for i, row in enumerate(rows) if not (isinstance(row, dict) and row.get(TEST_KEY) is True)]
-    bulk = run_bulk(client, [rows[i] for i in positions], questions, model=model)
-    for result in bulk["results"]:
-        result["index"] = positions[result["index"]]
-    return bulk
+    tuning = [rows[i] for i in positions]
+    reports = run_sides(client, [(tuning, model) for model in models], questions, alternate=True)
+    for report in reports:
+        for result in report["results"]:
+            result["index"] = positions[result["index"]]
+    return reports
 
 
 def tuning_rows(dataset: dict) -> List[Any]:
@@ -631,8 +634,9 @@ def verify_dataset_revision(dataset: dict, expected_revision: Optional[str]) -> 
         raise DatasetChanged()
 
 
-def dataset_summary(dataset: dict) -> dict:
-    """What the dataset list shows: the counts, without the rows."""
+def dataset_summary(dataset: dict, *, revised: bool = True) -> dict:
+    """What the dataset list shows: the counts, without the rows. The revision, which takes writing the whole dataset
+    out again, is None unless `revised`."""
     rows = dataset.get("rows") or []
     labeled: Dict[str, int] = {}
     labeled_rows = 0
@@ -653,7 +657,7 @@ def dataset_summary(dataset: dict) -> dict:
     pin = pin_note(str(check.get("model") or ""), check.get("tuned_on")) if check else None
     return {
         "id": dataset.get("id"),
-        "revision": dataset_revision(dataset),
+        "revision": dataset_revision(dataset) if revised else None,
         "name": dataset.get("name"),
         "notes": dataset.get("notes", ""),
         "saved_at": dataset.get("saved_at"),
@@ -920,8 +924,8 @@ def run_item(client: JevClient, item: dict) -> dict:
 
 def run_items(client: JevClient, items: List[dict]) -> dict:
     started = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=min(BULK_CONCURRENCY, max(1, len(items)))) as pool:
-        runs = list(pool.map(lambda it: run_item(client, it), items))
+    never = threading.Event()  # a test's failure stays with that test
+    runs = map_until_stopped(lambda it: run_item(client, it), items, BULK_CONCURRENCY, never, dict)
     passed = sum(1 for r in runs if r["ok"])
     return {
         "runs": runs,
@@ -1073,34 +1077,36 @@ def picture_refs(split: List[tuple], index: int) -> List[str]:
 
 def _run_jobs(client: JevClient, split: List[tuple], jobs: List[tuple], field: str) -> tuple:
     """jobs: [(row index, questions, model or None, perturbation or None)]. Returns (one outcome per job,
-    first stopping error).
+    the errors that stopped the run, in order).
 
     An outcome is {"answers", "meta"}, {"error"}, or {"skipped": True}. When a perturbation changed the
     row, the outcome also holds the state it sent as "input". A missing key or exhausted budget stops new
     calls; other errors stay with their row.
     """
     # Read each selected picture once, before any call. A retry never needs an already answered row's picture.
-    pictures = {i: _picture(split, i) for i in dict.fromkeys(job[0] for job in jobs)}
+    pictures: Dict[Optional[str], Optional[dict]] = {None: None}
+    for index in dict.fromkeys(job[0] for job in jobs):
+        name = row_picture(split[index][0])
+        if name not in pictures:
+            pictures[name] = _picture(split, index)
     stop = threading.Event()
-    stopped = {"error": None}
-    lock = threading.Lock()
+    stops: List[str] = []
 
     def one(job):
         index, questions, model, kind = job
         state, sent = job_state(split, index, field, kind)
         try:
-            result = client.system_one(state, questions, model=model, assets=pictures[index])
+            assets = pictures[row_picture(split[index][0])]
+            result = client.system_one(state, questions, model=model, assets=assets)
             return dict(sent, answers=result.answers, meta=result.meta())
         except JevError as err:
             if err.status in (401, 402):
-                with lock:
-                    if stopped["error"] is None:
-                        stopped["error"] = str(err)
+                stops.append(str(err))
                 stop.set()
             return dict(sent, error=str(err))
 
     outcomes = map_until_stopped(one, jobs, BULK_CONCURRENCY, stop, lambda _job: {"skipped": True})
-    return outcomes, stopped["error"]
+    return outcomes, stops
 
 
 def prepare_bulk(rows: List[Any], questions: Any) -> tuple:
@@ -1139,20 +1145,49 @@ def run_bulk(
     questions, split, selected = prepare_bulk_selection(rows, questions, indices)
     asked = model or client.model
     started = time.perf_counter()
-    outcomes, stopped = _run_jobs(client, split, [(i, questions, asked, None) for i in selected], field)
+    outcomes, stops = _run_jobs(client, split, [(i, questions, asked, None) for i in selected], field)
     results = [dict(_row_base(split, i), **outcome) for i, outcome in zip(selected, outcomes)]
+    return _bulk_report(results, stops, asked, (time.perf_counter() - started) * 1000)
+
+
+def _bulk_report(results: List[dict], stops: List[str], model: str, wall_ms: float) -> dict:
     done = [r for r in results if "answers" in r]
     return {
         "results": results,
-        "wall_ms": (time.perf_counter() - started) * 1000,
-        "rows": len(selected),
+        "wall_ms": wall_ms,
+        "rows": len(results),
         "completed": len(done),
-        "stopped": stopped,
-        "model": asked,
+        "stopped": stops[0] if stops else None,
+        "model": model,
         "labeled": sum(1 for r in results if r.get("expect")),
         "cost_usd": sum(r["meta"]["cost_usd"] for r in done),
         "input_tokens": sum(r["meta"]["input_tokens"] for r in done),
     }
+
+
+def run_sides(client: JevClient, sides: List[tuple], questions: Any, *, alternate: bool = False) -> List[dict]:
+    """A run_bulk report for each (rows, model) side, all asked through one pool, so two sides take little longer than
+    one. The sides go one after the other, so a run stopped early has answered the first side's rows first. With
+    `alternate` they go row by row. "stopped" is set on each side the stop left without answers, and every side
+    reports the run's wall time."""
+    split: List[tuple] = []  # every side's rows, so that a job's index says which side and row it is
+    jobs, bounds = [], []
+    for rows, model in sides:
+        asked, part = prepare_bulk(rows, questions)
+        jobs.append([(len(split) + i, asked, model, None) for i in range(len(part))])
+        bounds.append((len(split), part, model))
+        split.extend(part)
+    order = list(chain.from_iterable(zip(*jobs) if alternate else jobs))
+    started = time.perf_counter()
+    outcomes, stops = _run_jobs(client, split, order, "text")
+    wall_ms = (time.perf_counter() - started) * 1000
+    by_index = {job[0]: outcome for job, outcome in zip(order, outcomes)}
+    reports = []
+    for start, part, model in bounds:
+        results = [dict(_row_base(part, i), **by_index[start + i]) for i in range(len(part))]
+        cut = any("skipped" in r or r.get("error") in stops for r in results)
+        reports.append(_bulk_report(results, stops if cut else [], model, wall_ms))
+    return reports
 
 
 # --- compare -------------------------------------------------------------------------------
@@ -1243,8 +1278,8 @@ def run_compare(client: JevClient, rows: List[Any], variants: Any, field: str = 
     prepared = prepare_compare(client, rows, variants)
     _, _, _, split, _, jobs = prepared
     started = time.perf_counter()
-    flat, stopped = _run_compare_jobs(client, split, jobs, field)
-    report = _compare_report(prepared, flat, stopped, (time.perf_counter() - started) * 1000)
+    flat, stops = _run_compare_jobs(client, split, jobs, field)
+    report = _compare_report(prepared, flat, stops, (time.perf_counter() - started) * 1000)
     versions = [_compare_answer_model(call) if "answers" in call else None for call in flat]
     receipt = _compare_receipt(rows, prepared, field, versions)
     return dict(
@@ -1259,7 +1294,7 @@ def _run_compare_jobs(client: JevClient, split: List[tuple], jobs: List[tuple], 
     return _run_jobs(client, split, [(i, questions, model, kind) for i, _, questions, model, kind in jobs], field)
 
 
-def _compare_report(prepared: tuple, flat: List[dict], stopped: Optional[str], wall_ms: float) -> dict:
+def _compare_report(prepared: tuple, flat: List[dict], stops: List[str], wall_ms: float) -> dict:
     variants, models, asked, split, held_out, _ = prepared
     width = sum(len(sets) for sets in asked)
     results = []
@@ -1302,7 +1337,7 @@ def _compare_report(prepared: tuple, flat: List[dict], stopped: Optional[str], w
         "results": results,
         "rows": len(split),
         "held_out": held_out,
-        "stopped": stopped,
+        "stopped": stops[0] if stops else None,
         "agreement": compare.agreement(
             results,
             [v["questions"] for v in variants],
@@ -1444,7 +1479,7 @@ def retry_compare(
             check_model(model)
 
     started = time.perf_counter()
-    outcomes, stopped = _run_compare_jobs(client, split, list(attempts.values()), field)
+    outcomes, stops = _run_compare_jobs(client, split, list(attempts.values()), field)
     wall_ms = (time.perf_counter() - started) * 1000
     seen = defaultdict(set)
     for job, call in zip(attempts.values(), outcomes):
@@ -1480,34 +1515,60 @@ def retry_compare(
     return {
         "updates": updates,
         "retry": _compare_receipt(rows, prepared, field, versions),
-        "stopped": stopped,
+        "stopped": stops[0] if stops else None,
         "wall_ms": wall_ms,
         "retry_error": error,
     }
 
 
-def map_until_stopped(fn: Callable, items: list, max_workers: int, stop: threading.Event, skipped: Callable) -> list:
-    """Run fn(item) with at most max_workers in flight. Once stop is set, remaining items are not started."""
+def map_until_stopped(
+    fn: Callable,
+    items: list,
+    max_workers: int,
+    stop: threading.Event,
+    skipped: Callable,
+    first: int = STEADY_CONCURRENCY,
+) -> list:
+    """Run fn(item), one model call each, as one client.Batch: `first` at once to begin with, then as many as TypeSafe
+    keeps up with, at most max_workers. Once stop is set, remaining items are not started, and an item whose call is
+    still waiting to be sent is skipped too."""
     if not items:
         return []
     results: list = [None] * len(items)
     workers = max(1, min(max_workers, len(items)))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+
+    def start(item: Any) -> Any:
+        if stop.is_set():
+            raise CallSkipped()
+        return fn(item)
+
+    with (
+        Batch(stop, len(items), first, workers) as batch,
+        ThreadPoolExecutor(max_workers=workers, initializer=batch.join) as pool,
+    ):
         pending = {}
         next_i = 0
-        while next_i < len(items) or pending:
-            while next_i < len(items) and len(pending) < workers and not stop.is_set():
-                pending[pool.submit(fn, items[next_i])] = next_i
-                next_i += 1
-            if stop.is_set():
-                while next_i < len(items):
-                    results[next_i] = skipped(items[next_i])
+        try:
+            while next_i < len(items) or pending:
+                while next_i < len(items) and len(pending) < batch.limit() and not stop.is_set():
+                    pending[pool.submit(start, items[next_i])] = next_i
                     next_i += 1
-            if not pending:
-                break
-            done, _ = wait(set(pending), return_when=FIRST_COMPLETED)
-            for fut in done:
-                results[pending.pop(fut)] = fut.result()
+                if stop.is_set():
+                    while next_i < len(items):
+                        results[next_i] = skipped(items[next_i])
+                        next_i += 1
+                if not pending:
+                    break
+                done, _ = wait(set(pending), return_when=FIRST_COMPLETED)
+                for fut in done:
+                    i = pending.pop(fut)
+                    try:
+                        results[i] = fut.result()
+                    except CallSkipped:
+                        results[i] = skipped(items[i])
+        except BaseException:
+            stop.set()  # Ctrl-C in scripts/check.py: leaving the pool waits for its calls, so send no more of them
+            raise
     return results
 
 

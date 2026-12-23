@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { find, h, textOf } from "./fake-tree.mjs";
+import { cardList, find, h, keep, keepBox, textOf } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const source = workbenchSource;
@@ -50,6 +50,9 @@ test("traffic labels start blank, show the full input and picture, and never sug
     .join("\n");
   let checks = 0;
   const view = new Function(
+    "keep",
+    "keepBox",
+    "cardList",
     "W",
     "h",
     "photoView",
@@ -59,6 +62,9 @@ test("traffic labels start blank, show the full input and picture, and never sug
     "runCheck",
     `${funcs}; return driftLabels;`,
   )(
+    keep,
+    keepBox,
+    cardList,
     W,
     h,
     (url) => h("img", { src: url }),
@@ -134,7 +140,20 @@ test("the traffic queue shows complete Choice, Noul, and Score label definitions
   ]
     .map(body)
     .join("\n");
-  const view = new Function("W", "h", "stringify", "icon", "render", `${funcs}; return driftLabels;`)(
+  const view = new Function(
+    "keep",
+    "keepBox",
+    "cardList",
+    "W",
+    "h",
+    "stringify",
+    "icon",
+    "render",
+    `${funcs}; return driftLabels;`,
+  )(
+    keep,
+    keepBox,
+    cardList,
     { bulk: { pictures: {} } },
     h,
     String,

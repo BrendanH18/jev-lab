@@ -182,7 +182,7 @@ async function scoreTest() {
     const report = await api("/api/workbench/datasets/test/score", {
       id: dataset.id,
       expected_revision: dataset.revision,
-      rows: policyRows(Object.keys(gates), tests),
+      rows: policyRows(Object.keys(gates), { results: tests, inputs: true }),
       gates,
       signal: b.policy.signal,
       rules: policyRules() || undefined,

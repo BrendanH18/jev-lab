@@ -171,8 +171,8 @@ def for_check(client: JevClient, dataset_id: str, model: Optional[str] = None) -
 
 
 def for_drift(client: JevClient, dataset_id: str, rows: Any, model: Optional[str] = None) -> dict:
-    """drift.run: the dataset's tuning rows, then the new rows that are not test rows, one call per row each. The run
-    skips the new rows when the dataset's run stops early; the preview counts both, as an upper bound."""
+    """drift.run: the dataset's tuning rows, then the new rows that are not test rows, one call per row each. A run
+    that stops early skips the rest; the preview counts every call, as an upper bound."""
     dataset, _check, fresh, held_out, questions, asked = drift.prepare(dataset_id, rows, model)
     tuning = workbench.tuning_rows(dataset)
     questions, ref = workbench.prepare_bulk(tuning, questions)
@@ -193,8 +193,8 @@ def for_drift(client: JevClient, dataset_id: str, rows: Any, model: Optional[str
 
 
 def for_upgrade(client: JevClient, dataset_id: str, candidate: Any) -> dict:
-    """upgrade.run: every tuning row asked of the tuned-on version and of the candidate. The run skips the candidate
-    when the first side stops early; the preview counts both, as an upper bound."""
+    """upgrade.run: every tuning row asked of the tuned-on version and of the candidate. A run that stops early skips
+    the rest; the preview counts every call, as an upper bound."""
     dataset, _check, current, candidate, questions = upgrade.prepare(dataset_id, candidate)
     tuning = workbench.tuning_rows(dataset)
     questions, split = workbench.prepare_bulk(tuning, questions)

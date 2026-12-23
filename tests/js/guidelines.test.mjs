@@ -15,6 +15,7 @@ import {
   shownExamples,
   validExampleLabel,
 } from "../../static/js/guidelines.js";
+import { keep } from "./fake-tree.mjs";
 import { workbenchSource } from "./workbench-source.mjs";
 
 const h = (tag, attrs, ...children) => ({
@@ -442,6 +443,9 @@ test("the Review queue shows guidelines beside its labels and hides matching exa
     .map(body)
     .join("\n");
   const view = new Function(
+    "keep",
+    "keepBox",
+    "cardList",
     "W",
     "h",
     "icon",
@@ -453,6 +457,9 @@ test("the Review queue shows guidelines beside its labels and hides matching exa
     "reviewCopiesDisclosure",
     `${functions}; return queueView;`,
   )(
+    keep,
+    (_owner, _key, ...box) => hl(...box),
+    (_owner, _total, attrs, ...cards) => hl("div", attrs, ...cards),
     W,
     hl,
     () => "",
@@ -550,6 +557,9 @@ test("labeling views render unchanged when no guideline store is attached", () =
     .map(body)
     .join("\n");
   const view = new Function(
+    "keep",
+    "keepBox",
+    "cardList",
     "W",
     "h",
     "icon",
@@ -561,6 +571,9 @@ test("labeling views render unchanged when no guideline store is attached", () =
     "reviewCopiesDisclosure",
     `${functions}; return queueView;`,
   )(
+    keep,
+    (_owner, _key, ...box) => hl(...box),
+    (_owner, _total, attrs, ...cards) => hl("div", attrs, ...cards),
     W,
     hl,
     () => "",

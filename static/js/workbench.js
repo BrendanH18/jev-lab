@@ -3,7 +3,7 @@
 // from here. Modules only declare functions and constants at load time, so their import cycles are safe.
 import { api, handleError } from "./api.js";
 import { commandAvailable, initChrome, registerCommands } from "./chrome.js";
-import { $, debounce, h, mount } from "./dom.js";
+import { $, debounce, h, mount, place, redraw } from "./dom.js";
 import { downloadText } from "./download.js";
 import { copyText, toast } from "./toast.js";
 import { HANDOFF_HASH, readHandoff } from "./handoff.js";
@@ -335,6 +335,78 @@ function renderPageTools() {
   );
 }
 
+// ---------- parts out of view ----------
+// The browser skips parts far from the window. One keeps the height it had when it last held as much, and is laid out
+// in full once the page is still.
+const partHeights = new Map(); // key -> content height
+const partKeys = new WeakMap(); // part -> key
+const changedParts = new Set();
+let partSizes;
+let partChanges;
+let partsWidth;
+
+// `key` names the part and what decides its height: by default its id and size, watched for changes.
+export function skipOffscreen(part, key = null) {
+  partSizes ||= new ResizeObserver((entries) => {
+    if (partsWidth !== innerWidth) partHeights.clear();
+    partsWidth = innerWidth;
+    for (const { target, contentRect } of entries) {
+      if (!target.isConnected) continue;
+      const name = partKeys.get(target);
+      if (!outOfView(target)) {
+        partHeights.set(name, contentRect.height);
+        holdPlace(target);
+      } else if (!partHeights.has(name)) requestAnimationFrame(() => measurePart(target));
+    }
+  });
+  if (partKeys.has(part)) return part;
+  if (key === null) {
+    partChanges ||= new MutationObserver((changes) =>
+      new Set(changes.map(({ target }) => partOf(target))).forEach(partChanged),
+    );
+    partChanges.observe(part, { childList: true, subtree: true });
+    partChanged(part);
+  } else partKeys.set(part, key);
+  measurePart(part);
+  holdPlace(part);
+  return part;
+}
+
+const outOfView = (part) =>
+  part.classList.contains("skip-offscreen") &&
+  part.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true }) === false;
+const partOf = (node) => (!node || partKeys.has(node) ? node : partOf(node.parentElement));
+
+function partChanged(part) {
+  if (!part) return;
+  const key = `${part.id} ${part.getElementsByTagName("*").length}`;
+  if (partKeys.get(part) !== key) {
+    partKeys.set(part, key);
+    (partHeights.has(key) ? holdPlace : measurePart)(part);
+  }
+  changedParts.add(part);
+  measureChanged();
+}
+
+const measureChanged = debounce(() => {
+  changedParts.forEach(measurePart);
+  changedParts.clear();
+}, 150);
+
+function holdPlace(part) {
+  const height = partHeights.get(partKeys.get(part));
+  if (height === undefined) return;
+  part.classList.add("skip-offscreen");
+  part.style.containIntrinsicHeight = `${height}px`;
+}
+
+// Observing a part again reports its height.
+function measurePart(part) {
+  if (outOfView(part)) part.classList.remove("skip-offscreen");
+  partSizes.unobserve(part);
+  partSizes.observe(part);
+}
+
 // ---------- render ----------
 export function renderGuide() {
   mount(
@@ -507,20 +579,9 @@ async function loadDeferredPanel(tab, panel) {
 }
 
 function renderView() {
-  let view;
-  switch (W.tab) {
-    case "bulk":
-    case "tests":
-    case "compare":
-    case "examples":
-    case "toolbox":
-      view = renderDeferredPanel(W.tab, deferredPanels.get(W.tab));
-      break;
-    default:
-      view = renderBuild();
-  }
-  const panel = mount("#view", view);
   const deferred = deferredPanels.get(W.tab);
+  // A tab may return the view on screen, updated in place, so draw it while the redraw watches focus.
+  const panel = redraw("#view", (el) => place(el, [deferred ? renderDeferredPanel(W.tab, deferred) : renderBuild()]));
   panel.setAttribute("aria-labelledby", `tab-${W.tab}`);
   panel.tabIndex = deferred && !deferred.content && deferred.failed !== "catalog" ? 0 : -1;
   deferred?.content?.update?.();

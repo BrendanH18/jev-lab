@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -50,8 +51,10 @@ class VersionClient(FakeClient):
         self.answered = answered or {}
 
     def system_one(self, state, questions, assets=None, model=None):
-        self.picker = lambda st, qs: self.answers[model](st["text"])
-        res = super().system_one(state, questions, assets, model)
+        one = FakeClient(lambda st, qs: self.answers[model](st["text"]))  # both versions are asked at the same time
+        res = one.system_one(state, questions, assets, model)
+        self.calls += one.calls
+        self.models += one.models
         res.model = self.answered.get(model, model)
         res.response["model"] = res.model
         return res
@@ -114,7 +117,7 @@ class RunTests(Temp):
             }
             for i in range(20)
         ]
-        report = upgrade.retune(results, SPEC)
+        report = upgrade.retune(SPEC, checks.read(results, SPEC))
         self.assertIsNone(report["unseen"])
         self.assertIn("distinct labeled inputs", report["holdout_problem"])
 
@@ -130,7 +133,8 @@ class RunTests(Temp):
         ]
         for bound in ("estimate", "lower"):
             with self.subTest(bound=bound):
-                report = upgrade.retune(results, dict(SPEC, min_accuracy=1.0, bound=bound))
+                check = dict(SPEC, min_accuracy=1.0, bound=bound)
+                report = upgrade.retune(check, checks.read(results, check))
                 self.assertIsNone(report["problem"])
                 self.assertEqual(report["gates"] is None, bound == "lower", "a lower bound never reaches 100%")
 
@@ -179,7 +183,10 @@ class RunTests(Temp):
     def test_the_same_answers_keep_the_saved_thresholds(self):
         fake = VersionClient({"jev-1.14.0": same, "jev-1.15.0": same})
         rep = upgrade.run(fake, "tickets", "jev-1.15.0")
-        self.assertEqual(fake.models, ["jev-1.14.0"] * 20 + ["jev-1.15.0"] * 20, "every row, asked of each version")
+        asked = sorted((state["text"], model) for (state, _), model in zip(fake.calls, fake.models))
+        texts = sorted(row["text"] for row in workbench.load_dataset("tickets")["rows"])
+        versions = ("jev-1.14.0", "jev-1.15.0")
+        self.assertEqual(asked, [(t, v) for t in texts for v in versions], "every row, asked of each version")
         self.assertEqual(rep["verdict"], "keep", rep["reasons"])
         self.assertEqual((rep["current"]["status"], rep["candidate"]["status"]), ("pass", "pass"))
         self.assertEqual(rep["paired"]["both_right"], 20)
@@ -295,17 +302,38 @@ class RunTests(Temp):
         self.assertEqual(rep["sides"]["current"]["unreported_model_rows"], 1)
         self.assertNotIn("reflect run-to-run variation", " ".join(rep["notes"]))
 
-    def test_a_stopped_run_does_not_spend_on_the_candidate(self):
+    def test_a_run_makes_no_more_calls_once_it_stops(self):
         class Broke(FakeClient):
             def system_one(self, *a, **kw):
                 self.calls.append(a)
+                time.sleep(0.02)
                 raise JevError("Budget reached", 402)
 
         broke = Broke()
         rep = upgrade.run(broke, "tickets", "jev-1.15.0")
         self.assertEqual(rep["verdict"], "error")
         self.assertIn("stopped early: Budget reached", rep["reasons"][0])
-        self.assertLessEqual(len(broke.calls), 20, "the candidate was never asked")
+        self.assertLessEqual(len(broke.calls), 8, "only the calls already in flight")
+
+    def test_a_budget_stop_leaves_both_versions_with_the_same_rows(self):
+        class Budget(VersionClient):
+            def system_one(self, *a, **kw):
+                if len(self.calls) == 11:
+                    raise JevError("Budget reached", 402)
+                return super().system_one(*a, **kw)
+
+        fake = Budget({"jev-1.14.0": same, "jev-1.15.0": same})
+        with patch.object(workbench, "BULK_CONCURRENCY", 1):
+            rep = upgrade.run(fake, "tickets", "jev-1.15.0")
+        self.assertEqual((rep["verdict"], rep["calls"], rep["paired"]["rows"]), ("error", 11, 5))
+        self.assertEqual([rep["sides"][s]["completed"] for s in upgrade.SIDES], [6, 5])
+        self.assertAlmostEqual(rep["cost_usd"], sum(rep["sides"][s]["cost_usd"] for s in upgrade.SIDES))
+        self.assertEqual(rep["input_tokens"], 11_000)
+        self.assertEqual(rep["proposals"], {"saved": None, "retuned": None})
+        reasons = " ".join(rep["reasons"])
+        for side, missing in (("version the check was tuned on", 14), ("candidate", 15)):
+            self.assertIn("The run of the %s: The run stopped early: Budget reached" % side, reasons)
+            self.assertIn("The run of the %s: %d of 20 rows got no answer" % (side, missing), reasons)
 
     def test_rejects(self):
         fake = VersionClient({"jev-1.14.0": same})

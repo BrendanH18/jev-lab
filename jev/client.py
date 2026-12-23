@@ -15,8 +15,10 @@ import threading
 import time
 from collections import deque
 from contextlib import contextmanager
+from email.utils import parsedate_to_datetime
 from importlib.metadata import PackageNotFoundError, version
-from typing import Any, Dict, Iterator, Optional
+from statistics import median
+from typing import Any, Callable, Dict, Iterator, Optional, Set
 
 import typesafe_sdk
 from typesafe_sdk import (
@@ -183,6 +185,216 @@ class JevResult:
         return {"request": self.request, "response": self.response, "meta": self.meta()}
 
 
+class CallSkipped(Exception):
+    """A batch stopped before this call was sent, so nothing was asked or billed."""
+
+
+# How a batch sets its pace (Batch).
+STEADY_CONCURRENCY = 8  # calls at a time that a slow service, a slow upload and a run past its rate limit still manage
+WIDEST = 90  # calls at a time, over all batches. The SDK keeps 100 connections, and single calls need some of them.
+PATIENCE_S = 75.0  # how long a batch that is refused waits for an answer: a limit per minute has passed by then
+PERSISTENCE_S = 300.0  # how long it sends refused calls again in all, however slowly answers come
+PAUSE_S, LONGEST_PAUSE_S = 0.25, 2.0  # between tries, doubling while nothing is answered
+REFUSED = (429, 503, 529)  # too busy: the call was not taken on, so sending it again cannot be billed twice
+RETRIED = RetryPolicy().http_statuses - set(REFUSED)  # what the SDK sends again itself, as it does lost connections
+RETRIES, WIDE_RETRIES = 3, 6  # how often it does, at most: for a call that was sent beside many others, more often
+# .batch: the Batch a pool thread works for. Of its call, .single: it is sent as one outside a batch is, .retries: how
+# often the SDK may send it again, .resent: how often it did.
+_worker = threading.local()
+
+
+class Batch:
+    """The calls of one run, sent as fast as TypeSafe and the connection take them. It begins with `start` at a time.
+    Each answer that comes about as quickly as the first ones did lets two more in. Slower answers mean that calls wait
+    behind each other, which finishes nothing sooner and can end in a timeout, so the batch narrows again.
+
+    The threads of its pool join it. Their calls through JevClient then wait where a single call fails at once: for
+    budget that calls in flight hold (SpendGuard.check), and while TypeSafe refuses calls as too busy (send)."""
+
+    _room = threading.Condition()  # guards the state of every batch, and wakes the calls that wait for their turn
+    _all_flying = 0
+    _running: Set[Batch] = set()
+
+    def __init__(self, stop: threading.Event, calls: int, start: int = STEADY_CONCURRENCY, widest: int = WIDEST):
+        self.stop = stop
+        self.left = calls  # how many SpendGuard.check has not let in yet
+        self._alone = calls <= STEADY_CONCURRENCY  # so few that each does what a single call does
+        self._start, self._widest = min(start, widest), widest
+        self._window = float(self._start)
+        self._flying = self._data = 0
+        self._answers = self._answered_data = 0
+        self._answered_at = time.monotonic()
+        self._latest: deque = deque(maxlen=STEADY_CONCURRENCY)  # how long the latest answers took
+        self._usual: Optional[float] = None  # how long the first ones did
+        self._refused_at: Optional[float] = None  # the first time
+        self._slowed = False
+        self._cuts, self._answered_since_cut = 0, True
+        self._pause, self._resume = PAUSE_S, 0.0
+
+    def __enter__(self) -> "Batch":
+        Batch._running.add(self)
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        Batch._running.discard(self)
+
+    @classmethod
+    def all_left(cls) -> int:
+        return sum(batch.left for batch in tuple(cls._running))
+
+    def join(self) -> None:
+        _worker.batch = self
+
+    def limit(self) -> int:
+        """How many calls to have begun. Of those, send() holds back what the pace does not allow yet."""
+        return max(self._start, int(self._window))
+
+    def stay_narrow(self) -> None:
+        """Never go past the width the batch began with: a wider run would hit the rate limit that this one may not."""
+        self._widest = self._start
+
+    @classmethod
+    def options(cls, timeout: float) -> dict:
+        """How long the SDK waits for the answer to a call of this thread, and when it sends the call again. An answer
+        has more time the more calls of all batches it may wait behind. A call of a batch that was sent beside more
+        than the batch begins with has more tries, since TypeSafe might have answered it among fewer. The SDK asks
+        _sent_again() about each failure of those, so that the batch slows down at the first one."""
+        timeout *= min(4.0, max(1.0, cls._all_flying / STEADY_CONCURRENCY))
+        batch: Optional[Batch] = getattr(_worker, "batch", None)
+        if batch is None:
+            return {"timeout": timeout, "retry": RetryPolicy(max_retries=RETRIES, timeout=timeout)}
+        if batch._flying > batch._start:
+            _worker.retries = WIDE_RETRIES
+        left = _worker.retries - _worker.resent
+        if _worker.single:
+            return {"timeout": timeout, "retry": RetryPolicy(max_retries=min(RETRIES, left), timeout=timeout)}
+        policy = RetryPolicy(
+            max_retries=left,
+            timeout=timeout,
+            http_statuses=set(),
+            api_connection_error=False,
+            api_timeout_error=False,
+            predicate=batch._sent_again,
+        )
+        return {"timeout": timeout, "retry": policy}
+
+    def _sent_again(self, err: BaseException) -> bool:
+        """Whether the SDK may send a failed call again itself: when it does for a single call, but for refused ones."""
+        if not (isinstance(err, TypeSafeAPIConnectionError) or getattr(err, "status", None) in RETRIED):
+            return False
+        with self._room:  # too many calls at once may be why
+            self._window, self._slowed = min(self._window, float(self._start)), True
+        _worker.resent += 1
+        return _worker.resent <= RETRIES or not self.stop.is_set()
+
+    def send(self, post: Callable[[], tuple], data: int) -> tuple:
+        """post(), which returns the answer and how long it took, once it is this call's turn. A refused call goes
+        again, until nothing has been answered for PATIENCE_S or PERSISTENCE_S have passed. From then on each call left
+        is sent once, as a single one is. data: about how many bytes the call uploads."""
+        _worker.retries, _worker.resent = RETRIES, 0
+        while True:
+            cuts = self._enter(data)
+            try:
+                answer = post()
+            except BaseException as err:
+                if not self._failed(err, data, cuts):
+                    raise
+            else:
+                self._succeeded(answer[1], data)
+                return answer
+
+    def _enter(self, data: int) -> int:
+        with self._room:
+            while True:
+                if self.stop.is_set():
+                    raise CallSkipped()
+                gave_up = self._gave_up()
+                pause = 0.0 if gave_up else self._resume - time.monotonic()
+                if pause <= 0 and self._has_room(data, self._start if gave_up else int(self._window)):
+                    break
+                # Nobody calls when a pause ends or the batch stops.
+                self._room.wait(min(pause, 0.2) if pause > 0 else 0.2)
+            self._flying += 1
+            Batch._all_flying += 1
+            self._data += data
+            _worker.single = self._alone or gave_up
+            return self._cuts
+
+    def _has_room(self, data: int, width: int) -> bool:
+        if self._flying >= width or Batch._all_flying >= WIDEST:
+            return False
+        # Text answers say little about how fast pictures upload: past the first few calls, no more than twice as much
+        # data as this many calls had so far.
+        return self._flying < self._start or self._data + data <= 2 * width * self._answered_data / self._answers
+
+    def _leave(self, data: int) -> None:
+        self._flying -= 1
+        Batch._all_flying -= 1
+        self._data -= data
+        self._room.notify_all()
+
+    def _succeeded(self, took_ms: float, data: int) -> None:
+        with self._room:
+            self._leave(data)
+            if self._gave_up():
+                self._window = float(self._start)
+            self._answered_at = time.monotonic()
+            self._answered_since_cut, self._pause = True, PAUSE_S
+            self._answers += 1
+            self._answered_data += data
+            self._latest.append(took_ms)
+            judged = [took_ms]
+            if self._usual is None:
+                if len(self._latest) < STEADY_CONCURRENCY:
+                    return
+                self._usual, judged = median(self._latest), list(self._latest)
+            # A little longer is fine for a batch that is little wider than it began, half as long again for a wide one.
+            allowed = self._usual * min(1.5, 1 + self._window / (10 * self._start))
+            quick = sum(self._window < self._start or ms <= allowed for ms in judged)
+            self._window = min(self._widest, self._window + quick * (1 / self._window if self._slowed else 2))
+            if len(self._latest) == STEADY_CONCURRENCY and median(self._latest) > allowed:
+                self._window = max(min(self._start, self._window), self._window * allowed / median(self._latest))
+                self._latest.clear()
+
+    def _failed(self, err: BaseException, data: int, cuts: int) -> bool:
+        """Slow down if TypeSafe refused the call. True: send it again."""
+        with self._room:
+            self._leave(data)
+            wait_s = _retry_after_s(err)
+            if _worker.single or getattr(err, "status", None) not in REFUSED or wait_s > PATIENCE_S:
+                return False
+            now = time.monotonic()
+            self._refused_at = self._refused_at or now
+            if cuts == self._cuts:  # calls in flight together are refused together, and slow the batch down once
+                self._cuts, self._slowed = self._cuts + 1, True
+                self._window = max(1.0, self._window * 0.7) if self._answered_since_cut else 1.0
+                self._resume = max(self._resume, now + self._pause)
+                self._pause, self._answered_since_cut = min(LONGEST_PAUSE_S, 2 * self._pause), False
+            self._resume = max(self._resume, now + wait_s)
+            return True
+
+    def _gave_up(self) -> bool:
+        if self._refused_at is None:
+            return False
+        now = time.monotonic()
+        waited = now - max(self._answered_at, self._refused_at)
+        return waited > PATIENCE_S or now - self._refused_at > PERSISTENCE_S
+
+
+def _retry_after_s(err: BaseException) -> float:
+    headers = getattr(err.__cause__, "headers", None) or {}
+    for name, unit in (("retry-after-ms", 1000), ("retry-after", 1)):
+        try:
+            return max(0.0, float(headers[name]) / unit)
+        except (KeyError, ValueError):
+            continue
+    # Retry-After can also be an absolute HTTP date.
+    try:
+        return max(0.0, parsedate_to_datetime(headers["retry-after"]).timestamp() - time.time())
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return 0.0
+
+
 class SpendGuard:
     """Per-process budget and rate limit for live calls.
 
@@ -199,14 +411,19 @@ class SpendGuard:
         self.live_calls = 0
         self.input_tokens = 0
         self._times: deque = deque()
+        self._in_flight = 0
         self._lock = threading.Lock()
+        self._waiting: deque = deque()  # a Condition per batch call held back by _wait_for_room, oldest first
 
-    def check(self, reserve_usd: float = 0.0) -> None:
+    def check(self, reserve_usd: float = 0.0, batch: Optional[Batch] = None) -> None:
+        """Admit a call or raise 402 or 429. A call of a batch that only the holds of calls in flight keep out waits
+        for them to settle, and raises CallSkipped if the batch stops meanwhile."""
         reserve_usd = max(0.0, float(reserve_usd))
         while True:
             with self._lock:
-                committed = self.spent_usd + self.reserved_usd
-                if self.budget_usd > 0 and committed + reserve_usd > self.budget_usd:
+                if batch is not None:
+                    self._wait_for_room(reserve_usd, batch.stop)
+                if not self._fits(self.reserved_usd + reserve_usd):
                     raise JevError(
                         "This server run has spent its $%.2f budget ($%.4f recorded, $%.4f held by calls "
                         "still running, %d live calls). Restart it with JEV_LAB_BUDGET_USD=<amount> to allow more."
@@ -216,9 +433,14 @@ class SpendGuard:
                 now = time.monotonic()
                 while self._times and self._times[0] + 60 <= now:
                     self._times.popleft()
+                if batch is not None and 0 < self.rpm < len(self._times) + Batch.all_left():
+                    batch.stay_narrow()
                 if self.rpm <= 0 or len(self._times) < self.rpm:
                     self._times.append(now)
+                    self._in_flight += 1
                     self.reserved_usd += reserve_usd
+                    if batch is not None:
+                        batch.left -= 1
                     return
                 if not self._wait_for_rate_limit:
                     raise JevError(
@@ -229,17 +451,49 @@ class SpendGuard:
             # A sleeping caller holds neither the lock nor any budget.
             time.sleep(delay)
 
+    def _fits(self, extra_usd: float) -> bool:
+        return self.budget_usd <= 0 or self.spent_usd + extra_usd <= self.budget_usd
+
+    def _wait_for_room(self, reserve_usd: float, stop: threading.Event) -> None:
+        """Called with the lock, which waiting gives up. Calls go in the order they came, so a run cut short by its
+        budget has answered its first rows. Only a call in flight or the call ahead is ever waited for, and each
+        wakes the next one when it is done, so the queue always moves."""
+        turn = threading.Condition(self._lock)
+        self._waiting.append(turn)
+        try:
+            while not stop.is_set() and (
+                self._waiting[0] is not turn
+                or (self._in_flight and self._fits(reserve_usd) and not self._fits(self.reserved_usd + reserve_usd))
+            ):
+                turn.wait()
+        finally:
+            self._waiting.remove(turn)
+            self._wake_next()
+        if stop.is_set():
+            raise CallSkipped()
+
+    def _wake_next(self) -> None:
+        if self._waiting:
+            self._waiting[0].notify()
+
+    def _settle(self, reserve_usd: float) -> None:
+        self._in_flight = max(0, self._in_flight - 1)
+        # Adding and subtracting holds leaves a rounding residue, which must not outlast the last of them.
+        left = self.reserved_usd - max(0.0, float(reserve_usd)) if self._in_flight else 0.0
+        self.reserved_usd = max(0.0, left)
+        self._wake_next()
+
     def release(self, reserve_usd: float = 0.0) -> None:
         """Drop a hold when the call failed and nothing should be billed."""
         with self._lock:
-            self.reserved_usd = max(0.0, self.reserved_usd - max(0.0, float(reserve_usd)))
+            self._settle(reserve_usd)
 
     def record(self, result: JevResult, reserve_usd: float = 0.0) -> None:
         with self._lock:
-            self.reserved_usd = max(0.0, self.reserved_usd - max(0.0, float(reserve_usd)))
             self.live_calls += 1
             self.input_tokens += result.input_tokens
             self.spent_usd += result.cost_usd
+            self._settle(reserve_usd)
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -337,14 +591,21 @@ class JevClient:
                 status=401,
             )
         reserve = request_reserve_usd(state, questions, model, assets)
-        self.guard.check(reserve)
-        started = time.perf_counter()
-        try:
+
+        def post() -> tuple:
+            started = time.perf_counter()
             response = self._post_system_one(payload)
+            return response, (time.perf_counter() - started) * 1000
+
+        batch: Optional[Batch] = getattr(_worker, "batch", None)
+        self.guard.check(reserve, batch)
+        try:
+            # The text counts as 1 KB, next to nothing beside a picture.
+            data = 1000 + sum(len(entry["data"]) for entry in (assets or {}).values())
+            response, latency_ms = batch.send(post, data) if batch else post()
         except BaseException:
             self.guard.release(reserve)
             raise
-        latency_ms = (time.perf_counter() - started) * 1000
         shown = dict(payload)
         if assets:
             shown["assets"] = {ref: images.trace_asset(entry) for ref, entry in assets.items()}
@@ -369,7 +630,7 @@ class JevClient:
                     model=self.model,
                     base_url=self.base_url,
                     timeout=self.timeout,
-                    retry=RetryPolicy(max_retries=3, timeout=self.timeout),
+                    retry=RetryPolicy(max_retries=RETRIES, timeout=self.timeout),
                 )
                 self._sdk_key = key
             return self._sdk
@@ -386,6 +647,7 @@ class JevClient:
                 assets={ref: Image(entry["data"]) for ref, entry in assets.items()} or None,
                 extra_headers=headers,
                 response_model=_SystemOneResponse,
+                **Batch.options(self.timeout),
             )
             return response.raw_http_response.json()
 
