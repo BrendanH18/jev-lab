@@ -7,7 +7,7 @@
     "test:browser": "playwright test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@playwright/test": "1.65.2"
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1"
   }
 }
